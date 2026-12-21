@@ -4,15 +4,9 @@ namespace OpenCode.Mcp.Tools.Tests.RepositoryGates;
 
 public sealed class TestSourceBudgetTests
 {
-    private const int InfrastructureCeiling = 8_400;
+    private const int InfrastructureCeiling = 7_700;
     private const int InfrastructureSlack = 500;
     private const int FileCeiling = 800;
-
-    /// <summary>Files already over the limit, each capped at its size.</summary>
-    private static readonly Dictionary<string, int> OversizedFiles = new(StringComparer.Ordinal)
-    {
-        ["tests/OpenCode.Mcp.Tests/Support/OwnedMcpProcessTests.cs"] = 941,
-    };
 
     [Test]
     public async Task TestInfrastructure_Should_Stay_Within_Its_Line_Budget(CancellationToken token)
@@ -28,7 +22,7 @@ public sealed class TestSourceBudgetTests
     [Test]
     public async Task TestFiles_Should_Stay_Within_The_Line_Limit(CancellationToken token)
     {
-        var oversized = (await ReadLineCountsAsync(token)).Where(static file => file.Value > OversizedFiles.GetValueOrDefault(file.Key, FileCeiling));
+        var oversized = (await ReadLineCountsAsync(token)).Where(static file => file.Value > FileCeiling);
 
         await Assert.That(oversized).IsEmpty().Because("a test file is too long: delete what protects nothing, or split it by subject");
     }

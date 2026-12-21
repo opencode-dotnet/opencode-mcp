@@ -97,7 +97,7 @@ public sealed class PackageAcquisitionTests(PrivateSdkCopy sdk) : IAsyncDisposab
             await owner.StartAsync(owner.CreateDnxLaunch(_bootstrap.ExpectedVersion), guard.Token);
             await owner.Process.CloseInputAsync(); // A wrongly launched server reaches EOF instead of hanging the refusal test.
             var exit = await owner.Process.WaitForExitAsync(guard.Token);
-            result = new NativeProcessResult(exit, string.Join('\n', owner.Process.Transcript.ServerLines), string.Join('\n', owner.Process.CompleteStandardError));
+            result = new NativeProcessResult(exit, string.Join('\n', owner.Process.Transcript.ServerLines), string.Join('\n', owner.Process.StandardError));
             commands = owner.ObserveInstalledCommands();
             await Assert.That(owner.Process.ObserveOwnedExecutables()).IsEmpty();
         }
