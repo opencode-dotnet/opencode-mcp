@@ -12,10 +12,11 @@ Follow the [README's source-development route](../README.md#developing), includi
 during the normal build; no global Aspire installation is needed. Bootstrap tests require no
 OpenCode server, model provider, Bun, submodule or container.
 
-Start at [`AGENTS.md`](../AGENTS.md) for the canon relevant to your change. Add tests for behavior
-and keep affected documentation current in the same change. The
-[testing style](../docs/engineering/testing-style.md) defines test placement, real-process ownership
-and cleanup; the [coding style](../docs/engineering/coding-style.md) defines implementation shape.
+Start at [`AGENTS.md`](../AGENTS.md) for the canon relevant to your change. Prove every behavior
+change and keep affected documentation current in the same change. The
+[testing style](../docs/engineering/testing-style.md) says when the proof stays as a test, and
+defines test placement, real-process ownership and cleanup; the
+[coding style](../docs/engineering/coding-style.md) defines implementation shape.
 Native publishing has separate prerequisites and is not part of managed source verification.
 
 ## Submit a pull request

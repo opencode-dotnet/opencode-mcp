@@ -13,9 +13,27 @@ there.
 A test protects product behaviour or a failure that happened. If nobody can name what would
 break unnoticed without it, do not write it, and delete it where it exists.
 
-Keep a test that catches a product regression, whichever folder it lives in. Test a helper directly
-only if it can silently give a wrong result, such as a gate that could pass without checking
-anything, or has done so before. Otherwise the tests that use the helper fail when it breaks.
+Prove every change, but do not keep every proof as a test. A new test stays only when it catches a
+real defect that nothing else catches: not the compiler, an analyzer, a guard or another test. "No
+new test" is a valid result when the pull request says how the change was proven. When a test is
+needed:
+
+- extend an existing test, or add a case to it, before writing a new one;
+- test a behaviour at one layer, the cheapest one that shows the defect.
+
+The last test for a distinct failure in one of these always stays, unless another enforced check
+shows the same failure:
+
+- the MCP wire contract, including a standard output that carries only protocol messages;
+- the isolation of the user's machine: their files, settings, tools and running servers;
+- secrets;
+- process behaviour, cancellation and the release of resources;
+- rare data that the server can receive, such as a malformed message or an unknown value.
+
+Keep a test that alone catches a product regression, whichever folder it lives in. Test a helper
+directly only if it can silently give a wrong result, such as a gate that could pass without
+checking anything, or has done so before. Otherwise the tests that use the helper fail when it
+breaks.
 `TestSourceBudgetTests` caps the lines under `Support/` and holds test files to 800 lines. A pull
 request that raises a ceiling gives the reason.
 
@@ -344,8 +362,8 @@ disposal. Assert `HasExited` before waiting, then assert the captured handles ar
 connection is refused, the owned root is absent, and the sibling sentinel's contents are unchanged.
 A completed no-op disposal must fail at an assertion, not an exit timeout. Test backstops release
 their own evidence after those assertions, including during mutation runs. Cleanup coverage includes
-request and resource-ready callback failures, cancellation before startup, during startup and during
-readiness, cleanup failure after caller cancellation, and repeated disposal.
+resource-ready callback failures, cancellation before startup, during startup and during readiness,
+cleanup failure after caller cancellation, and repeated disposal.
 
 AppHost phase hang guards are: entry-point builder resolution 360 seconds; DCP/application startup
 180 seconds; resource health and ready callbacks 120 seconds; MCP connection 45 seconds; each
@@ -378,8 +396,8 @@ path while the direct annotation permits exact product-process ownership.
 ## 8. Mutation proofs
 
 A change that adds or fixes a critical rule carries one mutation proof per rule. Invert or remove
-the rule in product code, show that a named test fails for the asserted reason, then restore it. A
-proof counts only when:
+the rule in product code, show that a named test or other check fails for the asserted reason, then
+restore it. A proof counts only when:
 
 1. the slice is committed, or the mutated file holds no other uncommitted edit; the restore is by a
    saved copy or `git checkout HEAD --`, and the diff is byte-identical afterwards;
