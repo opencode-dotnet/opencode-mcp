@@ -314,6 +314,15 @@ jobs:
           dotnet tool run slopwatch analyze --exclude ".scratchpad/**" --fail-on warning
           exit $LASTEXITCODE
 
+      - name: Detect clones
+        working-directory: tools/jscpd
+        run: |
+          $ErrorActionPreference = 'Stop'
+          npm ci --ignore-scripts
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          npm run check
+          exit $LASTEXITCODE
+
       - name: Build with analyzers
         run: |
           $ErrorActionPreference = 'Stop'

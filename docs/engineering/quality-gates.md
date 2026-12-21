@@ -1,6 +1,6 @@
 # Engineering Quality Gates
 
-Date: 2026-11-20
+Date: 2026-12-22
 
 Canonical quality policy for product code, repository tooling, tests, analyzers, dependencies,
 performance evidence, and completion claims.
@@ -107,6 +107,8 @@ The local check builds with the analyzer wall on and runs every test module of t
 ```text
 dotnet tool restore
 dotnet tool run slopwatch analyze --exclude ".scratchpad/**" --fail-on warning
+npm ci --prefix tools/jscpd --ignore-scripts
+npm run check --prefix tools/jscpd
 dotnet build OpenCode.Mcp.slnx --configuration Release
 dotnet format whitespace OpenCode.Mcp.slnx --verify-no-changes --no-restore
 dotnet format style OpenCode.Mcp.slnx --verify-no-changes --no-restore --severity warn
@@ -141,6 +143,12 @@ Slopwatch runs from the root tool manifest against the repository's own baseline
 `.slopwatch/baseline.json`, which holds no entries; `analyze` refuses to run without a baseline. It
 excludes local scratch work because that is not repository-authored product surface. A failed,
 skipped, weakened, or unrun gate must be reported honestly.
+
+The clone check runs the jscpd version pinned in `tools/jscpd/` over the C# files in `src/`,
+`tools/` and `tests/`; it needs Node.js with npm. `jscpd.json` holds the settings: copies of at
+least 50 tokens count, and using directives and argument guards do not. The script for each folder
+in `package.json` holds its ceiling as a percentage of duplicated lines. A pull request that raises
+a ceiling gives the reason.
 
 The full gate is what CI runs. It runs locally only when a handoff asks for it or a CI failure
 needs reproducing. Any local test run, check or gate, runs on an otherwise idle machine: the
@@ -519,9 +527,9 @@ This is the decided CI contract; `../ROADMAP.md` records whether it is in place.
   Missing, invalid, or uncertain evidence uses the usual CI job selection. “Re-run failed jobs”
   leaves a successful `Changes` job in its old attempt, so the new attempt has no tested-tree
   artifact and runs full CI. The job summary records the decision and links the selected run attempt.
-- **Lint job.** One Linux job restores the local tools, runs Slopwatch, the Release build with the
-  analyzer wall, both format passes, and the "Verify native tool entry" step (the separate file-app
-  build and empty-receipt smoke).
+- **Lint job.** One Linux job restores the local tools, runs Slopwatch, the clone check, the
+  Release build with the analyzer wall, both format passes, and the "Verify native tool entry"
+  step (the separate file-app build and empty-receipt smoke).
 - **Aspire home input.** Lint and build/test supply an owned `ASPIRE_HOME` under each job's temporary
   directory before building or testing the solution, and retain it through that job's tests. Dashboard
   data stays beneath that home. The AppHost SDK's normal build acquires its paired CLI bundle
