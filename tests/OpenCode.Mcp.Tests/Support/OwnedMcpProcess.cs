@@ -2,7 +2,6 @@ using System.ComponentModel;
 using System.Diagnostics;
 using System.IO.Abstractions;
 using System.Net;
-using System.Runtime.ExceptionServices;
 using System.Text;
 using System.Text.RegularExpressions;
 using ModelContextProtocol.Client;
@@ -30,7 +29,6 @@ internal sealed partial class OwnedMcpProcess : IAsyncDisposable
     private NativeContainerOwner? _container;
     private readonly Process _process = new();
     private readonly List<string> _errors = [];
-    private readonly List<string> _completeErrors = [];
     private readonly Lock _gate = new();
     private readonly TaskCompletionSource<Uri> _endpoint = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private RecordingDuplexStream? _input;
@@ -42,7 +40,6 @@ internal sealed partial class OwnedMcpProcess : IAsyncDisposable
     private Task? _stdoutDrain;
     private Task? _dispose;
     private string? _root;
-    private string[] _diagnosticRoots = [];
     private bool _started;
     private bool _startAttempted;
     private readonly Dictionary<Process, DateTime> _ownedProcesses = [];
@@ -68,18 +65,7 @@ internal sealed partial class OwnedMcpProcess : IAsyncDisposable
     internal bool DiagnosticsCompleted => _drain.IsCompletedSuccessfully;
     internal bool ExitCompleted => _exit.IsCompletedSuccessfully;
     internal bool OutputDrainStarted => _stdoutDrain is not null;
-    internal IReadOnlyList<string> CompleteStandardError
-    {
-        get
-        {
-            lock (_gate)
-            {
-                return Array.AsReadOnly(_completeErrors.ToArray());
-            }
-        }
-    }
     internal IReadOnlyDictionary<string, string?> ChildEnvironment => new System.Collections.ObjectModel.ReadOnlyDictionary<string, string?>(_process.StartInfo.Environment);
-    internal static TimeSpan ListeningExpressionTimeout => ListeningEndpointRegex().MatchTimeout;
 
     /// <summary>Gets bounded, redacted diagnostic observations.</summary>
     public IReadOnlyList<string> StandardError
@@ -129,7 +115,6 @@ internal sealed partial class OwnedMcpProcess : IAsyncDisposable
             _input = new RecordingDuplexStream(_process.StandardInput.BaseStream, Transcript, fromServer: false);
             _output = new RecordingDuplexStream(_process.StandardOutput.BaseStream, Transcript, fromServer: true);
             _stderr = _process.StandardError;
-            _diagnosticRoots = [root, new PhysicalPathResolver(_files).Resolve(root)];
             _drain = DrainAsync(_stderr);
             cancellationToken.ThrowIfCancellationRequested();
         }
@@ -204,8 +189,6 @@ internal sealed partial class OwnedMcpProcess : IAsyncDisposable
         return new System.Collections.ObjectModel.ReadOnlyDictionary<string, string?>(start.Environment);
     }
 
-    private Task CleanupAsync() => _container is null ? CleanupDirectAsync() : CleanupContainerAsync();
-
     private async Task<ProcessStartInfo> PrepareStartAsync(ProcessLaunch launch, CancellationToken token)
     {
         var start = new ProcessStartInfo(launch.FileName)
@@ -246,77 +229,59 @@ internal sealed partial class OwnedMcpProcess : IAsyncDisposable
         return start;
     }
 
-    private async Task CleanupContainerAsync()
+    private async Task CleanupAsync()
     {
+        Task CaptureAsync(CancellationToken _)
+        {
+            CaptureOwnedProcesses();
+            return Task.CompletedTask;
+        }
         var failures = new List<Exception>();
-        await AttemptCleanupAsync(async token =>
+        await AttemptCleanupAsync(CaptureAsync, failures);
+        await AttemptCleanupAsync(EndRootAsync, failures);
+        if (_container is not null)
         {
-            if (_started)
-            {
-                if (!_process.HasExited)
-                {
-                    _process.Kill(entireProcessTree: true);
-                }
-                await _exit.WaitAsync(token);
-            }
-        }, failures);
-        var terminated = failures.Count == 0;
-        var container = _container ?? throw new InvalidOperationException("No container owner.");
-        failures.AddRange(await container.CleanupAsync());
-        await AttemptCleanupAsync(async token =>
-        {
-            await Task.WhenAll(_drain, DrainOutput()).WaitAsync(token);
-        }, failures);
-        await AttemptCleanupAsync(async token =>
-        {
-            if (_client is not null)
-            {
-                await _client.DisposeAsync().AsTask().WaitAsync(token);
-            }
-        }, failures);
-        await AttemptCleanupAsync(async _ =>
-        {
-            if (_input is not null)
-            {
-                await _input.DisposeAsync();
-            }
-        }, failures);
-        await AttemptCleanupAsync(async _ =>
-        {
-            if (_output is not null)
-            {
-                await _output.DisposeAsync();
-            }
-        }, failures);
-        await AttemptCleanupAsync(_ =>
-        {
-            _stderr?.Dispose();
-            return Task.CompletedTask;
-        }, failures);
-        await AttemptCleanupAsync(_ =>
-        {
-            _process.Dispose();
-            return Task.CompletedTask;
-        }, failures);
-        if (terminated && container.AbsenceProven)
+            failures.AddRange(await _container.CleanupAsync());
+        }
+        await AttemptCleanupAsync(CaptureAsync, failures); // The launcher can exit before its native entry does.
+        foreach (var (process, identity) in _ownedProcesses)
         {
             await AttemptCleanupAsync(_ =>
             {
-                if (_root is not null && _files.Directory.Exists(_root))
-                {
-                    _files.Directory.Delete(_root, recursive: true);
-                }
+                EndOwnedProcess(process, identity);
                 return Task.CompletedTask;
             }, failures);
         }
-        else
+        await AttemptCleanupAsync(token => Task.WhenAll(_ownedExits).WaitAsync(token), failures);
+        await AttemptCleanupAsync(token => Task.WhenAll(_drain, DrainOutput()).WaitAsync(token), failures);
+        await AttemptCleanupAsync(token => _client is null ? Task.CompletedTask : _client.DisposeAsync().AsTask().WaitAsync(token), failures);
+        await AttemptCleanupAsync(ReleaseHandlesAsync, failures);
+        if (failures.Count == 0 && _root is not null && _files.Directory.Exists(_root))
         {
-            failures.Add(new InvalidOperationException("Container ownership is unresolved; retained root: " + _root));
+            _files.Directory.Delete(_root, recursive: true);
         }
         if (failures.Count != 0)
         {
-            throw new AggregateException("Container process cleanup failed.", failures);
+            throw new AggregateException("Process cleanup failed; retained root: " + _root, failures);
         }
+    }
+
+    private async Task ReleaseHandlesAsync(CancellationToken _)
+    {
+        if (_input is not null)
+        {
+            await _input.DisposeAsync();
+        }
+        if (_output is not null)
+        {
+            await _output.DisposeAsync();
+        }
+        _stderr?.Dispose();
+        foreach (var owned in _ownedProcesses.Keys)
+        {
+            owned.Dispose();
+        }
+        _process.Dispose();
     }
 
     private static async Task AttemptCleanupAsync(Func<CancellationToken, Task> cleanup, List<Exception> failures)
@@ -329,73 +294,6 @@ internal sealed partial class OwnedMcpProcess : IAsyncDisposable
         catch (Exception failure)
         {
             failures.Add(failure);
-        }
-    }
-
-    private async Task CleanupDirectAsync()
-    {
-        using var guard = new CancellationTokenSource(TimeSpan.FromSeconds(15)); // Forced termination and owned reader completion.
-        try
-        {
-            var captureFailure = CaptureOwnedProcessFailure();
-            await EndRootAsync(guard.Token);
-            if (captureFailure is null)
-            {
-                captureFailure = CaptureOwnedProcessFailure(); // The launcher can exit before its native entry does.
-            }
-            foreach (var (process, identity) in _ownedProcesses)
-            {
-                EndOwnedProcess(process, identity);
-            }
-            await Task.WhenAll(_ownedExits).WaitAsync(guard.Token);
-            await Task.WhenAll(_drain, DrainOutput()).WaitAsync(guard.Token);
-            if (_client is not null)
-            {
-                await _client.DisposeAsync().AsTask().WaitAsync(guard.Token);
-            }
-            if (captureFailure is not null)
-            {
-                ExceptionDispatchInfo.Capture(captureFailure).Throw();
-            }
-        }
-        finally
-        {
-            try
-            {
-                if (_input is not null)
-                {
-                    await _input.DisposeAsync();
-                }
-            }
-            finally
-            {
-                try
-                {
-                    if (_output is not null)
-                    {
-                        await _output.DisposeAsync();
-                    }
-                }
-                finally
-                {
-                    try
-                    {
-                        _stderr?.Dispose();
-                    }
-                    finally
-                    {
-                        foreach (var owned in _ownedProcesses.Keys)
-                        {
-                            owned.Dispose();
-                        }
-                        _process.Dispose();
-                    }
-                }
-            }
-        }
-        if (_root is not null && _files.Directory.Exists(_root))
-        {
-            _files.Directory.Delete(_root, recursive: true);
         }
     }
 
@@ -432,19 +330,6 @@ internal sealed partial class OwnedMcpProcess : IAsyncDisposable
             throw new InvalidOperationException("An owned PID was reused; retained root: " + _root);
         }
         process.Kill();
-    }
-
-    private Exception? CaptureOwnedProcessFailure()
-    {
-        try
-        {
-            CaptureOwnedProcesses();
-            return null;
-        }
-        catch (Exception failure)
-        {
-            return failure;
-        }
     }
 
     private async Task EndRootAsync(CancellationToken token)
@@ -559,7 +444,6 @@ internal sealed partial class OwnedMcpProcess : IAsyncDisposable
         {
             var buffer = new char[1024];
             var line = new StringBuilder();
-            var lifetime = false;
             var truncated = false;
             int count;
             while ((count = await reader.ReadAsync(buffer.AsMemory())) != 0)
@@ -568,7 +452,7 @@ internal sealed partial class OwnedMcpProcess : IAsyncDisposable
                 {
                     if (buffer[index] == '\n')
                     {
-                        lifetime = ObserveError(line.ToString().TrimEnd('\r'), lifetime, truncated);
+                        ObserveError(line.ToString().TrimEnd('\r'), truncated);
                         line.Clear();
                         truncated = false;
                     }
@@ -584,7 +468,7 @@ internal sealed partial class OwnedMcpProcess : IAsyncDisposable
             }
             if (line.Length > 0)
             {
-                ObserveError(line.ToString(), lifetime, truncated);
+                ObserveError(line.ToString(), truncated);
             }
             _endpoint.TrySetException(new InvalidOperationException("The child closed stderr before announcing an HTTP endpoint."));
         }
@@ -595,7 +479,7 @@ internal sealed partial class OwnedMcpProcess : IAsyncDisposable
         }
     }
 
-    private bool ObserveError(string line, bool lifetime, bool truncated)
+    private void ObserveError(string line, bool truncated)
     {
         var diagnostic = Redact(line);
         if (truncated || diagnostic.Length > 2000)
@@ -604,36 +488,20 @@ internal sealed partial class OwnedMcpProcess : IAsyncDisposable
         }
         lock (_gate)
         {
-            if (_completeErrors.Count < 200)
+            if (_errors.Count < 200)
             {
-                _completeErrors.Add(diagnostic);
+                _errors.Add(diagnostic);
             }
         }
-        if (line.Length > 0 && !char.IsWhiteSpace(line[0]))
-        {
-            lifetime = line.Contains("Microsoft.Hosting.Lifetime[", StringComparison.Ordinal);
-        }
         var match = ListeningEndpointRegex().Match(line);
-        if (lifetime && match.Success && Uri.TryCreate(match.Groups["endpoint"].Value, UriKind.Absolute, out var endpoint)
+        if (match.Success && Uri.TryCreate(match.Groups["endpoint"].Value, UriKind.Absolute, out var endpoint)
             && IPAddress.TryParse(endpoint.Host.Trim('[', ']'), out var address) && IPAddress.IsLoopback(address) && endpoint.Port > 0)
         {
             _endpoint.TrySetResult(endpoint);
         }
-        if (lifetime || line.StartsWith("fail:", StringComparison.Ordinal) || line.StartsWith("crit:", StringComparison.Ordinal)
-            || line.StartsWith("Select 'stdio' or 'http' once", StringComparison.Ordinal))
-        {
-            lock (_gate)
-            {
-                if (_errors.Count < 200)
-                {
-                    _errors.Add(diagnostic);
-                }
-            }
-        }
-        return lifetime;
     }
 
-    private string Redact(string line)
+    private static string Redact(string line)
     {
         var tokens = DiagnosticWhitespaceRegex().Split(line);
         var sensitiveName = false;
@@ -660,12 +528,7 @@ internal sealed partial class OwnedMcpProcess : IAsyncDisposable
             }
             sensitiveName = separator < 0 && IsSensitive(name);
         }
-        var redacted = string.Concat(tokens);
-        foreach (var root in _diagnosticRoots.OrderByDescending(static value => value.Length))
-        {
-            redacted = redacted.Replace(root, "<run>", StringComparison.OrdinalIgnoreCase);
-        }
-        return redacted;
+        return string.Concat(tokens);
     }
 
     private static bool IsSensitive(string name) => SensitiveNames.Any(part => name.Contains(part, StringComparison.OrdinalIgnoreCase));

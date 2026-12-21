@@ -16,9 +16,8 @@ break unnoticed without it, do not write it, and delete it where it exists.
 Keep a test that catches a product regression, whichever folder it lives in. Test a helper directly
 only if it can silently give a wrong result, such as a gate that could pass without checking
 anything, or has done so before. Otherwise the tests that use the helper fail when it breaks.
-`TestSourceBudgetTests` caps the lines under `Support/` and holds test files to 800 lines; it lists
-the files already over that limit, each capped at its size. A pull request that raises a ceiling
-gives the reason.
+`TestSourceBudgetTests` caps the lines under `Support/` and holds test files to 800 lines. A pull
+request that raises a ceiling gives the reason.
 
 Test setup is designed, reviewed, and refactored like product code — never accumulated
 as copy-paste arrange blocks. The canonical shape is a scenario, context, and builder,
@@ -186,7 +185,7 @@ cannot own its server fails.
   `OTEL_*` and exporter, ASP.NET Core endpoint, Aspire, startup-hook and profiler variables before
   it adds the test's explicit inputs. It keeps the operating-system and runtime variables a launch
   needs and a loopback proxy bypass, and nothing of the user's secrets or global state. It drains
-  standard error concurrently within a bound and records only redacted, selected lines.
+  standard error concurrently and records redacted lines within a bound.
   Explicit inputs override the scrubbed environment, but an explicit isolation-path variable is
   refused. The launch explicitly transfers an owned root: a direct child of the temporary directory
   whose name starts with `opencode-mcp-` and which contains the working directory. The owner refuses
@@ -250,16 +249,10 @@ cannot own its server fails.
   credential shape; the `nuget` channel refuses any credential element. If acquisition-root deletion
   fails, remove credentials from the owned configuration copy before reporting the retained root.
 - **Bounded diagnostic retention is not a drain limit.** The owner drains stderr through EOF even
-  after it has retained 200 selected lines. Each selected line is limited to 2,000 characters;
-  oversized lines carry a truncation marker. Lifetime-category lines, selector refusals, and the
-  first line of fail/critical entries are retained after sensitive token values and owned paths
-  are redacted. Retain selector-refusal lines so invalid-CLI tests can assert their full diagnostics.
-  A sensitive separator at the end of a token also redacts the next whitespace-separated token.
-  A valid numeric loopback listening announcement completes endpoint discovery even
-  when diagnostic retention is full.
-  Acquisition refusals may also inspect the complete redacted line sequence, under the same
-  200-line/2,000-character retention bounds; this does not change the selected-diagnostic contract
-  or filter standard output.
+  after it has retained 200 lines. Each retained line is limited to 2,000 characters; a longer line
+  carries a truncation marker. Sensitive token values are redacted in every line, and a sensitive
+  separator at the end of a token also redacts the next whitespace-separated token. A valid numeric
+  loopback listening announcement completes endpoint discovery even when diagnostic retention is full.
 - **An OpenCode server process extends the boundary, never weakens it.** A fixture that starts one
   sets every variable and configuration root that could steer it at the developer's data inside
   the fixture's run root, refuses the launch while machine-wide configuration that no variable
@@ -278,15 +271,14 @@ cannot own its server fails.
   on is lost.
   HTTP process tests force termination in teardown only; endpoint refusal proves listener release,
   not graceful HTTP shutdown. EOF exit has a 45-second outer hang guard around the host's
-  30-second shutdown default and SDK reader cleanup. Forced cleanup has its own 15-second guard.
+  30-second shutdown default and SDK reader cleanup. Each forced-cleanup step has its own 15-second guard.
   Ownership also includes every live process whose executable is inside the owned root, even when
   a DNX or command-shim root exits or startup fails before protocol readiness. Retain those handles,
   start each exit wait while alive, and await every exit before deleting the root. Preserve the
   operation failure before cleanup failures. A failed acquisition whose cleanup also fails names
   the root when one is retained, as do unresolved container ownership and a reused process
-  identifier. A plain disposal failure of the direct process owner surfaces unchanged with its root
-  retained. A failure to capture owned processes never prevents ending the root and the processes
-  already captured. Short SDK commands use the existing process-runner seam with environment
+  identifier. Every failed cleanup step of the process owner names the retained root; a failed root
+  deletion surfaces unchanged. A failed step never prevents the steps after it. Short SDK commands use the existing process-runner seam with environment
   inheritance disabled. The lazy private SDK copy is shared read-only for the test session and
   removed after its consumers finish.
 - **The event decides a verdict, never the clock.** The verdict rests on an event: the call result,
@@ -312,8 +304,8 @@ The configuration-isolation rows independently prove the hostile fixture is visi
 container working directory. Their separately named container content-root assertion requires
 exactly `/opencode-mcp-payload/`; the direct-launch expectation is unchanged. The complete
 container-selected `ExecutableTests` pass exercises real cleanup on Linux. Normal managed CI
-proves selection, argument/environment construction, exit-path cleanup and absence refusals through
-the injected Docker runner; it discovers no Docker-dependent test class.
+proves selection, argument/environment construction, removal and absence refusals through the injected
+Docker runner; it discovers no Docker-dependent test class.
 
 ### AppHost ownership
 
