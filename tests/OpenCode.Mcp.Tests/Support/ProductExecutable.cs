@@ -70,7 +70,7 @@ internal sealed partial class ProductExecutable
             {
                 throw new InvalidOperationException("Native execution requires OPENCODE_MCP_TEST_EXECUTABLE; managed fallback is forbidden.");
             }
-            fileName = inputs.TryGetValue("DOTNET_HOST_PATH", out var host) && !string.IsNullOrEmpty(host) ? host : "dotnet";
+            fileName = "dotnet";
             arguments = [ResolveManaged()];
         }
 
