@@ -222,46 +222,6 @@ cannot own its server fails.
   HTTP endpoint discovery also starts that drain. The transcript counts raw server bytes and retains
   every server line, including blank lines, errors and notifications; an empty result list alone
   never proves empty stdout.
-- **Acquisition extends the same environment policy.** Every acquisition child also gets owned NuGet
-  stores and an empty plugin directory, which stops profile/PATH plugin discovery. Its `PATH` holds
-  only the private SDK and the operating system's own directories, `/usr/bin` and `/bin` on Unix: the
-  SDK runs `chmod` by name. Windows Program Files and Linux common application data name owned
-  directories, and no variable that selects another .NET host reaches the child.
-  `OwnedToolAcquisitionTests` pins the exact environment. An owned configuration copies the cleared,
-  single-source local-feed configuration with the absolute feed path. The working directory holds
-  only a byte copy of `global.json`. The selected SDK version is the one the validated feed's receipt names.
-  Before any acquisition launch, applicable logical and physical ancestor NuGet
-  configuration and macOS fixed machine configuration are refused with ordered offending paths;
-  the fixture never reads, edits or hides those files.
-  Before even an SDK probe, seed only
-  `<owned CLI home>/.dotnet/<SDK version>.dotnetFirstUseSentinel`. This is a reviewed dependency on
-  the pinned SDK implementation, not a documented isolation API: it suppresses NuGet migration,
-  first-use messages and the first-use workload branch, not the independent certificate, PATH or
-  telemetry branches. Cold package acquisition requires empty package, HTTP, plugin, scratch and
-  tool stores; it does not mean SDK-first-use operations ran. Environment, ambient refusal,
-  cold-store refusal, sentinel, private-SDK layout and cleanup are proven using synthetic state;
-  a mutant of an isolation input runs only against that state, never a developer profile.
-- **Remote acquisition preserves the local boundary.** It uses the same owned-process environment,
-  private SDK and ambient-configuration refusal. The explicitly selected channel configuration is
-  copied into owned storage. For a published channel, the candidate feed supplies comparison evidence
-  only and is never an acquisition source. The one exception is the `candidate` channel of the hosted
-  consumer legs: its configuration is the GitHub Packages mapping with the product source on that
-  feed and no credentials, so the same acquisition paths run before publication. Missing remote inputs fail, never default to local acquisition or skip.
-  The owned configuration gives each product package a single eligible source through exclusive
-  package source mapping, and with the owned cold caches that binds an acquisition to the channel
-  under test.
-  Remote global installation uses the plain install command without `--framework`; local-feed
-  tool-path acquisition retains `--framework net10.0`. Before global installation the fixture
-  resolves and validates its logical and physical owned global-tools path. Afterwards it requires
-  the shim/store there and unchanged real global-tool state. Both routes retain every running-entry,
-  version, whole-payload, protocol and cleanup assertion. On every OS, verification writes GitHub
-  credentials directly into the owned configuration copy with the XML API, taking `github.actor`
-  and `GITHUB_TOKEN` only from environment variables: `packageSourceCredentials` contains only
-  `opencode-dotnet`, with exactly `Username` and `ClearTextPassword` entries. No process receives the
-  token as an argument, and nothing prints it. The copy lives under `RUNNER_TEMP`, is never uploaded,
-  and is deleted by always-run cleanup. Only the `github-packages` channel accepts that exact
-  credential shape; the `nuget` channel refuses any credential element. If acquisition-root deletion
-  fails, remove credentials from the owned configuration copy before reporting the retained root.
 - **Bounded diagnostic retention is not a drain limit.** The owner drains stderr through EOF even
   after it has retained 200 lines. Each retained line is limited to 2,000 characters; a longer line
   carries a truncation marker. Sensitive token values are redacted in every line, and a sensitive
@@ -287,14 +247,11 @@ cannot own its server fails.
   not graceful HTTP shutdown. EOF exit has a 45-second outer hang guard around the host's
   30-second shutdown default and SDK reader cleanup. Each forced-cleanup step has its own 15-second guard.
   Ownership also includes every live process whose executable is inside the owned root, even when
-  a DNX or command-shim root exits or startup fails before protocol readiness. Retain those handles,
+  a command-shim root exits or startup fails before protocol readiness. Retain those handles,
   start each exit wait while alive, and await every exit before deleting the root. Preserve the
-  operation failure before cleanup failures. A failed acquisition whose cleanup also fails names
-  the root when one is retained, as do unresolved container ownership and a reused process
-  identifier. Every failed cleanup step of the process owner names the retained root; a failed root
-  deletion surfaces unchanged. A failed step never prevents the steps after it. Short SDK commands use the existing process-runner seam with environment
-  inheritance disabled. The lazy private SDK copy is shared read-only for the test session and
-  removed after its consumers finish.
+  operation failure before cleanup failures. Unresolved container ownership and a reused process
+  identifier name the root when one is retained. Every failed cleanup step of the process owner names the retained root; a failed root
+  deletion surfaces unchanged. A failed step never prevents the steps after it.
 - **The event decides a verdict, never the clock.** The verdict rests on an event: the call result,
   the exit after end of input, the refused connection after stop, the healthy resource. A test
   whose verdict rests on a product bound passing, or not passing, runs that bound on a test-owned
@@ -304,8 +261,8 @@ cannot own its server fails.
 - **A wrapper's deadline stays above the bound it wraps.** When a test helper wraps an operation
   that has its own named bound, the wrapper's deadline stays above that bound, so the named failure
   is the one reported. An outer guard exceeds the owned operation guards it contains.
-- **Fail fast, never skip.** A missing build output, a native path that does not exist or is a
-  managed assembly, or a missing configured package feed is an instructive error, not a skipped
+- **Fail fast, never skip.** A missing build output, or a native path that does not exist or is a
+  managed assembly is an instructive error, not a skipped
   test and never a fallback to another form of the product.
 
 ### Native container ownership

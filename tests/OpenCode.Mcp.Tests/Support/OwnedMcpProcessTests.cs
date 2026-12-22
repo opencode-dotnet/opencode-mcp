@@ -175,33 +175,6 @@ public sealed class OwnedMcpProcessTests
     }
 
     [Test]
-    public async Task StartAsync_Should_Pass_The_Shim_Command_Tail_Verbatim(CancellationToken token)
-    {
-        var launch = DiagnosticLaunch("exit /b 0", "exit 0");
-        var directory = _files.Path.Combine(launch.OwnedRoot, "space & ampersand");
-        _files.Directory.CreateDirectory(directory);
-        var shim = _files.Path.Combine(directory, OperatingSystem.IsWindows() ? "probe.cmd" : "probe");
-        if (OperatingSystem.IsWindows())
-        {
-            await _files.File.WriteAllTextAsync(shim, "@echo %1 %2\r\n@exit /b 0\r\n", token);
-            launch = launch with { Arguments = [], VerbatimCommandLine = "/d /e:on /v:off /s /c \"\"" + shim + "\" --transport stdio\"" };
-        }
-        else
-        {
-            await _files.File.WriteAllTextAsync(shim, "#!/bin/sh\nprintf '%s %s\\n' \"$1\" \"$2\"\n", token);
-            _files.File.SetUnixFileMode(shim, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
-            launch = launch with { FileName = shim, Arguments = ["--transport", "stdio"] };
-        }
-        await using var owner = new OwnedMcpProcess(_files);
-        await owner.StartAsync(launch, token);
-        await owner.CloseInputAsync();
-        using var guard = CancellationTokenSource.CreateLinkedTokenSource(token);
-        guard.CancelAfter(TimeSpan.FromSeconds(45)); // Interpreter exit and pipe completion.
-        await Assert.That(await owner.WaitForExitAsync(guard.Token)).IsEqualTo(0);
-        await Assert.That(owner.Transcript.ServerLines).IsEquivalentTo(["--transport stdio"], CollectionOrdering.Matching);
-    }
-
-    [Test]
     public async Task StartAsync_Should_Refuse_An_Unowned_Root_Without_Touching_A_Sibling_Working_Directory()
     {
         var launch = DiagnosticLaunch("exit /b 0", "exit 0");

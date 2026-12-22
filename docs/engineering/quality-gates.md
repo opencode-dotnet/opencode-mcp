@@ -111,7 +111,7 @@ dotnet build OpenCode.Mcp.slnx --configuration Release
 dotnet format whitespace OpenCode.Mcp.slnx --verify-no-changes --no-restore
 dotnet format style OpenCode.Mcp.slnx --verify-no-changes --no-restore --severity warn
 dotnet build tools/native.cs
-dotnet test --solution OpenCode.Mcp.slnx --configuration Release --no-build --treenode-filter "/*/*/*/*[Category!=Package]" --report-trx --results-directory artifacts/test-results --minimum-expected-tests 1
+dotnet test --solution OpenCode.Mcp.slnx --configuration Release --no-build --report-trx --results-directory artifacts/test-results --minimum-expected-tests 1
 ```
 
 The file-based entry is not part of the solution compilation. Its separate build retains the
@@ -173,8 +173,8 @@ uses no diagnostic allow-list so future warning/error style rules remain covered
 
 ### Separate passes
 
-The managed pass above never implies a native or package result. Two kinds of test run in passes
-of their own, never beside the managed pass:
+The managed pass above never implies a native or package result. Native publishing runs in a pass of its
+own, never beside the managed pass:
 
 - **Native publishing.** A native publish runs one ILC compile that loads every core of the host
   for a sustained stretch, which the real-process tests and their hang guards cannot run beside.
@@ -182,14 +182,9 @@ of their own, never beside the managed pass:
   executable tests directly against the published native executable, never a managed assembly,
   `dotnet run` or the AppHost. A native path that is missing or is not native fails the pass
   instead of falling back to the managed product.
-- **Packages.** Tests that need SDK-produced packages from the feed carry the `Package` category.
-  Unit tests of the package inspector and its policy over archives built in the test file system
-  stay in the managed pass. The managed pass excludes that category with
-  `--treenode-filter "/*/*/*/*[Category!=Package]"`; the local package pass selects `PackageContentsTests`
-  and `PackageAcquisitionTests` on the owning product-test project against the complete feed produced
-  after the native pass. `ChannelAcquisitionTests` run in the hosted consumer legs against the candidate
-  feed (channel `candidate`) and in the separate channel pass against a published channel, never in the
-  local package pass.
+
+Unit tests of the package inspector and its policy work on archives in the test file system and stay in
+the managed pass.
 
 `../architecture/hosting-and-packaging.md` owns the native and package contract;
 `../ROADMAP.md` records which of these passes exist today.
@@ -231,11 +226,10 @@ or dependency to that job. Local Windows evidence proves neither hosted executio
 support, package acquisition or installation.
 
 The `Native` workflow uses prepare → Linux builder/Windows/macOS build jobs → Linux host proof
-jobs → native validation. After native validation, `packages` builds the complete feed and its
-consumer legs run; independently, `release-assets` assembles the release asset set. The release-assets
+jobs → native validation. After native validation, `packages` builds and checks the complete feed;
+independently, `release-assets` assembles the release asset set. The release-assets
 job has a 30-minute guard and uses the preparation job's exact SDK. Other job guards are 30 minutes
-for preparation and validation, 150 minutes for builds, and 90 minutes for Linux proof, packages and
-consumers. Every step invoking tests has a 35-minute guard; tool-owned test processes have a
+for preparation and validation, 150 minutes for builds, and 90 minutes for Linux proof and packages. Every step invoking tests has a 35-minute guard; tool-owned test processes have a
 30-minute outer guard around the 25-minute session bound. Listing steps have a five-minute guard
 and do not rerun tests. All test invocations disable TUnit's automatic artifact upload and use unique
 phase result directories. Every job owns `DOTNET_INSTALL_DIR` under `runner.temp`; Windows sets
@@ -243,13 +237,13 @@ phase result directories. Every job owns `DOTNET_INSTALL_DIR` under `runner.temp
 and executes downloaded binaries only from the verified extracted tar.
 
 Every `native-*` artifact has 90-day retention on `workflow_dispatch` runs and seven-day retention
-otherwise. This includes evidence, symbols, test results, package feeds, release assets and process
+otherwise. This includes evidence, symbols, test results, release assets and process
 snapshots; upload failures remain blocking. Artifact names are unique per job/per RID.
 Completed receipts are uploaded only after successful proof; validation downloads each RID's evidence
 into its own directory, has no `always()` override and starts only when all needed jobs succeed.
 Both workflows prebuild the file-based entry in a normal step before tests. Process snapshots run
-with `always()` and `--no-build` through the shared `snapshot` subcommand in CI, Native and channel
-verification, with five-minute bounds on every process-snapshot step. Upload errors remain blocking.
+with `always()` and `--no-build` through the shared `snapshot` subcommand in CI and Native,
+with five-minute bounds on every process-snapshot step. Upload errors remain blocking.
 The validation success and its log establish the complete-set result; no preparation file, index
 file or separate job-result input stands in for that dependency graph. The native workflow must be
 green at the pull request's head before queue entry, including hosted parsing and all six RIDs.
@@ -260,74 +254,27 @@ After the complete native pass, consolidate its completed evidence and run:
 
 ```text
 dotnet run tools/native.cs -- pack-root --receipts artifacts/native-receipts --feed artifacts/feed
-dotnet test --project tests/OpenCode.Mcp.Tests/OpenCode.Mcp.Tests.csproj -c Release --no-build --treenode-filter "/*/*/(PackageContentsTests|PackageAcquisitionTests)/*" --report-trx --results-directory artifacts/test-results/package/product --minimum-expected-tests 1 --timeout 25m --hangdump --hangdump-timeout 15m --hangdump-type Mini
 ```
 
-Build the owning test project in Release before the no-build test pass. Set
-`OPENCODE_MCP_TEST_FEED` explicitly to the complete feed directory before testing; a relative value
-resolves against the repository root, not the runner's working directory. An absent, empty or
-whitespace-only input, or a nonexistent feed directory, fails with the instruction to build
-`native-package-feed` with `pack-root` after the native pass and set `OPENCODE_MCP_TEST_FEED` to its
-directory. An incomplete feed fails with the feed validator's diagnostics. There is no skip or
-default feed. The Package category lives in the product-test project only. Its input-refusal rows
-pass their values explicitly and never modify the process environment.
+It packs the root and refuses a feed that is incomplete or does not match the evidence; see the
+[complete feed](../architecture/hosting-and-packaging.md#root-package-and-complete-local-feed). The `packages`
+job does the same with its own run's six completed artifacts and records a process snapshot. Native
+validation, `packages` and the release-asset assembly must succeed at the pull request's head before queue
+entry. `CI result` remains the only required check.
 
-Acquisition tests additionally require explicit `OPENCODE_MCP_TEST_RID`, resolved only when an
-acquisition test starts. Absent, blank, unknown and host/private-dotnet-mismatched values fail
-instructively, never default or skip. Package-contents inspection needs only the feed. Acquisition
-runs on a host matching the claimed manifest RID and uses the private SDK without shared ASP.NET
-Core; unownable ambient NuGet configuration fails before an acquisition launch.
-
-The acquisition tests run these two command vectors, which maintainers can also run by hand:
+Installing and starting the packages is proven by a dry run of `release.yml` (Publication pass). A
+maintainer can do it by hand:
 
 ```text
 dotnet dnx -v minimal OpenCodeDotNet.Mcp@<version> --configfile <config> --yes -- --transport stdio
 dotnet tool install OpenCodeDotNet.Mcp --version <version> --tool-path <tool-path> --configfile <config> --framework net10.0 -v minimal
 ```
 
-`<version>` is the feed's product version, and `<tool-path>` is a directory the caller owns.
-`<config>` is a NuGet configuration that names only the complete local feed; see the
-[complete-local-feed contract](../architecture/hosting-and-packaging.md#root-package-and-complete-local-feed).
-Acquisition needs the .NET SDK, and the native server needs no installed .NET runtime; see the
-[package prerequisites](../architecture/hosting-and-packaging.md#nuget-mcp-tool-package).
-The installed command is a `.cmd` file on Windows and a symbolic link on Linux and macOS; see the
-[installed-command contract](../architecture/hosting-and-packaging.md#payload-candidate-and-acquisition).
-The second command carries `--framework net10.0` because without it, on Windows Arm64 and macOS
-Arm64, the SDK asks for the x64 apphost pack, which a feed holding only this product's packages
-cannot supply.
-The acquisition tests run these vectors inside the
-[owned-process isolation](testing-style.md#6-owned-processes-are-hermetic); a run by hand uses the
-caller's own NuGet stores unless the caller isolates them, so it does not establish cold acquisition
-or prove that the launched payload came from this feed.
-
-Package acceptance requires the
-[complete feed](../architecture/hosting-and-packaging.md#root-package-and-complete-local-feed). The
-`packages` job downloads its own run's six completed artifacts, packs and validates the feed, runs
-`PackageContentsTests` with `/*/*/PackageContentsTests/*`, and
-uploads `native-package-feed` only on success. Its failure listing uses the same class filter.
-It always records a process snapshot and uploads package test results. A failed test gets a
-five-minute listing step, not a rerun. Native validation, package inspection, release-asset assembly
-and all six consumer legs must succeed at the pull request's head before queue entry. `CI result`
-remains the only required check.
-Contents-only acceptance makes no acquisition or packaged-startup claim. The local acquisition
-class additionally exercises cold exact-version DNX, owned tool-path/shim startup, the installed
-HTTP entry, missing-host-implementation refusal on both routes, complete payload equality, observed
-native process paths and owned cleanup. Local matching-host results establish only that host's
-development evidence; they are no hosted, six-RID, final-candidate or publication claim.
-
-After `packages` succeeds, one consumer leg per manifest row
-runs on its matching RID host, downloads its own workflow run's complete `native-package-feed`
-to `artifacts/feed`, and runs `/*/*/(PackageContentsTests|PackageAcquisitionTests|ChannelAcquisitionTests)/*` with
-`OPENCODE_MCP_TEST_FEED` set to that directory and `OPENCODE_MCP_TEST_RID` set to its matrix RID. Before the tests, the leg
-copies `packaging/github-packages.nuget.config` into owned runner storage, sets its `opencode-dotnet` source to the
-full feed path, and selects it with `OPENCODE_MCP_TEST_CHANNEL=candidate` and `OPENCODE_MCP_TEST_CHANNEL_CONFIG`. So the
-verify-channel consumer matrix (cold DNX and global-tool acquisition, stdio and HTTP) passes on every RID. A failed test after a successful build
-gets the same class filter's test listing under a five-minute guard unless cancelled, never a rerun.
-Each leg always records the prebuilt tool's post-test process snapshot and uploads
-`native-process-snapshot-consumer-<RID>` and `native-package-test-results-consumer-<RID>`, with
-retention governed by the native artifact rule above and missing files treated as errors. Package
-results come only from `artifacts/test-results/package/**`; owned homes, caches, private SDK copies
-and the feed are not uploaded by consumers.
+`<tool-path>` is a directory that the caller owns. `<config>` is a NuGet configuration that names one folder
+with the root package and the package for the machine; `dnx` looks for the second only where it found the
+first. The second command carries `--framework net10.0` because without it, on Windows Arm64 and macOS Arm64,
+the SDK asks for the x64 apphost pack, which that folder cannot supply. Set
+`DOTNET_ADD_GLOBAL_TOOLS_TO_PATH=false` for the command, so that it leaves the user's PATH alone.
 
 Release-asset acceptance requires the complete output of the
 [`assets` subcommand](../architecture/hosting-and-packaging.md#verification-tool-and-evidence): six
@@ -532,11 +479,11 @@ This is the decided CI contract; `../ROADMAP.md` records whether it is in place.
 The matrix's exact test command is:
 
 ```text
-dotnet test --solution OpenCode.Mcp.slnx --configuration Release --no-build --treenode-filter "/*/*/*/*[Category!=Package]" --report-trx --results-directory artifacts/test-results --minimum-expected-tests 1 --timeout 25m --hangdump --hangdump-timeout 15m --hangdump-type Mini
+dotnet test --solution OpenCode.Mcp.slnx --configuration Release --no-build --report-trx --results-directory artifacts/test-results --minimum-expected-tests 1 --timeout 25m --hangdump --hangdump-timeout 15m --hangdump-type Mini
 ```
 
 After a failed test step, if the build succeeded and the run was not cancelled, a bounded diagnostic
-step runs `dotnet test --solution OpenCode.Mcp.slnx --configuration Release --no-build --treenode-filter "/*/*/*/*[Category!=Package]" --list-tests`.
+step runs `dotnet test --solution OpenCode.Mcp.slnx --configuration Release --no-build --list-tests`.
 This lists tests without executing them again. Both steps disable TUnit artifact upload.
 
 `CI result` first requires `Changes` to succeed. A reuse claim means the reuse job succeeded
