@@ -408,7 +408,9 @@ function Invoke-InstallerInstall {
     $state.Phase = 'staging'
     $staging = Join-Path $state.Private ('staging-' + [guid]::NewGuid().ToString('N'))
     $state.Staging = $staging
-    Expand-Archive -LiteralPath (Join-Path $state.Work $archive) -DestinationPath $staging -ErrorAction Stop
+    # Windows PowerShell's Expand-Archive hides the cause when an archive with folders is damaged.
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    [IO.Compression.ZipFile]::ExtractToDirectory((Join-Path $state.Work $archive), $staging)
     if (-not [IO.File]::Exists((Join-Path $staging 'opencode-mcp.exe'))) { throw 'Native command is absent.' }
     $inventory = @(Get-InstallerInventory $staging)
     if (($inventory -join "`n") -cne (@(Get-InstallerInventory $staging) -join "`n")) { throw 'Staged inventory changed.' }
@@ -498,9 +500,7 @@ $OpenCodeMcpReleaseVersion = '0.1.0-preview.3'
             default { $state.Refused = $true; throw "opencode-mcp: Unsupported platform: Windows/$architecture." }
         }
         if (-not $Options.Uninstall) {
-            foreach ($name in @('Expand-Archive','Get-FileHash')) {
-                if (-not (Get-Command $name -ErrorAction SilentlyContinue)) { $state.Refused = $true; throw "opencode-mcp: Required command is unavailable: $name." }
-            }
+            if (-not (Get-Command Get-FileHash -ErrorAction SilentlyContinue)) { $state.Refused = $true; throw 'opencode-mcp: Required command is unavailable: Get-FileHash.' }
             if (-not $Options.ContainsKey('AssetDir') -and -not (Get-Command Invoke-WebRequest -ErrorAction SilentlyContinue)) { $state.Refused = $true; throw 'opencode-mcp: Required command is unavailable: Invoke-WebRequest.' }
         }
         $directory = if ($Options.ContainsKey('InstallDir')) { $Options.InstallDir } else { Join-Path $env:LOCALAPPDATA 'Programs/opencode-mcp' }
