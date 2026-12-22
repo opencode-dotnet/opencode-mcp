@@ -1,11 +1,12 @@
 # Server and Transports Architecture
 
-Date: 2026-11-06
+Date: 2026-12-22
 
 Canonical current rules for transport-mode selection, host composition, the MCP protocol
 revision, local HTTP exposure, and the MCP tool surface. Projects, Aspire, Native AOT, and
 packaging live in `hosting-and-packaging.md`. This document states the decided contract; which
-parts are implemented is operational state in `../ROADMAP.md`.
+parts are implemented is operational state in `../ROADMAP.md`, and for each product tool in
+`tool-surface.md`.
 
 ## Mode selection
 

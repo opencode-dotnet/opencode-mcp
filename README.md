@@ -15,8 +15,9 @@ The server's contract is to:
 - run over standard input and output by default, or as a loopback-only Streamable HTTP endpoint on
   request;
 - speak MCP revision `2026-07-28`;
-- offer one MCP tool, `bootstrap_ping`, a connectivity probe that returns `pong opencode-mcp <version>` and checks only
-  the connection between the MCP client and this server, not OpenCode or a model provider;
+- offer, for now, one MCP tool, `bootstrap_ping`, a connectivity probe that returns
+  `pong opencode-mcp <version>` and checks only the connection between the MCP client and this server,
+  not OpenCode or a model provider; the tools that delegate work to OpenCode are [planned](docs/architecture/tool-surface.md);
 - ship as a NuGet MCP tool package and as native executables for Windows, Linux, and macOS on x64
   and Arm64.
 

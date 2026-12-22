@@ -1,6 +1,6 @@
 # Documentation
 
-Date: 2026-11-15
+Date: 2026-12-22
 
 Canonical rules for documentation ownership, authority, lifecycle, references, and lossless
 maintenance.
@@ -10,6 +10,8 @@ maintenance.
 | Role | Homes | Meaning |
 |---|---|---|
 | Agent entry point | `AGENTS.md` | Universal operating rules and task-to-canon routing only |
+| Vision | `docs/VISION.md` | What the product is, who it is for and when it is done; only the maintainer changes it |
+| Tool state | `docs/architecture/tool-surface.md` | Each product tool, its state and its proof |
 | Current architecture | `docs/architecture/` | Normative current technical decisions |
 | Current engineering practice | `docs/engineering/` | Normative current authoring, quality, workflow, and documentation rules |
 | Decision rationale | `docs/adr/` | Accepted decision context, trade-offs, consequences, and reversal triggers |
@@ -39,7 +41,8 @@ passage only after proving it is an exact duplicate, obsolete without historical
 in a more authoritative source. Git history is not a substitute for accessible, useful canon.
 
 Current-state documents contain durable rules and how-to, not task status, verification narratives
-or amendment history. Keep status only in `docs/ROADMAP.md`, as short items. ADRs record decision
+or amendment history. Keep status only in `docs/ROADMAP.md`, as short items, and the state of each
+product tool in `docs/architecture/tool-surface.md`. ADRs record decision
 rationale, not work-queue state.
 
 ## Dates and lifecycle
