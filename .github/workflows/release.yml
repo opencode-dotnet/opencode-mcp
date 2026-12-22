@@ -34,6 +34,7 @@ env:
   TUNIT_DISABLE_ARTIFACT_UPLOAD: "true"
   PROJECT: src/OpenCode.Mcp/OpenCode.Mcp.csproj
   VERSION: ${{ inputs.version }}
+  REQUEST: '{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientInfo":{"name":"release","version":"1"},"io.modelcontextprotocol/clientCapabilities":{}}}}'
 
 jobs:
   check:
@@ -94,11 +95,11 @@ jobs:
         run: |
           dotnet pack $env:PROJECT -c Release -r ${{ matrix.rid }} -o packages
           if ($LASTEXITCODE -ne 0) { throw 'The native package failed.' }
-          dotnet pack $env:PROJECT -c Release -o root
+          dotnet pack $env:PROJECT -c Release -o packages
           if ($LASTEXITCODE -ne 0) { throw 'The root package failed.' }
       - name: Install the package
         run: |
-          $feed = '<configuration><packageSources><clear/><add key="packages" value="packages"/><add key="root" value="root"/></packageSources></configuration>'
+          $feed = '<configuration><packageSources><clear/><add key="packages" value="packages"/></packageSources></configuration>'
           Set-Content local.config $feed
           dotnet tool install OpenCodeDotNet.Mcp --version $env:VERSION --tool-path tool --configfile local.config --framework net10.0
           if ($LASTEXITCODE -ne 0) { throw 'The installation failed.' }
@@ -112,13 +113,17 @@ jobs:
       - &test
         name: Test the installed server
         run: dotnet test --project tests/OpenCode.Mcp.Tests/OpenCode.Mcp.Tests.csproj -c Release --treenode-filter "/*/*/ExecutableTests/*" --minimum-expected-tests 1
+      # The server stops when its input ends, so the input stays open until the answer is there.
+      - name: Start it with dnx
+        shell: bash
+        run: |
+          answer=$({ echo "$REQUEST"; sleep 30; } | dotnet dnx -v minimal "OpenCodeDotNet.Mcp@$VERSION" --configfile local.config --yes -- --transport stdio)
+          [[ $answer == *'"bootstrap_ping"'* ]] || { echo "Unexpected answer: $answer"; exit 1; }
       - name: Start it on a Linux without .NET
         if: runner.os == 'Linux'
         shell: bash
-        # The server stops when its input ends, so the input stays open until the answer is there.
         run: |
-          request='{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientInfo":{"name":"release","version":"1"},"io.modelcontextprotocol/clientCapabilities":{}}}}'
-          answer=$({ echo "$request"; sleep 10; } | docker run --rm -i --network none -v "$(dirname "$OPENCODE_MCP_TEST_EXECUTABLE"):/server:ro" ubuntu:22.04 /server/OpenCode.Mcp)
+          answer=$({ echo "$REQUEST"; sleep 10; } | docker run --rm -i --network none -v "$(dirname "$OPENCODE_MCP_TEST_EXECUTABLE"):/server:ro" ubuntu:22.04 /server/OpenCode.Mcp)
           [[ $answer == *'"bootstrap_ping"'* ]] || { echo "Unexpected answer: $answer"; exit 1; }
       - name: Make the archive
         run: |
@@ -138,7 +143,7 @@ jobs:
         with:
           name: platform-${{ matrix.rid }}
           path: |
-            packages/*.nupkg
+            packages/*.${{ matrix.rid }}.*.nupkg
             archives/*
           if-no-files-found: error
           retention-days: 7
@@ -172,6 +177,7 @@ jobs:
           if (Compare-Object $found ($ids | ForEach-Object { "$_.$env:VERSION.nupkg" })) { throw "Unexpected packages: $found" }
           foreach ($name in $found) {
             if ("$(unzip -p "release/packages/$name" '*.nuspec')" -notmatch "commit=`"$env:GITHUB_SHA`"") { throw "$name does not name the commit $env:GITHUB_SHA." }
+            if (Compare-Object (unzip -p "release/packages/$name" .mcp/server.json) (Get-Content src/OpenCode.Mcp/.mcp/server.json)) { throw "$name has another server.json." }
           }
       - name: Install and start the package for the .NET runtime
         run: |

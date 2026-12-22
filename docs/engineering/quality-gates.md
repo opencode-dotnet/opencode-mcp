@@ -356,11 +356,11 @@ process ownership rules remain in force.
 
 `release.yml` proves what it publishes in the same run:
 
-- **On each of the six platforms:** the native package installs from a local folder, and `ExecutableTests` pass on
-  the installed server. The Linux ones are built on Ubuntu 22.04, the oldest Linux that they support, and also start
-  in a plain Ubuntu 22.04 container without .NET.
+- **On each of the six platforms:** the native package installs from a local folder, `ExecutableTests` pass on
+  the installed server, and `dotnet dnx` starts it. The Linux ones are built on Ubuntu 22.04, the oldest Linux that
+  they support, and also start in a plain Ubuntu 22.04 container without .NET.
 - **Once:** the package for the .NET runtime installs, and `ExecutableTests` pass on it. The eight packages are
-  complete, have the version, and name the commit of the run.
+  complete, have the version, carry `server.json`, and name the commit of the run.
 - **On each of the six platforms, from the final files:** the install script installs the archive, `ExecutableTests` pass
   on the installed command, and the removal leaves nothing.
 - **After the push to GitHub Packages:** the package installs from there on all six platforms, and `ExecutableTests`
