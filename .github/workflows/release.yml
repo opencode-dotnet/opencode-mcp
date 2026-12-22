@@ -181,6 +181,16 @@ jobs:
             if ("$(unzip -p "release/packages/$name" '*.nuspec')" -notmatch "commit=`"$env:GITHUB_SHA`"") { throw "$name does not name the commit $env:GITHUB_SHA." }
             if (Compare-Object (unzip -p "release/packages/$name" .mcp/server.json) (Get-Content src/OpenCode.Mcp/.mcp/server.json)) { throw "$name has another server.json." }
           }
+      # A native executable contains .NET and its libraries, so nothing is published without their license texts.
+      - name: Check that every native file carries the license texts
+        env:
+          PUBLISH: ${{ inputs.publish }}
+        run: |
+          $native = Get-ChildItem release/packages, release/archives | Where-Object Name -Match '(win|linux|osx)-(x64|arm64)'
+          if ($native.Count -ne 12) { throw "Expected 12 native files, found $($native.Count)." }
+          $without = $native | Where-Object { -not ((($_.Extension -eq '.gz' ? (tar -tzf $_) : (unzip -Z1 $_)) -match '(^|/)licenses/.+/LICENSE')) }
+          if ($without -and $env:PUBLISH -eq 'true') { throw "No license texts: $($without.Name)" }
+          if ($without) { "::warning::No license texts, so this must not be published: $($without.Name)" }
       - name: Install and start the package for the .NET runtime
         run: |
           Set-Content local.config '<configuration><packageSources><clear/><add key="packages" value="release/packages"/></packageSources></configuration>'
