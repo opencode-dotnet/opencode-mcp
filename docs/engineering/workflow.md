@@ -120,8 +120,11 @@ On both feeds the platform packages go first and the root package last, because 
 root names a package that is not there yet. All packages have the same version.
 
 - A package that is new on GitHub Packages is private. The maintainer makes it public there; that cannot be undone.
-- After a failure the rest is not published, and what was pushed stays. The maintainer decides whether the next
-  version replaces it. Nothing is pushed again under the same version from another run.
+- The run refuses a version whose tag exists.
+- After a failure the rest is not published, and what was pushed stays. The maintainer decides: the failed job of the
+  same run goes on, because its files are the same bytes, or a new version replaces what was pushed. A second attempt
+  skips packages that are there already; a first attempt fails on them. "Re-run all jobs" is refused, because it
+  would build other files. Nothing is pushed under the same version from another run.
 - The lane never approves a deployment, creates a release or changes the visibility of a package itself. The
   `release` environment protects NuGet.org through its Trusted Publishing policy. For GitHub Packages and GitHub
   Releases the protection is this rule: a branch copy of a workflow can request `packages: write` or

@@ -17,6 +17,7 @@ public sealed class ExecutableTests
     private readonly RealFileSystem _files = new();
     private readonly BootstrapAssertions _bootstrap = new();
     private static readonly string[] HealthPaths = ["/health", "/alive"];
+    private static readonly string[] ServerFiles = ["OpenCode.Mcp.dll", "OpenCode.Mcp", "OpenCode.Mcp.exe", "opencode-mcp", "opencode-mcp.exe"];
 
     [Test]
     [Arguments("http")]
@@ -56,9 +57,11 @@ public sealed class ExecutableTests
             await _bootstrap.AssertResultsAsync(process.Transcript.Results);
             if (launch.Container is null)
             {
-                // The start command can lie elsewhere than the server, so only the caller's own folder is excluded.
-                var contentRoot = process.StandardError.Single(static line => line.StartsWith("      Content root path: ", StringComparison.Ordinal));
-                await Assert.That(contentRoot).DoesNotContain(_files.Path.GetFileName(launch.OwnedRoot));
+                // The start command of an installed tool can lie elsewhere, so the server's own file marks its folder.
+                const string announcement = "      Content root path: ";
+                var contentRoot = process.StandardError.Single(static line => line.StartsWith(announcement, StringComparison.Ordinal))[announcement.Length..];
+                await Assert.That(ServerFiles.Where(name => _files.File.Exists(_files.Path.Combine(contentRoot, name)))).IsNotEmpty()
+                    .Because("the content root must be the server's folder, not " + contentRoot);
             }
         }
         if (launch.Container is not null)

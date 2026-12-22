@@ -68,6 +68,11 @@ jobs:
           }
           if ($env:PUBLISH -eq 'true' -and $env:GITHUB_REF -cne 'refs/heads/master') { throw 'Publish from master only.' }
           if ($env:PUBLISH -eq 'true' -and -not $env:NOTES) { throw 'Publishing needs release notes.' }
+          # This job runs again only when all jobs do, and then the files are built anew.
+          if ($env:PUBLISH -eq 'true' -and [int]$env:GITHUB_RUN_ATTEMPT -gt 1) { throw 'Run only the failed jobs again, or start a new run.' }
+          $tag = git ls-remote --tags origin "refs/tags/v$env:VERSION"
+          if ($LASTEXITCODE -ne 0) { throw 'The tags cannot be read.' }
+          if ($env:PUBLISH -eq 'true' -and $tag) { throw "The tag v$env:VERSION exists already." }
 
   build:
     name: Build (${{ matrix.rid }})
@@ -285,8 +290,10 @@ jobs:
         run: &push |
           $root = "release/packages/OpenCodeDotNet.Mcp.$env:VERSION.nupkg"
           $platforms = Get-ChildItem release/packages | Where-Object Name -NE (Split-Path $root -Leaf)
+          # Only a second attempt of this run may meet its own packages. In the first one they would be somebody else's.
+          $again = [int]$env:GITHUB_RUN_ATTEMPT -gt 1 ? @('--skip-duplicate') : @()
           foreach ($package in @($platforms.FullName) + $root) {
-            dotnet nuget push $package --source $env:SOURCE --api-key $env:KEY
+            dotnet nuget push $package --source $env:SOURCE --api-key $env:KEY @again
             if ($LASTEXITCODE -ne 0) { throw "Not pushed: $package. What was pushed before stays." }
           }
 
@@ -378,6 +385,10 @@ jobs:
     env:
       RELEASE: https://github.com/${{ github.repository }}/releases/download/v${{ inputs.version }}
     steps:
+      - name: Setup .NET SDK
+        uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 10.0.x
       - name: Install with the published script
         run: |
           if ($IsWindows) { Invoke-RestMethod "$env:RELEASE/install.ps1" | Invoke-Expression }
