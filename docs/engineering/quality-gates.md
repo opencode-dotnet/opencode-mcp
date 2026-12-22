@@ -321,8 +321,7 @@ to `artifacts/feed`, and runs `/*/*/(PackageContentsTests|PackageAcquisitionTest
 `OPENCODE_MCP_TEST_FEED` set to that directory and `OPENCODE_MCP_TEST_RID` set to its matrix RID. Before the tests, the leg
 copies `packaging/github-packages.nuget.config` into owned runner storage, sets its `opencode-dotnet` source to the
 full feed path, and selects it with `OPENCODE_MCP_TEST_CHANNEL=candidate` and `OPENCODE_MCP_TEST_CHANNEL_CONFIG`. So the
-verify-channel consumer matrix (cold DNX and global-tool acquisition, stdio and HTTP) passes on every RID before
-any publication, and `release.yml` promotes only a candidate whose consumer legs passed. A failed test after a successful build
+verify-channel consumer matrix (cold DNX and global-tool acquisition, stdio and HTTP) passes on every RID. A failed test after a successful build
 gets the same class filter's test listing under a five-minute guard unless cancelled, never a rerun.
 Each leg always records the prebuilt tool's post-test process snapshot and uploads
 `native-process-snapshot-consumer-<RID>` and `native-package-test-results-consumer-<RID>`, with

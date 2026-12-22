@@ -440,9 +440,8 @@ or packaged-startup claim.
   the executable, required assets, notices, and payload metadata. An executable hash alone is not
   equality. Native debug symbols, build receipts, and channel wrappers stay outside the payload.
 - A release archive is the staged archive under its versioned release basename, with the same
-  archive SHA-256 recorded in that RID's receipt. Renaming occurs while assembling the candidate's
-  `native-release-assets`, not during publication. A release publisher consumes that artifact
-  unchanged.
+  archive SHA-256 recorded in that RID's receipt. Renaming occurs while assembling
+  `native-release-assets`.
 - A package candidate is one real source commit with no uncommitted source or build-input change,
   consistent recorded common build inputs, and each RID's own toolchain, environment, and payload
   evidence. Equal version labels do not prove equal sources. The candidate commit needs separate
@@ -484,18 +483,10 @@ or packaged-startup claim.
 
 ## Installation and release boundaries
 
-Publication consumes the candidate's seven original packages and release-assets artifact without
-rebuilding, repacking, re-archiving or renaming. A candidate's workflow tree must equal master's at
-publication.
-
-The `publication` command validates the candidate's native receipts, identity and feed, then the
-exact nine release files: the archives against the receipts, the scripts against the installers
-committed in the candidate checkout's `packaging/install`, and the checksum bytes, which it rebuilds
-independently. Inputs remain unchanged.
-
-NuGet.org repository signing changes the package envelope. Real-channel identity is therefore
-established through the running native payload's complete paths and SHA-256 values, not downloaded
-package-envelope equality.
+`release.yml` builds, tests and publishes the same files in one run. The
+[publication procedure](../engineering/workflow.md#publication-procedure) owns the order and the approvals, and the
+[publication pass](../engineering/quality-gates.md#publication-pass) says what the run proves. The Native workflow
+and its `publication` command publish nothing.
 
 The product target includes PowerShell and shell installers, WinGet, Homebrew, suitable deb and rpm
 packages, a Windows MSI, and a macOS pkg. Archive-only delivery does not close that target. Each
