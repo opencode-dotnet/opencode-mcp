@@ -45,4 +45,19 @@
     <None Include=".mcp/server.json" Pack="true" PackagePath="/.mcp/" />
   </ItemGroup>
 
+  <!-- A native executable contains the .NET runtime and every library, so their license texts travel with it. -->
+  <Target Name="IncludeLicenseFiles" AfterTargets="ComputeResolvedFilesToPublishList" Condition="'$(PublishAot)' == 'true' and '$(RuntimeIdentifier)' != ''">
+    <ItemGroup>
+      <LicensedPackage Include="@(ResolvedTargetILCompilerPack);@(ResolvedRuntimePack)" />
+      <LicensedPackage Remove="@(LicensedPackage)" Condition="'%(LicensedPackage.FrameworkName)' == 'Microsoft.WindowsDesktop.App'" />
+      <LicenseFile Include="%(LicensedPackage.PackageDirectory)/LICENSE*;%(LicensedPackage.PackageDirectory)/*NOTICE*" Package="%(LicensedPackage.NuGetPackageId)" />
+      <RuntimeLicense Include="@(LicenseFile)" />
+      <!-- A library lies in lib/<framework>/ of its package. -->
+      <LicenseFile Include="%(RuntimeCopyLocalItems.RootDir)%(RuntimeCopyLocalItems.Directory)../../LICENSE*;%(RuntimeCopyLocalItems.RootDir)%(RuntimeCopyLocalItems.Directory)../../*NOTICE*" Package="%(RuntimeCopyLocalItems.NuGetPackageId)" />
+      <ResolvedFileToPublish Include="@(LicenseFile)" RelativePath="licenses/%(LicenseFile.Package)/%(LicenseFile.Filename)%(LicenseFile.Extension)" CopyToPublishDirectory="PreserveNewest" />
+      <ResolvedFileToPublish Remove="@(ResolvedFileToPublish)" Condition="'%(ResolvedFileToPublish.Extension)' == '.pdb'" />
+    </ItemGroup>
+    <Error Condition="'@(RuntimeLicense)' == ''" Text="The .NET runtime for $(RuntimeIdentifier) has no license file to ship." />
+  </Target>
+
 </Project>

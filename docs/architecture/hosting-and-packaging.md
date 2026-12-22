@@ -208,6 +208,10 @@ name.
   the AppHost does not satisfy it. Cross-OS compilation is not supported, and a permitted
   cross-architecture compilation does not prove execution.
 
+The product project adds the license and notice files of .NET, ASP.NET Core and every library to each
+native publish, in `licenses/`, and leaves out debug symbols. So a plain `dotnet pack -r <RID>` makes a
+complete package. The build fails when the .NET runtime brings no license file.
+
 ### Native build and runtime independence
 
 Each RID builds and runs on the matching hosted runner declared in `packaging/native-manifest.json`.
