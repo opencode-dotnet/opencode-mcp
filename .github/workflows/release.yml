@@ -44,6 +44,7 @@ jobs:
     timeout-minutes: 10
     permissions:
       contents: read
+      packages: read
     steps:
       - &checkout
         name: Checkout
@@ -59,6 +60,7 @@ jobs:
         env:
           PUBLISH: ${{ inputs.publish }}
           NOTES: ${{ inputs.release-notes }}
+          KEY: ${{ github.token }}
         run: |
           $committed = dotnet msbuild $env:PROJECT -getProperty:Version
           if ($committed -cne $env:VERSION) { throw "The committed version is $committed." }
@@ -73,6 +75,17 @@ jobs:
           $tag = git ls-remote --tags origin "refs/tags/v$env:VERSION"
           if ($LASTEXITCODE -ne 0) { throw 'The tags cannot be read.' }
           if ($env:PUBLISH -eq 'true' -and $tag) { throw "The tag v$env:VERSION exists already." }
+          $login = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes("${env:GITHUB_ACTOR}:$env:KEY"))
+          $feeds = @{ 'https://api.nuget.org/v3-flatcontainer' = @{}; 'https://nuget.pkg.github.com/opencode-dotnet/download' = @{ Authorization = "Basic $login" } }
+          foreach ($suffix in '', '.any', '.win-x64', '.win-arm64', '.linux-x64', '.linux-arm64', '.osx-x64', '.osx-arm64') {
+            foreach ($feed in $feeds.Keys) {
+              $list = "$feed/opencodedotnet.mcp$suffix/index.json"
+              $answer = Invoke-WebRequest $list -Headers $feeds[$feed] -SkipHttpErrorCheck
+              if ($answer.StatusCode -notin 200, 404) { throw "$list answered $($answer.StatusCode)." }
+              $exists = $answer.StatusCode -eq 200 -and ("$answer" | ConvertFrom-Json).versions -contains $env:VERSION
+              if ($env:PUBLISH -eq 'true' -and $exists) { throw "$list has the version $env:VERSION already." }
+            }
+          }
 
   build:
     name: Build (${{ matrix.rid }})

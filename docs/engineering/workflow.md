@@ -120,7 +120,7 @@ On both feeds the platform packages go first and the root package last, because 
 root names a package that is not there yet. All packages have the same version.
 
 - A package that is new on GitHub Packages is private. The maintainer makes it public there; that cannot be undone.
-- The run refuses a version whose tag exists.
+- The run refuses a version whose tag or package exists.
 - After a failure the rest is not published, and what was pushed stays. The maintainer decides: the failed job of the
   same run goes on, because its files are the same bytes, or a new version replaces what was pushed. A second attempt
   skips packages that are there already; a first attempt fails on them. "Re-run all jobs" is refused, because it
