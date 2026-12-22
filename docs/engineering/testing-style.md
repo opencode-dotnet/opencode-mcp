@@ -190,7 +190,7 @@ inputs exercise observation and fragmentation; they are not a protocol conforman
 
 A direct-launch process test runs against an MCP server process its fixture owns, and that process
 may read nothing the fixture did not put there. The AppHost product inherits the ambient environment;
-the isolation groups, `NO_PROXY` and `ASPIRE_HOME` are overridden.
+the isolation groups, `DOTNET_ADD_GLOBAL_TOOLS_TO_PATH`, `NO_PROXY` and `ASPIRE_HOME` are overridden.
 No test, and no developer running `dotnet test`, exports anything to make the direct-launch boundary
 true; the fixture hands the boundary to the child process it starts. The same boundary covers an
 OpenCode server process a later fixture starts. A test never connects to, starts,
@@ -208,7 +208,9 @@ cannot own its server fails.
   refused. The launch explicitly transfers an owned root: a direct child of the temporary directory
   whose name starts with `opencode-mcp-` and which contains the working directory. The owner refuses
   other roots before starting a process and deletes only that root. Home, config, cache and temp
-  paths are assigned beneath it by the owner last. The direct owner
+  paths are assigned beneath it by the owner last. Both process owners, direct and AppHost, also set
+  `DOTNET_ADD_GLOBAL_TOOLS_TO_PATH=false` in the child: the .NET CLI's first-run setup in a new home
+  otherwise adds that home's tools folder to the persistent Windows user PATH. The direct owner
   diagnostic probes use the operating system's command interpreter; they never launch an MCP
   stand-in or require an additional installed runtime.
 - **One stdout reader.** The MCP stream transport is the sole stdout reader while connected.
@@ -234,8 +236,7 @@ cannot own its server fails.
   Before any acquisition launch, applicable logical and physical ancestor NuGet
   configuration and macOS fixed machine configuration are refused with ordered offending paths;
   the fixture never reads, edits or hides those files.
-  `DOTNET_NOLOGO=1`, `DOTNET_GENERATE_ASPNET_CERTIFICATE=false`,
-  `DOTNET_CLI_TELEMETRY_OPTOUT=1`, `DOTNET_ADD_GLOBAL_TOOLS_TO_PATH=false`,
+  `DOTNET_NOLOGO=1`, `DOTNET_GENERATE_ASPNET_CERTIFICATE=false`, `DOTNET_CLI_TELEMETRY_OPTOUT=1`,
   `DOTNET_SKIP_WORKLOAD_INTEGRITY_CHECK=true` and `DOTNET_CLI_UI_LANGUAGE=en` apply to every child.
   Before even an SDK probe, seed only
   `<owned CLI home>/.dotnet/<SDK version>.dotnetFirstUseSentinel`. This is a reviewed dependency on

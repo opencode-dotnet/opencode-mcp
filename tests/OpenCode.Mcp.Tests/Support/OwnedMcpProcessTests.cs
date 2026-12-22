@@ -252,12 +252,14 @@ public sealed class OwnedMcpProcessTests
             "DOTNET_HOST_PATH", "LANG", "LANGUAGE", "LC_ALL", "LC_CTYPE"];
         string[] isolated = ["HOME", "USERPROFILE", "DOTNET_CLI_HOME", "APPDATA", "LOCALAPPDATA", "XDG_CONFIG_HOME", "OPENCODE_CONFIG_DIR",
             "XDG_CACHE_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME", "TEMP", "TMP", "TMPDIR", "XDG_RUNTIME_DIR"];
-        var expected = necessities.Where(parent.ContainsKey).Concat(isolated).Concat(["NO_PROXY", "OPENCODE_TEST_INPUT", "DOTNET_ENVIRONMENT"]);
+        var expected = necessities.Where(parent.ContainsKey).Concat(isolated).Concat(["NO_PROXY", "OPENCODE_TEST_INPUT", "DOTNET_ENVIRONMENT",
+            "DOTNET_ADD_GLOBAL_TOOLS_TO_PATH"]);
         await Assert.That(environment.Keys.Order(StringComparer.OrdinalIgnoreCase))
             .IsEquivalentTo(expected.Order(StringComparer.OrdinalIgnoreCase), CollectionOrdering.Matching);
         await Assert.That(environment["OPENCODE_TEST_INPUT"]).IsEqualTo("explicit");
         await Assert.That(environment["DOTNET_ENVIRONMENT"]).IsEqualTo("Development");
         await Assert.That(environment["NO_PROXY"]).IsEqualTo("localhost,127.0.0.1,::1");
+        await Assert.That(environment["DOTNET_ADD_GLOBAL_TOOLS_TO_PATH"]).IsEqualTo("false");
         foreach (var name in isolated)
         {
             await Assert.That(environment[name]).StartsWith(launch.OwnedRoot + _files.Path.DirectorySeparatorChar);

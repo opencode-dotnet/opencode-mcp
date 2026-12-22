@@ -436,6 +436,8 @@ internal sealed partial class OwnedMcpProcess : IAsyncDisposable
         {
             start.Environment[name] = value;
         }
+        // The .NET CLI's first-run setup in a new home adds that home's tools folder to the persistent Windows user PATH.
+        start.Environment["DOTNET_ADD_GLOBAL_TOOLS_TO_PATH"] = "false";
     }
 
     private async Task DrainAsync(StreamReader reader)

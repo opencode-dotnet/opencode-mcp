@@ -319,6 +319,8 @@ internal sealed class OwnedAppHost : IAsyncDisposable
                 context.EnvironmentVariables[name] = path;
             }
         }
+        // The .NET CLI's first-run setup in a new home adds that home's tools folder to the persistent Windows user PATH.
+        context.EnvironmentVariables["DOTNET_ADD_GLOBAL_TOOLS_TO_PATH"] = "false";
         context.EnvironmentVariables["NO_PROXY"] = "localhost,127.0.0.1,::1";
         var aspireHome = Environment.GetEnvironmentVariable("ASPIRE_HOME");
         context.EnvironmentVariables["ASPIRE_HOME"] = !string.IsNullOrEmpty(aspireHome) ? aspireHome

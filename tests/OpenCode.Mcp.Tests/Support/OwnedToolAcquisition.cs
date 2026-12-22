@@ -338,7 +338,6 @@ internal sealed class OwnedToolAcquisition : IAsyncDisposable
             ["DOTNET_NOLOGO"] = "1",
             ["DOTNET_GENERATE_ASPNET_CERTIFICATE"] = "false",
             ["DOTNET_CLI_TELEMETRY_OPTOUT"] = "1",
-            ["DOTNET_ADD_GLOBAL_TOOLS_TO_PATH"] = "false",
             ["DOTNET_SKIP_WORKLOAD_INTEGRITY_CHECK"] = "true",
             ["DOTNET_CLI_UI_LANGUAGE"] = "en",
         };
