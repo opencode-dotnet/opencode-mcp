@@ -174,6 +174,8 @@ A suppression silences a gate, so it is rare, visible and counted:
 - **It is counted.** The pull request body lists every suppression the change adds, moves or
   removes, with its rule, file and channel; a suppression that no pull request body lists has no
   approval.
+- **`SuppressionTests` holds the list** of all of them, with file, channel and rule. A suppression that is
+  not on the list fails the test, and so does one that is on it and gone.
 - **A best-effort swallow** is a failure the caller cannot act on, such as cleanup after the
   outcome is already decided. It uses a reason-bearing `[SlopwatchSuppress("SW003", "...")]` that
   says where the failure is observed. A discarded `Try…` result is not a substitute.
