@@ -18,7 +18,7 @@ public sealed class OwnedAppHostTests
     private readonly RealFileSystem _files = new();
     private const string SentinelContents = "unrelated sibling data";
 
-    /// <summary>Only isolation paths and proxy bypass override the product's authored environment and supplied Aspire home.</summary>
+    /// <summary>Only isolation paths, the CLI tools-path opt-out and proxy bypass override the product's authored environment and supplied Aspire home.</summary>
     [Test]
     public async Task StartAsync_Should_Override_Only_Isolation_Variables_When_Preparing_The_Product()
     {
@@ -47,9 +47,10 @@ public sealed class OwnedAppHostTests
             }
         }
         await Assert.That(environment["NO_PROXY"]).IsEqualTo("localhost,127.0.0.1,::1");
+        await Assert.That(environment["DOTNET_ADD_GLOBAL_TOOLS_TO_PATH"]).IsEqualTo("false");
         await Assert.That(environment["ASPIRE_HOME"]).IsEqualTo(Environment.GetEnvironmentVariable("ASPIRE_HOME"));
         var ownedNames = OwnedAppHost.IsolationGroups.SelectMany(static group => group.Skip(1))
-            .Concat(["NO_PROXY", "ASPIRE_HOME"]).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            .Concat(["NO_PROXY", "ASPIRE_HOME", "DOTNET_ADD_GLOBAL_TOOLS_TO_PATH"]).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var expectedNames = authored.Keys.Concat(ownedNames).ToHashSet(StringComparer.OrdinalIgnoreCase);
         await Assert.That(environment.Keys).IsEquivalentTo(expectedNames).Using(StringComparer.OrdinalIgnoreCase);
         IReadOnlyList<EnvironmentVariableSnapshot>? childEnvironment = null;
