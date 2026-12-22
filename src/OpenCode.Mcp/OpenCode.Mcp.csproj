@@ -8,6 +8,8 @@
     <PackageId>OpenCodeDotNet.Mcp</PackageId>
     <ToolCommandName>opencode-mcp</ToolCommandName>
     <ToolPackageRuntimeIdentifiers>win-x64;win-arm64;linux-x64;linux-arm64;osx-x64;osx-arm64</ToolPackageRuntimeIdentifiers>
+    <!-- The release workflow adds the package for the .NET runtime. The native tool's package check refuses it. -->
+    <ToolPackageRuntimeIdentifiers Condition="'$(OPENCODE_MCP_RUNTIME_PACKAGE)' == 'true'">$(ToolPackageRuntimeIdentifiers);any</ToolPackageRuntimeIdentifiers>
     <PackageDescription>Local OpenCode MCP bootstrap preview with a harmless connectivity tool.</PackageDescription>
     <PackageTags>opencode;mcp;mcp-server;model-context-protocol;ai;agent;dotnet-tool;native-aot</PackageTags>
     <PackageReadmeFile>README.md</PackageReadmeFile>
@@ -16,6 +18,8 @@
     <InvariantGlobalization>true</InvariantGlobalization>
     <!-- The native server ships no XML documentation. -->
     <PublishDocumentationFiles>false</PublishDocumentationFiles>
+    <!-- Symbols are several times as large as the server. -->
+    <CopyOutputSymbolsToPublishDirectory>false</CopyOutputSymbolsToPublishDirectory>
     <!-- The product serves no static assets. -->
     <StaticWebAssetsEnabled>false</StaticWebAssetsEnabled>
   </PropertyGroup>

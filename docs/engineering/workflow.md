@@ -105,47 +105,30 @@ SDK does all of this:
 
 ## Publication procedure
 
-A release-version change updates the installer default-version projections in the same source
-change as the existing manifest projections. Candidate assembly checks their equality with the
-evaluated version. Assembly and publication never stamp or rewrite installer files. The
-[install-script contract](../architecture/hosting-and-packaging.md#install-scripts) owns their forms.
+One run of `release.yml` builds, tests and publishes the same files. Without `publish` it is a dry run:
+it stops after the tests and needs no approval.
 
-A publication candidate contains nine release assets, including both committed install scripts.
-A pre-installer seven-asset artifact cannot be promoted as a nine-asset candidate; select a new,
-fully verified candidate rather than adding scripts to an older artifact.
+1. The version change updates `Directory.Build.props`, both places in `server.json` and the version line of
+   each install script in one pull request. The run refuses a version that these do not name.
+2. A dry run passes on the commit that will be released.
+3. The maintainer gives his word for the version, the commit and the release notes.
+4. The run starts on `master` with `publish` and the notes. It pushes to GitHub Packages, installs from there on
+   all six platforms, pushes to NuGet.org, and creates the GitHub release. Each step starts only when the one
+   before succeeded. The maintainer approves the waiting `release` jobs in GitHub.
 
-Settings and public identities require the maintainer's approval before the release lane is enabled.
-Every feed publication and GitHub Release requires his own word with the exact target, candidate
-commit, Native run ID, version, filenames and digests. Approval of a candidate or dry run authorizes
-no publication.
+On both feeds the platform packages go first and the root package last, because an installation fails while the
+root names a package that is not there yet. All packages have the same version.
 
-Precondition: no `OpenCodeDotNet.Mcp` or `OpenCodeDotNet.Mcp.*` package exists on GitHub Packages
-except those `release.yml` published, because the absence check sees only packages this
-repository's Actions can access.
-
-Promote GitHub Packages first, make all seven packages public with the maintainer's explicit
-irreversible-visibility approval, and verify that channel. Ask separately for NuGet.org publication
-with the successful GitHub Packages verification run ID. Ask separately for the GitHub Release with
-its tag, asset digests, release-notes text and successful NuGet verification run ID.
-
-The lane dispatches no workflow but master's `release.yml` for publication after the word; the
-maintainer approves the waiting `release` job in GitHub. The `release` environment binds NuGet.org
-through its Trusted Publishing policy. Its GitHub Packages and GitHub Releases gate is procedural:
-a branch copy of a workflow can request `packages: write` or `contents: write` with `GITHUB_TOKEN`.
-The lane never approves deployments, publishes releases or changes package visibility with its own
-credentials.
-
-The [publication pass](quality-gates.md#publication-pass) says what a dry run proves.
-
-Hold workflow-tree changes from candidate selection until release publication. Partial publication
-blocks promotion. Record push responses and the verified present/missing sets; ask for exactly the
-missing-file recovery or abandonment. Never retry a push automatically or reuse rebuilt bytes under
-a published version. Expired candidate artifacts require abandonment and a new version. The `files`
-input recovers feed pushes only; a partial draft release is left for the maintainer's decision, not
-automatically resumed or cleaned up.
-The release job creates the tag at the candidate commit before creating the draft. A failure after
-tag creation leaves the tag (and possibly a draft) for the maintainer's decision; the next attempt
-for that version refuses until he decides. No tag is automatically deleted.
+- A package that is new on GitHub Packages is private. The maintainer makes it public there; that cannot be undone.
+- The run refuses a version whose tag or package exists.
+- After a failure the rest is not published, and what was pushed stays. The maintainer decides: the failed job of the
+  same run goes on, because its files are the same bytes, or a new version replaces what was pushed. A second attempt
+  skips packages that are there already; a first attempt fails on them. "Re-run all jobs" is refused, because it
+  would build other files. Nothing is pushed under the same version from another run.
+- The lane never approves a deployment, creates a release or changes the visibility of a package itself. The
+  `release` environment protects NuGet.org through its Trusted Publishing policy. For GitHub Packages and GitHub
+  Releases the protection is this rule: a branch copy of a workflow can request `packages: write` or
+  `contents: write` with `GITHUB_TOKEN`.
 
 ## Documentation sessions
 

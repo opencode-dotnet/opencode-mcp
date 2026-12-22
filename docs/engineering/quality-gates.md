@@ -321,8 +321,7 @@ to `artifacts/feed`, and runs `/*/*/(PackageContentsTests|PackageAcquisitionTest
 `OPENCODE_MCP_TEST_FEED` set to that directory and `OPENCODE_MCP_TEST_RID` set to its matrix RID. Before the tests, the leg
 copies `packaging/github-packages.nuget.config` into owned runner storage, sets its `opencode-dotnet` source to the
 full feed path, and selects it with `OPENCODE_MCP_TEST_CHANNEL=candidate` and `OPENCODE_MCP_TEST_CHANNEL_CONFIG`. So the
-verify-channel consumer matrix (cold DNX and global-tool acquisition, stdio and HTTP) passes on every RID before
-any publication, and `release.yml` promotes only a candidate whose consumer legs passed. A failed test after a successful build
+verify-channel consumer matrix (cold DNX and global-tool acquisition, stdio and HTTP) passes on every RID. A failed test after a successful build
 gets the same class filter's test listing under a five-minute guard unless cancelled, never a rerun.
 Each leg always records the prebuilt tool's post-test process snapshot and uploads
 `native-process-snapshot-consumer-<RID>` and `native-package-test-results-consumer-<RID>`, with
@@ -354,54 +353,24 @@ process ownership rules remain in force.
 
 ### Publication pass
 
-Publication is separate from managed, native and local-package acceptance. A publication candidate
-is one successful manual Native run on master, identified by its full commit SHA and run ID.
-Publication consumes that run's validated package feed and release-assets artifact unchanged.
+`release.yml` proves what it publishes in the same run:
 
-The manual release workflow checks candidate provenance, evaluated version, workflow-tree equality,
-target absence and artifact integrity before publication. A dry run performs those checks without
-publication privileges or an environment deployment. Its release-identity check proves absence of
-published releases and the tag, not drafts; the `github-release` job checks drafts with
-`contents: write` before creating anything.
+- **On each of the six platforms:** the native package installs from a local folder, `ExecutableTests` pass on
+  the installed server, and `dotnet dnx` starts it. The Linux ones are built on Ubuntu 22.04, the oldest Linux that
+  they support, and also start in a plain Ubuntu 22.04 container without .NET.
+- **Once:** the package for the .NET runtime installs by its own name, and `ExecutableTests` pass on it. It also starts
+  when the SDK chooses it, and on Alpine Linux. The eight packages are complete, have the version, carry
+  `server.json`, and name the commit of the run. Every native package and archive has the license texts of what it
+  contains; without them the run publishes nothing.
+- **On each of the six platforms, from the final files:** the install script installs the archive, `ExecutableTests` pass
+  on the installed command, and the removal leaves nothing.
+- **After the push to GitHub Packages:** the package installs from there on all six platforms, and `ExecutableTests`
+  pass again. NuGet.org comes only then.
+- **After the GitHub release, on Linux and Windows:** the commands of the README install and start the server: the
+  script, the global tool and `dotnet dnx` from NuGet.org.
 
-Publishing requires the `release` environment and the maintainer's separate authorization. The
-[publication procedure](workflow.md#publication-procedure) owns the approvals and what that
-environment does not enforce.
-
-Real-channel acceptance requires every manifest RID's verification leg to succeed against the selected
-published channel. Feed acceptance uses cold global-tool and DNX acquisition and complete
-running-payload path/SHA-256 equality with candidate evidence. NuGet.org's repository-signed package
-envelope is not compared with the original package digest. Release acceptance checks downloaded archive
-hashes against both the published checksum file and independent candidate receipts before execution.
-
-The manual `verify-channel.yml` validates the Native candidate, waits for exact channel presence,
-and selects only `ChannelAcquisitionTests` for feeds or `ExecutableTests` for release archives.
-`ChannelAcquisitionTests` carry `Category("Package")` but never run in the local package pass or local check.
-They require explicit channel, owned configuration, candidate reference feed and matching RID inputs;
-missing inputs fail rather than skip. For a published channel, the reference feed supplies payload comparison
-evidence, not an acquisition source; only the consumer legs' `candidate` channel acquires from it, through the
-GitHub Packages mapping with the product source on that feed and no credentials. GitHub Packages metadata and installs use the job's `GITHUB_TOKEN` with
-`packages: read`; every leg requires all seven packages to be public as seen by this repository's
-Actions access. Metadata failures fail closed. A successful aggregate retains manifest-ordered,
-nonzero test totals and result-artifact links in `channel-verification` for promotion.
-Only a complete run or a full re-run produces `channel-verification`; a re-run of failed jobs that
-mixes retained leg artifacts from different attempts is refused.
-
-Release-channel acceptance downloads each form's published script once and verifies its SHA-256
-against the candidate and published checksum line before executing that same copy: Unix feeds the
-verified file through `cat "$VERIFIED_INSTALLER" | sh` or `cat "$VERIFIED_INSTALLER" | sh -s -- --install-dir ... --data-dir ...`;
-Windows hashes `[Text.Encoding]::UTF8.GetBytes($text)` from the one `irm` result (the published script
-is ASCII without a BOM), then runs `$text | iex` or `& ([scriptblock]::Create($text)) -InstallDir ...`.
-Unix uses owned XDG or explicit installation/data roots under `RUNNER_TEMP`; the option-bearing form
-uses different owned XDG paths and asserts they remain absent. Windows uses an owned explicit root
-or the runner-default `%LOCALAPPDATA%\Programs\opencode-mcp` for the no-option form (absent before
-and removed in `finally`), without PATH consent. Each install runs `ExecutableTests`
-against the installed command and proves exact success output and owned uninstall/removal; candidate-local
-installer acceptance does not establish live publication or live download availability.
-
-Secret-bearing channel jobs retain the existing test guards but upload only selected
-credential-redacted TRX and process snapshots. Credential files, acquisition stores and memory dumps
-are not uploaded. Existing credential-free CI artifact policy is unchanged.
+A dry run does the first three and publishes nothing. The [publication procedure](workflow.md#publication-procedure)
+owns the order and the approvals.
 
 ### Linux builder verification
 

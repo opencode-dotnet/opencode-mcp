@@ -187,7 +187,10 @@ Linux builder and clean runtime image references. The tool refuses a malformed m
 Non-Linux RIDs use neither image. Packaging and acquisition consume this manifest rather than
 maintaining separate RID lists.
 
-Linux means glibc; musl is not in the matrix, and there is no managed `.any` fallback.
+Linux means glibc; musl is not in the matrix. A release has one more package, `OpenCodeDotNet.Mcp.any`, which runs on
+the .NET runtime. The SDK chooses it on a machine for which the list has no native package, such as 32-bit ARM. On
+Alpine Linux the SDK chooses the glibc package, which does not start there; a user installs `OpenCodeDotNet.Mcp.any` by
+name.
 
 - Native AOT is scoped to the product: `PublishAot` and `InvariantGlobalization=true` are set in the
   product project for every RID, never on the AppHost, ServiceDefaults, or test projects.
@@ -386,7 +389,7 @@ prerequisite fails with its name, without an install or alternate-runner fallbac
   publish output.
 - `ToolPackageRuntimeIdentifiers` lists exactly the six native RIDs. The SDK generates one
   implementation package per RID, `OpenCodeDotNet.Mcp.<RID>` of type `DotnetToolRidPackage`, at the
-  same version. The root package never maps an absent child, and no `any` mapping exists.
+  same version. `release.yml` adds `any`; the native tool's own feed does not have it.
 - The ordered tool RID list is a checked projection of `packaging/native-manifest.json`, not
   another owner. Each child packs its staged native payload through the SDK's supported
   `IsPublishable=false`, `PublishDir` and `ToolEntryPoint` composition, with `--no-build --no-restore`;
@@ -437,9 +440,8 @@ or packaged-startup claim.
   the executable, required assets, notices, and payload metadata. An executable hash alone is not
   equality. Native debug symbols, build receipts, and channel wrappers stay outside the payload.
 - A release archive is the staged archive under its versioned release basename, with the same
-  archive SHA-256 recorded in that RID's receipt. Renaming occurs while assembling the candidate's
-  `native-release-assets`, not during publication. A release publisher consumes that artifact
-  unchanged.
+  archive SHA-256 recorded in that RID's receipt. Renaming occurs while assembling
+  `native-release-assets`.
 - A package candidate is one real source commit with no uncommitted source or build-input change,
   consistent recorded common build inputs, and each RID's own toolchain, environment, and payload
   evidence. Equal version labels do not prove equal sources. The candidate commit needs separate
@@ -481,18 +483,10 @@ or packaged-startup claim.
 
 ## Installation and release boundaries
 
-Publication consumes the candidate's seven original packages and release-assets artifact without
-rebuilding, repacking, re-archiving or renaming. A candidate's workflow tree must equal master's at
-publication.
-
-The `publication` command validates the candidate's native receipts, identity and feed, then the
-exact nine release files: the archives against the receipts, the scripts against the installers
-committed in the candidate checkout's `packaging/install`, and the checksum bytes, which it rebuilds
-independently. Inputs remain unchanged.
-
-NuGet.org repository signing changes the package envelope. Real-channel identity is therefore
-established through the running native payload's complete paths and SHA-256 values, not downloaded
-package-envelope equality.
+`release.yml` builds, tests and publishes the same files in one run. The
+[publication procedure](../engineering/workflow.md#publication-procedure) owns the order and the approvals, and the
+[publication pass](../engineering/quality-gates.md#publication-pass) says what the run proves. The Native workflow
+and its `publication` command publish nothing.
 
 The product target includes PowerShell and shell installers, WinGet, Homebrew, suitable deb and rpm
 packages, a Windows MSI, and a macOS pkg. Archive-only delivery does not close that target. Each

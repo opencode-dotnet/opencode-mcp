@@ -17,6 +17,7 @@ public sealed class ExecutableTests
     private readonly RealFileSystem _files = new();
     private readonly BootstrapAssertions _bootstrap = new();
     private static readonly string[] HealthPaths = ["/health", "/alive"];
+    private static readonly string[] ServerFiles = ["OpenCode.Mcp.dll", "OpenCode.Mcp", "OpenCode.Mcp.exe", "opencode-mcp", "opencode-mcp.exe"];
 
     [Test]
     [Arguments("http")]
@@ -56,9 +57,11 @@ public sealed class ExecutableTests
             await _bootstrap.AssertResultsAsync(process.Transcript.Results);
             if (launch.Container is null)
             {
-                var artifact = launch.Arguments.FirstOrDefault(static argument => argument.EndsWith(".dll", StringComparison.OrdinalIgnoreCase)) ?? launch.FileName;
-                var contentRoot = _files.Path.GetDirectoryName(new PhysicalPathResolver(_files).Resolve(artifact)) ?? throw new InvalidOperationException("The product artifact has no directory.");
-                await Assert.That(process.StandardError).Contains("      Content root path: " + contentRoot + _files.Path.DirectorySeparatorChar);
+                // The start command of an installed tool can lie elsewhere, so the server's own file marks its folder.
+                const string announcement = "      Content root path: ";
+                var contentRoot = process.StandardError.Single(static line => line.StartsWith(announcement, StringComparison.Ordinal))[announcement.Length..];
+                await Assert.That(ServerFiles.Where(name => _files.File.Exists(_files.Path.Combine(contentRoot, name)))).IsNotEmpty()
+                    .Because("the content root must be the server's folder, not " + contentRoot);
             }
         }
         if (launch.Container is not null)

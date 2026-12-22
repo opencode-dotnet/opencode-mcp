@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Added
+
+- `OpenCodeDotNet.Mcp.any`, a package that runs on the .NET 10 runtime. The SDK selects it on a machine without a native package. On Alpine Linux, install it by name.
+
 ### Security
 
 - The Aspire AppHost now takes `YamlDotNet` 18.1.2 instead of the 18.1.0 that Aspire brings, which fixes [GHSA-r5w3-c3gf-w53h](https://github.com/advisories/GHSA-r5w3-c3gf-w53h) (high). It is a development and test dependency of the AppHost; the server and its packages do not contain it.

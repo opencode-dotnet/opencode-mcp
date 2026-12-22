@@ -50,7 +50,9 @@ dotnet dnx -v minimal OpenCodeDotNet.Mcp@<version> --yes -- --transport stdio
 
 The package set is one root package, `OpenCodeDotNet.Mcp`, and one native package per runtime
 (`OpenCodeDotNet.Mcp.<rid>`); the SDK selects the native package for the machine. The installed
-command runs the native executable directly; it does not need the .NET runtime to run.
+command runs the native executable directly; it does not need the .NET runtime to run. On a machine
+without a native package the SDK selects `OpenCodeDotNet.Mcp.any`, which runs on the .NET 10 runtime.
+On Alpine Linux, name that package yourself: `dotnet tool install -g OpenCodeDotNet.Mcp.any`.
 
 To use GitHub Packages instead of NuGet.org, copy
 [`packaging/github-packages.nuget.config`](packaging/github-packages.nuget.config), which maps the

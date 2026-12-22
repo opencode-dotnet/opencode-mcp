@@ -1,46 +1,27 @@
 name: Release
 
+# One run builds, tests and publishes the same files. Without `publish` it stops before the first push.
 on:
   workflow_dispatch:
     inputs:
-      target:
-        description: Exact publication target (dry-run publishes nothing)
-        required: true
-        type: choice
-        options: [github-packages, nuget, github-release, dry-run]
-      commit:
-        description: Full candidate commit SHA
-        required: true
-        type: string
-      native-run-id:
-        description: Successful manual Native candidate run
-        required: true
-        type: string
       version:
-        description: Exact committed candidate version
+        description: Exact committed version
         required: true
         type: string
-      files:
-        description: Feed recovery only; comma-separated candidate package basenames (empty selects all seven)
-        required: false
-        type: string
-      github-packages-verification-run-id:
-        description: Successful GitHub Packages verification run (required for nuget)
-        required: false
-        type: string
-      nuget-verification-run-id:
-        description: Successful NuGet verification run (required for github-release)
-        required: false
-        type: string
+      publish:
+        description: Publish to GitHub Packages, NuGet.org and GitHub Releases, in this order
+        required: true
+        default: false
+        type: boolean
       release-notes:
-        description: Literal approved release notes (required for github-release)
+        description: Approved release notes (required to publish)
         required: false
         type: string
 
 permissions: {}
 
 concurrency:
-  group: release
+  group: release-${{ inputs.publish }}
   cancel-in-progress: false
 
 defaults:
@@ -50,555 +31,393 @@ defaults:
 env:
   DOTNET_CLI_TELEMETRY_OPTOUT: "true"
   DOTNET_NOLOGO: "true"
-  DOTNET_SKIP_FIRST_TIME_EXPERIENCE: "true"
+  DOTNET_ADD_GLOBAL_TOOLS_TO_PATH: "false"
+  TUNIT_DISABLE_ARTIFACT_UPLOAD: "true"
+  PROJECT: src/OpenCode.Mcp/OpenCode.Mcp.csproj
+  OPENCODE_MCP_RUNTIME_PACKAGE: "true"
+  VERSION: ${{ inputs.version }}
+  REQUEST: '{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientInfo":{"name":"release","version":"1"},"io.modelcontextprotocol/clientCapabilities":{}}}}'
 
 jobs:
-  preflight:
+  check:
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 10
     permissions:
       contents: read
-      actions: read
-      packages: read # GitHub Packages absence check for github-packages and dry-run targets.
-    outputs:
-      feed: ${{ steps.inventory.outputs.feed }}
-      assets: ${{ steps.inventory.outputs.assets }}
-      selected: ${{ steps.absence.outputs.selected }}
-      sdk-version: ${{ steps.record.outputs.sdk-version }}
+      packages: read
     steps:
-      - name: Require master dispatch
-        env:
-          DISPATCH_REF: ${{ github.ref }}
-        run: |
-          if ($env:DISPATCH_REF -cne 'refs/heads/master') { throw 'Release dispatch must use refs/heads/master.' }
       - &checkout
-        name: Checkout candidate
+        name: Checkout
         uses: actions/checkout@v7
         with:
-          ref: ${{ inputs.commit }}
-          fetch-depth: 0
           persist-credentials: false
-      - name: Verify full candidate commit and master ancestry
-        env:
-          COMMIT: ${{ inputs.commit }}
-        run: |
-          $ErrorActionPreference = 'Stop'
-          if ($env:COMMIT -cnotmatch '^[0-9a-f]{40}\z') { throw 'commit must be a full SHA.' }
-          $head = git rev-parse HEAD
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          if ($head -cne $env:COMMIT) { throw 'Checkout does not equal the candidate commit.' }
-          git fetch --no-tags origin +refs/heads/master:refs/remotes/origin/master
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          git merge-base --is-ancestor $env:COMMIT origin/master
-          if ($LASTEXITCODE -ne 0) { throw 'master does not contain the candidate commit.' }
-      - name: Verify Native run provenance
-        env:
-          GH_TOKEN: ${{ github.token }}
-          REPOSITORY: ${{ github.repository }}
-          NATIVE_RUN_ID: ${{ inputs.native-run-id }}
-          COMMIT: ${{ inputs.commit }}
-        run: |
-          $ErrorActionPreference = 'Stop'
-          if ($env:NATIVE_RUN_ID -notmatch '^[1-9][0-9]*\z') { throw 'native-run-id must be a run ID.' }
-          $workflow = gh api "repos/$env:REPOSITORY/actions/workflows/native.yml" | ConvertFrom-Json
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          $run = gh api "repos/$env:REPOSITORY/actions/runs/$env:NATIVE_RUN_ID" | ConvertFrom-Json
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          if ($run.repository.full_name -cne $env:REPOSITORY -or $run.workflow_id -ne $workflow.id -or
-              $run.name -cne 'Native' -or $run.event -cne 'workflow_dispatch' -or $run.status -cne 'completed' -or
-              $run.conclusion -cne 'success' -or $run.head_branch -cne 'master' -or $run.head_sha -cne $env:COMMIT) {
-            throw 'Native run does not identify a successful manual candidate from this repository on master.'
-          }
-      - &initialize
-        name: Initialize owned SDK environment
-        run: |
-          "DOTNET_INSTALL_DIR=$(Join-Path $env:RUNNER_TEMP 'dotnet')" >> $env:GITHUB_ENV
-          "ASPIRE_HOME=$(Join-Path $env:RUNNER_TEMP 'aspire-home')" >> $env:GITHUB_ENV
       - &sdk
-        name: Setup candidate .NET SDK
+        name: Setup .NET SDK
         uses: actions/setup-dotnet@v6
         with:
           global-json-file: global.json
-      - name: Verify committed version without an override
+      - name: Require the committed version, and master and notes to publish
         env:
-          VERSION: ${{ inputs.version }}
+          PUBLISH: ${{ inputs.publish }}
+          NOTES: ${{ inputs.release-notes }}
+          KEY: ${{ github.token }}
         run: |
-          $ErrorActionPreference = 'Stop'
-          $version = dotnet msbuild src/OpenCode.Mcp/OpenCode.Mcp.csproj -p:Configuration=Release -nodeReuse:false -p:UseSharedCompilation=false -getProperty:Version
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          if ($version -isnot [string] -or $version -cne $env:VERSION) { throw 'version differs from the evaluated candidate version.' }
-      - &tree
-        name: Refetch master and verify workflow tree
-        env:
-          COMMIT: ${{ inputs.commit }}
-        run: |
-          $ErrorActionPreference = 'Stop'
-          git fetch --no-tags origin +refs/heads/master:refs/remotes/origin/master
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          git merge-base --is-ancestor $env:COMMIT origin/master
-          if ($LASTEXITCODE -ne 0) { throw 'master does not contain the candidate commit.' }
-          $candidate = git rev-parse "$($env:COMMIT):.github/workflows"
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          $master = git rev-parse 'origin/master:.github/workflows'
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          if ($candidate -cne $master) { throw 'Candidate workflow tree differs from the current master tip.' }
-      - name: Verify promotion run provenance
-        id: promotion
-        if: inputs.target == 'nuget' || inputs.target == 'github-release'
-        env:
-          GH_TOKEN: ${{ github.token }}
-          REPOSITORY: ${{ github.repository }}
-          TARGET: ${{ inputs.target }}
-          GITHUB_VERIFICATION: ${{ inputs.github-packages-verification-run-id }}
-          NUGET_VERIFICATION: ${{ inputs.nuget-verification-run-id }}
-        run: |
-          $ErrorActionPreference = 'Stop'
-          $id = if ($env:TARGET -ceq 'nuget') { $env:GITHUB_VERIFICATION } else { $env:NUGET_VERIFICATION }
-          if ($id -notmatch '^[1-9][0-9]*\z') { throw 'The preceding channel verification run ID is required.' }
-          $workflow = gh api "repos/$env:REPOSITORY/actions/workflows/verify-channel.yml" | ConvertFrom-Json
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          $run = gh api "repos/$env:REPOSITORY/actions/runs/$id" | ConvertFrom-Json
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          if ($run.repository.full_name -cne $env:REPOSITORY -or $run.workflow_id -ne $workflow.id -or
-              $run.event -cne 'workflow_dispatch' -or $run.status -cne 'completed' -or $run.conclusion -cne 'success' -or
-              $run.head_branch -cne 'master' -or $run.run_attempt -lt 1) {
-            throw 'Promotion evidence must be a successful manual verify-channel run for the candidate on master.'
+          $committed = dotnet msbuild $env:PROJECT -getProperty:Version
+          if ($committed -cne $env:VERSION) { throw "The committed version is $committed." }
+          if ((Get-Content src/OpenCode.Mcp/.mcp/server.json -Raw | ConvertFrom-Json).version -cne $env:VERSION) { throw 'server.json names another version.' }
+          foreach ($script in 'install.sh', 'install.ps1') {
+            if (-not (Select-String "packaging/install/$script" -Pattern "RELEASE_VERSION='$env:VERSION'", "ReleaseVersion = '$env:VERSION'" -SimpleMatch)) { throw "$script installs another version." }
           }
-          "run-id=$id" >> $env:GITHUB_OUTPUT
-          "attempt=$($run.run_attempt)" >> $env:GITHUB_OUTPUT
-      - name: Download promotion evidence
-        if: inputs.target == 'nuget' || inputs.target == 'github-release'
+          if ($env:PUBLISH -eq 'true' -and $env:GITHUB_REF -cne 'refs/heads/master') { throw 'Publish from master only.' }
+          if ($env:PUBLISH -eq 'true' -and -not $env:NOTES) { throw 'Publishing needs release notes.' }
+          # This job runs again only when all jobs do, and then the files are built anew.
+          if ($env:PUBLISH -eq 'true' -and [int]$env:GITHUB_RUN_ATTEMPT -gt 1) { throw 'Run only the failed jobs again, or start a new run.' }
+          $tag = git ls-remote --tags origin "refs/tags/v$env:VERSION"
+          if ($LASTEXITCODE -ne 0) { throw 'The tags cannot be read.' }
+          if ($env:PUBLISH -eq 'true' -and $tag) { throw "The tag v$env:VERSION exists already." }
+          $login = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes("${env:GITHUB_ACTOR}:$env:KEY"))
+          $feeds = @{ 'https://api.nuget.org/v3-flatcontainer' = @{}; 'https://nuget.pkg.github.com/opencode-dotnet/download' = @{ Authorization = "Basic $login" } }
+          foreach ($suffix in '', '.any', '.win-x64', '.win-arm64', '.linux-x64', '.linux-arm64', '.osx-x64', '.osx-arm64') {
+            foreach ($feed in $feeds.Keys) {
+              $list = "$feed/opencodedotnet.mcp$suffix/index.json"
+              $answer = Invoke-WebRequest $list -Headers $feeds[$feed] -SkipHttpErrorCheck
+              if ($answer.StatusCode -notin 200, 404) { throw "$list answered $($answer.StatusCode)." }
+              $exists = $answer.StatusCode -eq 200 -and ("$answer" | ConvertFrom-Json).versions -contains $env:VERSION
+              if ($env:PUBLISH -eq 'true' -and $exists) { throw "$list has the version $env:VERSION already." }
+            }
+          }
+
+  build:
+    name: Build (${{ matrix.rid }})
+    needs: check
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix: &platforms
+        include:
+          - { rid: win-x64, runner: windows-2025 }
+          - { rid: win-arm64, runner: windows-11-arm }
+          # The build machine is the oldest Linux that the executable supports.
+          - { rid: linux-x64, runner: ubuntu-22.04 }
+          - { rid: linux-arm64, runner: ubuntu-22.04-arm }
+          - { rid: osx-x64, runner: macos-15-intel }
+          - { rid: osx-arm64, runner: macos-26 }
+    steps:
+      - *checkout
+      - *sdk
+      - name: Install the native compiler's prerequisites
+        if: runner.os == 'Linux'
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq clang zlib1g-dev
+      - name: Pack
+        run: |
+          dotnet pack $env:PROJECT -c Release -r ${{ matrix.rid }} -o packages
+          if ($LASTEXITCODE -ne 0) { throw 'The native package failed.' }
+          dotnet pack $env:PROJECT -c Release -o packages
+          if ($LASTEXITCODE -ne 0) { throw 'The root package failed.' }
+      - name: Install the package
+        run: |
+          $feed = '<configuration><packageSources><clear/><add key="packages" value="packages"/></packageSources></configuration>'
+          Set-Content local.config $feed
+          dotnet tool install OpenCodeDotNet.Mcp --version $env:VERSION --tool-path tool --configfile local.config --framework net10.0
+          if ($LASTEXITCODE -ne 0) { throw 'The installation failed.' }
+      - &find
+        name: Find the installed server
+        run: |
+          $server = @(Get-ChildItem tool/.store -Recurse -File | Where-Object Name -In 'OpenCode.Mcp', 'OpenCode.Mcp.exe')
+          if ($server.Count -ne 1) { throw "Expected one native server, found $($server.Count)." }
+          "OPENCODE_MCP_TEST_EXECUTABLE=$($server[0].FullName)" >> $env:GITHUB_ENV
+          'OPENCODE_MCP_TEST_EXPECT_NATIVE=true' >> $env:GITHUB_ENV
+      - &test
+        name: Test the installed server
+        run: dotnet test --project tests/OpenCode.Mcp.Tests/OpenCode.Mcp.Tests.csproj -c Release --treenode-filter "/*/*/ExecutableTests/*" --minimum-expected-tests 1
+      # The server stops when its input ends, so the input stays open until the answer is there.
+      - name: Start it with dnx
+        shell: bash
+        run: |
+          answer=$({ echo "$REQUEST"; sleep 30; } | dotnet dnx -v minimal "OpenCodeDotNet.Mcp@$VERSION" --configfile local.config --yes -- --transport stdio)
+          [[ $answer == *'"bootstrap_ping"'* ]] || { echo "Unexpected answer: $answer"; exit 1; }
+      - name: Start it on a Linux without .NET
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          answer=$({ echo "$REQUEST"; sleep 10; } | docker run --rm -i --network none -v "$(dirname "$OPENCODE_MCP_TEST_EXECUTABLE"):/server:ro" ubuntu:22.04 /server/OpenCode.Mcp)
+          [[ $answer == *'"bootstrap_ping"'* ]] || { echo "Unexpected answer: $answer"; exit 1; }
+      - name: Make the archive
+        run: |
+          $source = Split-Path $env:OPENCODE_MCP_TEST_EXECUTABLE
+          New-Item -ItemType Directory payload, archives | Out-Null
+          Copy-Item "$source/*" payload -Recurse -Exclude DotnetToolSettings.xml
+          Copy-Item LICENSE, THIRD-PARTY-NOTICES.md payload
+          Get-ChildItem payload -File | Where-Object BaseName -EQ 'OpenCode.Mcp' | Rename-Item -NewName { 'opencode-mcp' + $_.Extension }
+          if ($IsWindows) { Compress-Archive payload/* "archives/opencode-mcp-$env:VERSION-${{ matrix.rid }}.zip" }
+          else {
+            if (-not (Test-Path payload/opencode-mcp)) { Move-Item payload/OpenCode.Mcp payload/opencode-mcp }
+            chmod 755 payload/opencode-mcp
+            tar -czf "archives/opencode-mcp-$env:VERSION-${{ matrix.rid }}.tar.gz" -C payload .
+          }
+      - name: Upload the package and the archive
+        uses: actions/upload-artifact@v7
+        with:
+          name: platform-${{ matrix.rid }}
+          path: |
+            packages/*.${{ matrix.rid }}.*.nupkg
+            archives/*
+          if-no-files-found: error
+          retention-days: 7
+
+  assemble:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - *checkout
+      - *sdk
+      - name: Download the six platforms
         uses: actions/download-artifact@v8
         with:
-          name: channel-verification
-          path: ${{ runner.temp }}/channel-verification
-          run-id: ${{ steps.promotion.outputs.run-id }}
-          github-token: ${{ github.token }}
-      # channel-verification contains one JSON document. Identity fields are strings:
-      # channel, version, commit, nativeRunId, verificationRunId; runAttempt is an integer.
-      # runtimes is manifest-ordered: { rid, runner, tests: { total, passed, failed,
-      # skipped }, results: [retained Actions artifact URLs] }. Totals are integers.
-      - name: Validate promotion identity and all manifest results
-        if: inputs.target == 'nuget' || inputs.target == 'github-release'
-        env:
-          GH_TOKEN: ${{ github.token }}
-          REPOSITORY: ${{ github.repository }}
-          TARGET: ${{ inputs.target }}
-          VERSION: ${{ inputs.version }}
-          COMMIT: ${{ inputs.commit }}
-          NATIVE_RUN_ID: ${{ inputs.native-run-id }}
-          VERIFICATION_RUN_ID: ${{ steps.promotion.outputs.run-id }}
-          VERIFICATION_ATTEMPT: ${{ steps.promotion.outputs.attempt }}
+          pattern: platform-*
+          path: release
+          merge-multiple: true
+      - name: Pack for the .NET runtime, and the root package
         run: |
-          $ErrorActionPreference = 'Stop'
-          $files = @(Get-ChildItem -LiteralPath (Join-Path $env:RUNNER_TEMP 'channel-verification') -Force)
-          if ($files.Count -ne 1 -or $files[0].PSIsContainer -or $files[0].Extension -cne '.json') { throw 'Expected one channel-verification JSON document.' }
-          $proof = Get-Content -LiteralPath $files[0].FullName -Raw | ConvertFrom-Json
-          $channel = if ($env:TARGET -ceq 'nuget') { 'github-packages' } else { 'nuget' }
-          if ($proof.channel -cne $channel -or $proof.version -cne $env:VERSION -or $proof.commit -cne $env:COMMIT -or
-              $proof.nativeRunId -cne $env:NATIVE_RUN_ID -or $proof.verificationRunId -cne $env:VERIFICATION_RUN_ID -or
-              $proof.runAttempt -ne [long]$env:VERIFICATION_ATTEMPT) { throw 'Promotion artifact candidate identity differs.' }
-          $manifest = Get-Content packaging/native-manifest.json -Raw | ConvertFrom-Json
-          if ($proof.runtimes -isnot [array] -or $proof.runtimes.Count -ne $manifest.runtimes.Count) { throw 'Promotion artifact must cover every manifest host.' }
-          $pages = gh api --paginate --slurp "repos/$env:REPOSITORY/actions/runs/$env:VERIFICATION_RUN_ID/artifacts?per_page=100" | ConvertFrom-Json
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          $links = @($pages.artifacts | Where-Object { -not $_.expired } | ForEach-Object { "https://github.com/$env:REPOSITORY/actions/runs/$env:VERIFICATION_RUN_ID/artifacts/$($_.id)" })
-          for ($i = 0; $i -lt $manifest.runtimes.Count; $i++) {
-            $leg = $proof.runtimes[$i]
-            $expected = $manifest.runtimes[$i]
-            if ($leg.rid -cne $expected.rid -or $leg.runner -cne $expected.runner) { throw 'Promotion RID/runner order differs from the manifest.' }
-            foreach ($field in @('total', 'passed', 'failed', 'skipped')) {
-              if ($leg.tests.$field -isnot [long] -and $leg.tests.$field -isnot [int]) { throw 'Promotion test totals must be integers.' }
-            }
-            if ($leg.tests.passed -le 0 -or $leg.tests.failed -ne 0 -or $leg.tests.skipped -lt 0 -or
-                $leg.tests.total -ne ($leg.tests.passed + $leg.tests.skipped)) { throw 'Promotion requires successful nonzero per-leg test totals.' }
-            if ($leg.results -isnot [array] -or $leg.results.Count -eq 0) { throw 'Promotion leg has no retained results.' }
-            foreach ($link in $leg.results) {
-              if ($links -cnotcontains $link) { throw 'Promotion result does not link to a retained artifact of the verification run.' }
-            }
-          }
-      - &absence
-        name: Check selected target absence and recovery prerequisites
-        id: absence
-        env:
-          TARGET: ${{ inputs.target }}
-          VERSION: ${{ inputs.version }}
-          FILES: ${{ inputs.files }}
-          RELEASE_NOTES: ${{ inputs.release-notes }}
-          REPOSITORY: ${{ github.repository }}
-          API_TOKEN: ${{ github.token }}
+          dotnet pack $env:PROJECT -c Release -r any -p:PublishAot=false -o release/packages
+          if ($LASTEXITCODE -ne 0) { throw 'The package for the .NET runtime failed.' }
+          dotnet pack $env:PROJECT -c Release -o release/packages
+          if ($LASTEXITCODE -ne 0) { throw 'The root package failed.' }
+      - name: Check that the packages belong together
         run: |
-          $ErrorActionPreference = 'Stop'
-          if ($env:RELEASE_NOTES -cmatch '\r') { throw 'release-notes must not contain a carriage return.' }
-          function Get-Response($url, $token) {
-            $headers = @{ Accept = 'application/json' }
-            if ($token) {
-              $headers.Accept = 'application/vnd.github+json'
-              $headers.Authorization = "Bearer $token"
-              $headers['X-GitHub-Api-Version'] = '2022-11-28'
-            }
-            return Invoke-WebRequest -Uri $url -Headers $headers -SkipHttpErrorCheck
+          $ids = 'win-x64', 'win-arm64', 'linux-x64', 'linux-arm64', 'osx-x64', 'osx-arm64', 'any' | ForEach-Object { "OpenCodeDotNet.Mcp.$_" }
+          $ids += 'OpenCodeDotNet.Mcp'
+          $found = (Get-ChildItem release/packages).Name | Sort-Object
+          if (Compare-Object $found ($ids | ForEach-Object { "$_.$env:VERSION.nupkg" })) { throw "Unexpected packages: $found" }
+          foreach ($name in $found) {
+            if ("$(unzip -p "release/packages/$name" '*.nuspec')" -notmatch "commit=`"$env:GITHUB_SHA`"") { throw "$name does not name the commit $env:GITHUB_SHA." }
+            if (Compare-Object (unzip -p "release/packages/$name" .mcp/server.json) (Get-Content src/OpenCode.Mcp/.mcp/server.json)) { throw "$name has another server.json." }
           }
-          function Read-GitHub($response, $absenceMessage) {
-            $value = ConvertFrom-Json -InputObject $response.Content -NoEnumerate
-            if ($response.StatusCode -eq 404 -and $absenceMessage -and $value.message -ceq $absenceMessage) { return $null }
-            if ($response.StatusCode -ne 200) { throw "GitHub metadata request failed: HTTP $($response.StatusCode)." }
-            if ($null -eq $value) { throw 'Malformed GitHub metadata response.' }
-            return ,$value
-          }
-          function Test-GitHubVersion($id) {
-            $encoded = [Uri]::EscapeDataString($id)
-            for ($page = 1; ; $page++) {
-              $response = Get-Response "https://api.github.com/orgs/opencode-dotnet/packages/nuget/$encoded/versions?per_page=100&page=$page" $env:API_TOKEN
-              # Package not found. also covers packages this repository's Actions cannot see.
-              $versions = Read-GitHub $response 'Package not found.'
-              if ($null -eq $versions) { return $false }
-              if ($versions -isnot [array]) { throw 'Malformed GitHub package-version response.' }
-              foreach ($version in $versions) {
-                if ($version.name -isnot [string] -or [string]::IsNullOrEmpty($version.name)) { throw 'Malformed GitHub package version.' }
-                if ($version.name -ceq $env:VERSION) { return $true }
-              }
-              if ($versions.Count -lt 100) { return $false }
-            }
-          }
-          function Test-NuGetVersion($id) {
-            $response = Get-Response "https://api.nuget.org/v3-flatcontainer/$($id.ToLowerInvariant())/index.json" ''
-            if ($response.StatusCode -eq 404) { return $false }
-            if ($response.StatusCode -ne 200) { throw "NuGet metadata request failed: HTTP $($response.StatusCode)." }
-            $value = $response.Content | ConvertFrom-Json
-            if ($value.versions -isnot [array] -or @($value.versions | Where-Object { $_ -isnot [string] }).Count) { throw 'Malformed NuGet version response.' }
-            return $value.versions -ccontains $env:VERSION.ToLowerInvariant()
-          }
-          $manifest = Get-Content packaging/native-manifest.json -Raw | ConvertFrom-Json
-          $ids = @($manifest.runtimes | ForEach-Object { "OpenCodeDotNet.Mcp.$($_.rid)" }) + @('OpenCodeDotNet.Mcp')
-          $names = @($ids | ForEach-Object { "$($_).$env:VERSION.nupkg" })
-          $selection = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
-          if ([string]::IsNullOrEmpty($env:FILES)) {
-            foreach ($name in $names) { [void]$selection.Add($name) }
-          } else {
-            if ($env:TARGET -ceq 'github-release') { throw 'files recovers feed pushes only; draft release recovery is not supported.' }
-            foreach ($item in $env:FILES.Split(',')) {
-              $name = $item.Trim()
-              if ($names -cnotcontains $name -or -not $selection.Add($name)) { throw "Unknown or duplicate candidate package basename: $name" }
-            }
-          }
-          $selected = @($names | Where-Object { $selection.Contains($_) })
-          "selected=$(ConvertTo-Json -InputObject $selected -Compress)" >> $env:GITHUB_OUTPUT
-          foreach ($feed in @('github-packages', 'nuget') | Where-Object { $env:TARGET -ceq $_ -or $env:TARGET -ceq 'dry-run' }) {
-            $present = @()
-            $missing = @()
-            for ($i = 0; $i -lt $ids.Count; $i++) {
-              $exists = if ($feed -ceq 'github-packages') { Test-GitHubVersion $ids[$i] } else { Test-NuGetVersion $ids[$i] }
-              if ($exists) { $present += $names[$i] } else { $missing += $names[$i] }
-            }
-            Write-Output "$feed present: $($present -join ', ')"
-            $record = if ($feed -ceq 'github-packages') {
-              "$feed absent as seen by this repository's Actions access: $($missing -join ', ')"
-            } else { "$feed missing: $($missing -join ', ')" }
-            Write-Output $record
-            $record >> $env:GITHUB_STEP_SUMMARY
-            if (@($selected | Where-Object { $present -ccontains $_ }).Count) { throw "$feed already contains a selected version." }
-            $root = $names[-1]
-            if ($selection.Contains($root)) {
-              $unselectedChildren = @($names[0..($names.Count - 2)] | Where-Object { -not $selection.Contains($_) })
-              if (@($unselectedChildren | Where-Object { $present -cnotcontains $_ }).Count) { throw "$feed recovery cannot push the root while an unselected child is absent." }
-            }
-          }
-          if ($env:TARGET -in @('github-release', 'dry-run')) {
-            if ($env:TARGET -ceq 'github-release' -and [string]::IsNullOrWhiteSpace($env:RELEASE_NOTES)) { throw 'Literal approved release-notes are required.' }
-            $tag = "v$env:VERSION"
-            $releaseScope = if ($env:GITHUB_JOB -ceq 'preflight') { 'published releases' } else { 'releases, including drafts' }
-            for ($page = 1; ; $page++) {
-              $releases = Read-GitHub (Get-Response "https://api.github.com/repos/$env:REPOSITORY/releases?per_page=100&page=$page" $env:API_TOKEN) ''
-              if ($releases -isnot [array]) { throw 'Malformed release-list response.' }
-              foreach ($release in $releases) {
-                if ($release.tag_name -isnot [string]) { throw 'Malformed release identity.' }
-                if ($release.tag_name -ceq $tag) { throw "The release identity already exists in $releaseScope." }
-              }
-              if ($releases.Count -lt 100) { break }
-            }
-            $encodedTag = [Uri]::EscapeDataString($tag)
-            $ref = Read-GitHub (Get-Response "https://api.github.com/repos/$env:REPOSITORY/git/ref/tags/$encodedTag" $env:API_TOKEN) 'Not Found'
-            if ($null -ne $ref) { throw 'The release tag already exists.' }
-            $record = if ($env:GITHUB_JOB -ceq 'preflight') {
-              'Checked published releases and the tag only; drafts are checked by the github-release job before it creates anything.'
-            } else { 'Checked releases, including drafts, and the tag.' }
-            Write-Output $record
-            $record >> $env:GITHUB_STEP_SUMMARY
-          }
-      - &feed-download
-        name: Download original candidate feed
+      # A native executable contains .NET and its libraries, so nothing is published without their license texts.
+      - name: Check that every native file carries the license texts
+        env:
+          PUBLISH: ${{ inputs.publish }}
+        run: |
+          $native = Get-ChildItem release/packages, release/archives | Where-Object Name -Match '(win|linux|osx)-(x64|arm64)'
+          if ($native.Count -ne 12) { throw "Expected 12 native files, found $($native.Count)." }
+          $without = $native | Where-Object { -not ((($_.Extension -eq '.gz' ? (tar -tzf $_) : (unzip -Z1 $_)) -match '(^|/)licenses/.+/LICENSE')) }
+          if ($without -and $env:PUBLISH -eq 'true') { throw "No license texts: $($without.Name)" }
+          if ($without) { "::warning::No license texts, so this must not be published: $($without.Name)" }
+      - name: Install and start the package for the .NET runtime
+        run: |
+          Set-Content local.config '<configuration><packageSources><clear/><add key="packages" value="release/packages"/></packageSources></configuration>'
+          dotnet tool install OpenCodeDotNet.Mcp.any --version $env:VERSION --tool-path tool --configfile local.config --framework net10.0
+          if ($LASTEXITCODE -ne 0) { throw 'The installation failed.' }
+          "OPENCODE_MCP_TEST_EXECUTABLE=$PWD/tool/opencode-mcp" >> $env:GITHUB_ENV
+      - *test
+      # A machine without a native package gets this one. No such machine is here, so the root names no other.
+      - name: Let the SDK choose the package for the .NET runtime
+        shell: bash
+        run: |
+          mkdir choice && cp release/packages/OpenCodeDotNet.Mcp.any.*.nupkg choice/
+          OPENCODE_MCP_RUNTIME_PACKAGE=false dotnet pack "$PROJECT" -c Release -p:ToolPackageRuntimeIdentifiers=any -o choice
+          echo '<configuration><packageSources><clear/><add key="packages" value="choice"/></packageSources></configuration>' > choice.config
+          dotnet tool install OpenCodeDotNet.Mcp --version "$VERSION" --tool-path chosen --configfile choice.config
+          answer=$({ echo "$REQUEST"; sleep 10; } | chosen/opencode-mcp)
+          [[ $answer == *'"bootstrap_ping"'* ]] || { echo "Unexpected answer: $answer"; exit 1; }
+      - name: Start the package for the .NET runtime on Alpine Linux
+        shell: bash
+        run: |
+          answer=$({ echo "$REQUEST"; sleep 30; } | docker run --rm -i -v "$PWD/release/packages:/packages:ro" mcr.microsoft.com/dotnet/sdk:10.0-alpine dotnet dnx -v minimal "OpenCodeDotNet.Mcp.any@$VERSION" --source /packages --yes -- --transport stdio)
+          [[ $answer == *'"bootstrap_ping"'* ]] || { echo "Unexpected answer: $answer"; exit 1; }
+      - name: Add the install scripts and the checksums
+        run: |
+          Copy-Item packaging/install/install.sh, packaging/install/install.ps1 release/archives
+          cd release/archives
+          sha256sum -- * > ../SHA256SUMS
+          mv ../SHA256SUMS .
+          cat SHA256SUMS
+      - name: Upload the release
+        uses: actions/upload-artifact@v7
+        with:
+          name: release
+          path: release
+          if-no-files-found: error
+          retention-days: 7
+
+  scripts:
+    name: Install with the script (${{ matrix.rid }})
+    needs: assemble
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix: *platforms
+    steps:
+      - *checkout
+      - *sdk
+      - &release
+        name: Download the release
         uses: actions/download-artifact@v8
         with:
-          name: native-package-feed
-          path: artifacts/feed
-          run-id: ${{ inputs.native-run-id }}
-          github-token: ${{ github.token }}
-      - &assets-download
-        name: Download original candidate release assets
-        uses: actions/download-artifact@v8
-        with:
-          name: native-release-assets
-          path: artifacts/release-assets
-          run-id: ${{ inputs.native-run-id }}
-          github-token: ${{ github.token }}
-      - name: Download completed candidate evidence
-        uses: actions/download-artifact@v8
-        with:
-          pattern: native-complete-*
-          path: artifacts/native-receipts
-          merge-multiple: false
-          run-id: ${{ inputs.native-run-id }}
-          github-token: ${{ github.token }}
-      - name: Build managed native tool entry only
+          name: release
+          path: release
+      - name: Install
         run: |
-          dotnet build tools/native.cs
-          exit $LASTEXITCODE
-      - name: Validate publication candidate bytes
-        env:
-          VERSION: ${{ inputs.version }}
-          COMMIT: ${{ inputs.commit }}
+          if ($IsWindows) { release/archives/install.ps1 -InstallDir installed -AssetDir release/archives }
+          else { sh release/archives/install.sh --install-dir installed --data-dir data --asset-dir release/archives }
+          if ($LASTEXITCODE -ne 0) { throw 'The installation failed.' }
+          $server = $IsWindows ? 'installed/current/opencode-mcp.exe' : 'installed/opencode-mcp'
+          "OPENCODE_MCP_TEST_EXECUTABLE=$PWD/$server" >> $env:GITHUB_ENV
+          'OPENCODE_MCP_TEST_EXPECT_NATIVE=true' >> $env:GITHUB_ENV
+      - *test
+      - name: Uninstall
         run: |
-          dotnet run --no-build tools/native.cs -- publication --receipts artifacts/native-receipts --feed artifacts/feed --assets artifacts/release-assets --version $env:VERSION --commit $env:COMMIT
-          exit $LASTEXITCODE
-      - name: Record validated feed and nine-release-asset inventories and digests
-        id: inventory
-        run: &inventory-code |
-          $ErrorActionPreference = 'Stop'
-          foreach ($kind in @('feed', 'assets')) {
-            $root = (Resolve-Path $(if ($kind -ceq 'feed') { 'artifacts/feed' } else { 'artifacts/release-assets' })).Path
-            [string[]]$paths = @(Get-ChildItem -LiteralPath $root -Recurse -Force -File | ForEach-Object { [IO.Path]::GetRelativePath($root, $_.FullName).Replace('\', '/') })
-            [Array]::Sort($paths, [StringComparer]::Ordinal)
-            $entries = @($paths | ForEach-Object {
-              $file = Get-Item -LiteralPath (Join-Path $root $_)
-              [ordered]@{ path = $_; size = $file.Length; sha256 = (Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash.ToLowerInvariant() }
-            })
-            [string[]]$directories = @(Get-ChildItem -LiteralPath $root -Recurse -Force -Directory | ForEach-Object { [IO.Path]::GetRelativePath($root, $_.FullName).Replace('\', '/') })
-            [Array]::Sort($directories, [StringComparer]::Ordinal)
-            $json = ConvertTo-Json -InputObject ([ordered]@{ files = $entries; directories = $directories }) -Depth 6 -Compress
-            $expected = if ($kind -ceq 'feed') { $env:EXPECTED_FEED } else { $env:EXPECTED_ASSETS }
-            if ($env:GITHUB_JOB -cne 'preflight' -and [string]::IsNullOrEmpty($expected)) { throw 'Validated preflight inventory is required.' }
-            if ($expected -and $json -cne $expected) { throw "$kind differs from the validated preflight file set or digests." }
-            "$kind=$json" >> $env:GITHUB_OUTPUT
-            Write-Output "$kind candidate inventory: $json"
-            "$kind candidate inventory: $json" >> $env:GITHUB_STEP_SUMMARY
-          }
-      - name: Record candidate identity SDK and canonical push selection
-        id: record
-        env:
-          COMMIT: ${{ inputs.commit }}
-          NATIVE_RUN_ID: ${{ inputs.native-run-id }}
-          VERSION: ${{ inputs.version }}
-          SELECTED: ${{ steps.absence.outputs.selected }}
-        run: |
-          $ErrorActionPreference = 'Stop'
-          $manifest = Get-Content packaging/native-manifest.json -Raw | ConvertFrom-Json
-          $receipt = Get-Content "artifacts/native-receipts/native-complete-$($manifest.runtimes[0].rid)/receipt.json" -Raw | ConvertFrom-Json
-          "sdk-version=$($receipt.sdkVersion)" >> $env:GITHUB_OUTPUT
-          $record = "Candidate commit=$env:COMMIT Native-run=$env:NATIVE_RUN_ID version=$env:VERSION receipt-SDK=$($receipt.sdkVersion) selected-child-first-root-last=$env:SELECTED"
-          Write-Output $record
-          $record >> $env:GITHUB_STEP_SUMMARY
+          if ($IsWindows) { release/archives/install.ps1 -InstallDir installed -Uninstall }
+          else { sh release/archives/install.sh --install-dir installed --data-dir data --uninstall }
+          if ($LASTEXITCODE -ne 0) { throw 'The removal failed.' }
+          $left = Get-ChildItem installed, data -Recurse -Force -ErrorAction SilentlyContinue
+          if ($left) { throw "Left behind: $left" }
 
   github-packages:
-    if: inputs.target == 'github-packages'
-    needs: preflight
+    if: inputs.publish
+    needs: scripts
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 20
     environment: release
     permissions:
       contents: read
-      actions: read
       packages: write
+    env:
+      SOURCE: https://nuget.pkg.github.com/opencode-dotnet/index.json
     steps:
       - *checkout
-      - *initialize
       - *sdk
-      - *feed-download
-      - *assets-download
-      - &compare
-        name: Require exact preflight inventories and digests
+      - *release
+      - name: Push the platform packages, then the root package
         env:
-          EXPECTED_FEED: ${{ needs.preflight.outputs.feed }}
-          EXPECTED_ASSETS: ${{ needs.preflight.outputs.assets }}
-        run: *inventory-code
-      - *tree
-      - *absence
-      - name: Push selected packages once child-first root-last
-        env:
-          SELECTED: ${{ needs.preflight.outputs.selected }}
-          EXPECTED_FEED: ${{ needs.preflight.outputs.feed }}
-          PUSH_KEY: ${{ github.token }}
-          PUSH_SOURCE: https://nuget.pkg.github.com/opencode-dotnet/index.json
-        run: &push-code |
-          $ErrorActionPreference = 'Stop'
-          $PSNativeCommandUseErrorActionPreference = $false
-          if ([string]::IsNullOrWhiteSpace($env:PUSH_KEY)) { throw 'Publication credential is required.' }
-          $selected = ConvertFrom-Json -InputObject $env:SELECTED -NoEnumerate
-          $expected = (ConvertFrom-Json -InputObject $env:EXPECTED_FEED).files
-          $digests = [ordered]@{}
-          foreach ($name in $selected) {
-            $digests[$name] = (Get-FileHash -LiteralPath (Join-Path 'artifacts/feed' $name) -Algorithm SHA256).Hash.ToLowerInvariant()
-            $matches = @($expected | Where-Object { $_.path -ceq $name })
-            if ($matches.Count -ne 1 -or $digests[$name] -cne $matches[0].sha256) { throw "Package differs from the validated preflight digest: $name" }
-          }
-          $attempted = [Collections.Generic.List[string]]::new()
-          $accepted = [Collections.Generic.List[string]]::new()
-          $failed = [Collections.Generic.List[string]]::new()
-          try {
-            foreach ($name in $selected) {
-              $attempted.Add($name)
-              try {
-                $response = dotnet nuget push (Join-Path 'artifacts/feed' $name) --source $env:PUSH_SOURCE --api-key $env:PUSH_KEY 2>&1
-                $code = $LASTEXITCODE
-                $text = ($response | Out-String).Replace($env:PUSH_KEY, '<redacted>')
-                Write-Output "$name candidate SHA-256=$($digests[$name]) exit=$code`n$text"
-                "$name candidate SHA-256=$($digests[$name]) exit=$code`n$text" >> $env:GITHUB_STEP_SUMMARY
-                if ($code -ne 0) { throw "Push refused for $name (exit $code)." }
-                $accepted.Add($name)
-              } catch {
-                $failed.Add($name)
-                throw
-              }
-            }
-          } finally {
-            $record = [ordered]@{ attempted = @($attempted); accepted = @($accepted); failed = @($failed);
-              unattempted = @($selected | Where-Object { -not $attempted.Contains($_) }); candidateSha256 = $digests }
-            $json = ConvertTo-Json -InputObject $record -Depth 5 -Compress
-            Write-Output $json
-            $json >> $env:GITHUB_STEP_SUMMARY
-            'Accepted push responses do not establish indexed presence. Channel verification supplies that evidence.' >> $env:GITHUB_STEP_SUMMARY
+          KEY: ${{ github.token }}
+        run: &push |
+          $root = "release/packages/OpenCodeDotNet.Mcp.$env:VERSION.nupkg"
+          $platforms = Get-ChildItem release/packages | Where-Object Name -NE (Split-Path $root -Leaf)
+          # Only a second attempt of this run may meet its own packages. In the first one they would be somebody else's.
+          $again = [int]$env:GITHUB_RUN_ATTEMPT -gt 1 ? @('--skip-duplicate') : @()
+          foreach ($package in @($platforms.FullName) + $root) {
+            dotnet nuget push $package --source $env:SOURCE --api-key $env:KEY @again
+            if ($LASTEXITCODE -ne 0) { throw "Not pushed: $package. What was pushed before stays." }
           }
 
-  nuget:
-    if: inputs.target == 'nuget'
-    needs: preflight
-    runs-on: ubuntu-24.04
+  acquire:
+    name: Install from GitHub Packages (${{ matrix.rid }})
+    if: inputs.publish
+    needs: github-packages
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: read
+    strategy:
+      fail-fast: false
+      matrix: *platforms
+    steps:
+      - *checkout
+      - *sdk
+      - name: Install the package
+        env:
+          KEY: ${{ github.token }}
+        run: |
+          $config = Join-Path $env:RUNNER_TEMP 'github-packages.config'
+          Copy-Item packaging/github-packages.nuget.config $config
+          dotnet nuget update source opencode-dotnet --configfile $config --username $env:GITHUB_ACTOR --password $env:KEY --store-password-in-clear-text
+          dotnet tool install OpenCodeDotNet.Mcp --version $env:VERSION --tool-path tool --configfile $config --framework net10.0
+          $code = $LASTEXITCODE
+          Remove-Item $config
+          if ($code -ne 0) { throw 'The installation failed.' }
+      - *find
+      - *test
+
+  nuget:
+    if: inputs.publish
+    needs: acquire
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
     environment: release
     permissions:
       contents: read
-      actions: read
       id-token: write
+    env:
+      SOURCE: https://api.nuget.org/v3/index.json
     steps:
       - *checkout
-      - *initialize
       - *sdk
-      - *feed-download
-      - *assets-download
-      - *compare
-      - *tree
-      - *absence
-      - name: NuGet.org login immediately before pushes
+      - *release
+      - name: Log in to NuGet.org
         id: login
         uses: NuGet/login@v1
         with:
           user: ${{ vars.NUGET_TRUSTED_PUBLISHING_USER }}
-      - name: Push selected packages once child-first root-last
+      - name: Push the platform packages, then the root package
         env:
-          SELECTED: ${{ needs.preflight.outputs.selected }}
-          EXPECTED_FEED: ${{ needs.preflight.outputs.feed }}
-          PUSH_KEY: ${{ steps.login.outputs.NUGET_API_KEY }}
-          PUSH_SOURCE: https://api.nuget.org/v3/index.json
-        run: *push-code
+          KEY: ${{ steps.login.outputs.NUGET_API_KEY }}
+        run: *push
 
   github-release:
-    if: inputs.target == 'github-release'
-    needs: preflight
+    if: inputs.publish
+    needs: nuget
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 20
     environment: release
     permissions:
       contents: write
-      actions: read
     steps:
-      - *checkout
-      - *feed-download
-      - *assets-download
-      - *compare
-      - *tree
-      - *absence
-      - name: Create draft upload read back and publish once
+      - *release
+      - name: Create the release
         env:
-          API_TOKEN: ${{ github.token }}
-          REPOSITORY: ${{ github.repository }}
-          COMMIT: ${{ inputs.commit }}
-          VERSION: ${{ inputs.version }}
-          RELEASE_NOTES: ${{ inputs.release-notes }}
-          ASSET_INVENTORY: ${{ needs.preflight.outputs.assets }}
+          GH_TOKEN: ${{ github.token }}
+          NOTES: ${{ inputs.release-notes }}
         run: |
-          $ErrorActionPreference = 'Stop'
-          if ($env:RELEASE_NOTES -cmatch '\r') { throw 'release-notes must not contain a carriage return.' }
-          $headers = @{ Authorization = "Bearer $env:API_TOKEN"; Accept = 'application/vnd.github+json'; 'X-GitHub-Api-Version' = '2022-11-28' }
-          $api = "https://api.github.com/repos/$env:REPOSITORY"
-          $tag = "v$env:VERSION"
-          $preview = $env:VERSION.Split('+')[0].Contains('-', [StringComparison]::Ordinal)
-          $latest = if ($preview) { 'false' } else { 'true' }
-          $body = @{ tag_name = $tag; target_commitish = $env:COMMIT; name = $tag; body = $env:RELEASE_NOTES;
-            draft = $true; prerelease = $preview; make_latest = $latest; generate_release_notes = $false } | ConvertTo-Json
-          $tagBody = @{ ref = "refs/tags/$tag"; sha = $env:COMMIT } | ConvertTo-Json
-          $ref = Invoke-WebRequest -Uri "$api/git/refs" -Headers $headers -Method Post -ContentType 'application/json' -Body $tagBody -SkipHttpErrorCheck
-          if ($ref.StatusCode -eq 422) { throw 'Release tag creation refused: HTTP 422 (the ref may already exist).' }
-          if ($ref.StatusCode -ne 201) { throw "Release tag creation failed: HTTP $($ref.StatusCode)." }
-          # The draft binds to whatever commit the tag names, so re-read the new ref just before creating it.
-          $created = Invoke-RestMethod -Uri "$api/git/ref/tags/$([Uri]::EscapeDataString($tag))" -Headers $headers
-          if ($created.object.type -cne 'commit' -or $created.object.sha -cne $env:COMMIT) { throw 'The new release tag does not point at the candidate commit.' }
-          $draft = Invoke-RestMethod -Uri "$api/releases" -Headers $headers -Method Post -ContentType 'application/json' -Body ([Text.Encoding]::UTF8.GetBytes($body))
-          if ($draft.draft -ne $true -or $draft.tag_name -cne $tag -or $draft.target_commitish -cne $env:COMMIT -or
-              $draft.body -cne $env:RELEASE_NOTES -or $draft.prerelease -ne $preview) { throw 'Created draft differs from the approved release identity.' }
-          Write-Output "Draft release $($draft.html_url)"
-          "Draft release $($draft.html_url)" >> $env:GITHUB_STEP_SUMMARY
-          $expected = (ConvertFrom-Json -InputObject $env:ASSET_INVENTORY).files
-          $upload = $draft.upload_url.Split('{')[0]
-          foreach ($file in $expected) {
-            $name = [Uri]::EscapeDataString($file.path)
-            $asset = Invoke-RestMethod -Uri "$($upload)?name=$name" -Headers $headers -Method Post -ContentType 'application/octet-stream' -InFile (Join-Path 'artifacts/release-assets' $file.path)
-            Write-Output "Uploaded $($asset.name) API digest=$($asset.digest)"
-          }
-          $assets = @()
-          for ($page = 1; ; $page++) {
-            $batch = Invoke-RestMethod -Uri "$api/releases/$($draft.id)/assets?per_page=100&page=$page" -Headers $headers
-            if ($batch -isnot [array]) { throw 'Malformed release assets response.' }
-            $assets += $batch
-            if ($batch.Count -lt 100) { break }
-          }
-          if ($assets.Count -ne $expected.Count) { throw 'Uploaded asset count differs from the candidate.' }
-          $owned = Join-Path $env:RUNNER_TEMP ("release-readback-" + [Guid]::NewGuid().ToString('N'))
-          [void](New-Item -ItemType Directory -Path $owned)
-          try {
-            foreach ($file in $expected) {
-              $matches = @($assets | Where-Object { $_.name -ceq $file.path })
-              if ($matches.Count -ne 1 -or $matches[0].size -ne $file.size -or $matches[0].state -cne 'uploaded') { throw "Uploaded asset name/size differs: $($file.path)" }
-              $asset = $matches[0]
-              $download = Join-Path $owned $file.path
-              $binaryHeaders = $headers.Clone()
-              $binaryHeaders.Accept = 'application/octet-stream'
-              Invoke-WebRequest -Uri "$api/releases/assets/$($asset.id)" -Headers $binaryHeaders -OutFile $download
-              $digest = (Get-FileHash -LiteralPath $download -Algorithm SHA256).Hash.ToLowerInvariant()
-              if ($digest -cne $file.sha256) { throw "Release asset read-back digest differs: $($file.path)" }
-              $record = "$($file.path) candidate/read-back SHA-256=$digest API digest=$($asset.digest)"
-              Write-Output $record
-              $record >> $env:GITHUB_STEP_SUMMARY
-            }
-          } finally {
-            Remove-Item -LiteralPath $owned -Recurse -Force
-          }
-          $publish = @{ draft = $false; make_latest = $latest } | ConvertTo-Json
-          # Publication binds the release to the tag's commit at this moment, so check the tag again first.
-          $beforePublish = Invoke-RestMethod -Uri "$api/git/ref/tags/$([Uri]::EscapeDataString($tag))" -Headers $headers
-          if ($beforePublish.object.type -cne 'commit' -or $beforePublish.object.sha -cne $env:COMMIT) { throw 'The release tag no longer points at the candidate commit; the draft is left unpublished.' }
-          $release = Invoke-RestMethod -Uri "$api/releases/$($draft.id)" -Headers $headers -Method Patch -ContentType 'application/json' -Body $publish
-          $confirmed = Invoke-RestMethod -Uri "$api/releases/$($draft.id)" -Headers $headers
-          if ($release.draft -ne $false -or $confirmed.draft -ne $false -or $confirmed.tag_name -cne $tag -or
-              $confirmed.target_commitish -cne $env:COMMIT -or $confirmed.body -cne $env:RELEASE_NOTES -or $confirmed.prerelease -ne $preview) {
-            throw 'Published release does not identify the approved candidate.'
-          }
-          $encodedTag = [Uri]::EscapeDataString($tag)
-          $ref = Invoke-RestMethod -Uri "$api/git/ref/tags/$encodedTag" -Headers $headers
-          $object = $ref.object
-          while ($object.type -ceq 'tag') {
-            $annotated = Invoke-RestMethod -Uri "$api/git/tags/$($object.sha)" -Headers $headers
-            $object = $annotated.object
-          }
-          if ($object.type -cne 'commit' -or $object.sha -cne $env:COMMIT) { throw 'Published peeled tag does not identify the candidate commit.' }
-          Write-Output "Published $($confirmed.html_url) at $env:COMMIT"
-          "Published $($confirmed.html_url) at $env:COMMIT" >> $env:GITHUB_STEP_SUMMARY
+          $options = @('--repo', $env:GITHUB_REPOSITORY, '--target', $env:GITHUB_SHA, '--title', "v$env:VERSION", '--notes', $env:NOTES)
+          if ($env:VERSION.Contains('-')) { $options += '--prerelease' }
+          gh release create "v$env:VERSION" (Get-ChildItem release/archives).FullName @options
+          if ($LASTEXITCODE -ne 0) { throw 'The GitHub release failed.' }
+
+  published:
+    name: Follow the README (${{ matrix.runner }})
+    if: inputs.publish
+    needs: github-release
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    permissions: {}
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, windows-2025]
+    env:
+      RELEASE: https://github.com/${{ github.repository }}/releases/download/v${{ inputs.version }}
+    steps:
+      - name: Setup .NET SDK
+        uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 10.0.x
+      - name: Install with the published script
+        run: |
+          if ($IsWindows) { Invoke-RestMethod "$env:RELEASE/install.ps1" | Invoke-Expression }
+          else { sh -c "curl -fsSL '$env:RELEASE/install.sh' | sh" }
+          $server = $IsWindows ? "$env:LOCALAPPDATA/Programs/opencode-mcp/current/opencode-mcp.exe" : "$HOME/.local/bin/opencode-mcp"
+          if (-not (Test-Path $server)) { throw 'The script did not install the server.' }
+          "SERVER=$server" >> $env:GITHUB_ENV
+      - name: Start it, then the global tool from NuGet.org, then dnx
+        shell: bash
+        run: |
+          ask() { [[ $({ echo "$REQUEST"; sleep 30; } | "$@") == *'"bootstrap_ping"'* ]]; }
+          ask "$SERVER"
+          # NuGet.org lists a new version some minutes after the upload.
+          for attempt in {1..30}; do
+            dotnet tool install -g OpenCodeDotNet.Mcp --version "$VERSION" --no-http-cache && break
+            sleep 60
+          done
+          ask "$HOME/.dotnet/tools/opencode-mcp"
+          ask dotnet dnx -v minimal "OpenCodeDotNet.Mcp@$VERSION" --yes -- --transport stdio
