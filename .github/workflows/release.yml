@@ -114,10 +114,12 @@ jobs:
         run: dotnet test --project tests/OpenCode.Mcp.Tests/OpenCode.Mcp.Tests.csproj -c Release --treenode-filter "/*/*/ExecutableTests/*" --minimum-expected-tests 1
       - name: Start it on a Linux without .NET
         if: runner.os == 'Linux'
+        shell: bash
+        # The server stops when its input ends, so the input stays open until the answer is there.
         run: |
-          $request = '{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientInfo":{"name":"release","version":"1"},"io.modelcontextprotocol/clientCapabilities":{}}}}'
-          $answer = $request | docker run --rm -i --network none -v "$(Split-Path $env:OPENCODE_MCP_TEST_EXECUTABLE):/server:ro" ubuntu:22.04 /server/OpenCode.Mcp
-          if ("$answer" -notmatch '"bootstrap_ping"') { throw "Unexpected answer: $answer" }
+          request='{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientInfo":{"name":"release","version":"1"},"io.modelcontextprotocol/clientCapabilities":{}}}}'
+          answer=$({ echo "$request"; sleep 10; } | docker run --rm -i --network none -v "$(dirname "$OPENCODE_MCP_TEST_EXECUTABLE"):/server:ro" ubuntu:22.04 /server/OpenCode.Mcp)
+          [[ $answer == *'"bootstrap_ping"'* ]] || { echo "Unexpected answer: $answer"; exit 1; }
       - name: Make the archive
         run: |
           $source = Split-Path $env:OPENCODE_MCP_TEST_EXECUTABLE
