@@ -7,15 +7,8 @@ history.
 
 ## Collaboration
 
-- Be direct, practical, and clear. Challenge decisions with mechanisms and sources rather than
-  convention; do not agree your way into a weaker architecture.
-- A question asks for an answer, not an unrequested mutation. When a request is ambiguous, present
-  the options, recommend one, and ask.
-- Read the canon and the code a change touches before writing. When the request leaves the structure
-  open, take the shape the surrounding code already uses and name it in your summary. Prefer the
-  smallest correct change over a broad refactor.
-- When implementation contradicts current canon, stop the affected work and follow
-  `deviation-protocol.md`; never silently code around the contradiction.
+`AGENTS.md` (Universal Rules) owns how to work with the maintainer: direct challenge, questions,
+ambiguity, reading before writing, and contradictions with canon.
 
 ## Repository artifacts and temporary work
 
@@ -71,8 +64,8 @@ alone, and the pull request passes the full gate:
    Microsoft.Testing.Platform hang-dump extension on the platform line TUnit brings, Testably, and
    NSubstitute with its analyzer.
 
-A NuGetAudit advisory fails restore; its remedy is a prompt pin bump through this procedure, never a
-suppression or an audit override (`quality-gates.md`).
+An advisory's remedy is a prompt pin bump through this procedure
+([dependency audit](quality-gates.md#dependency-audit)).
 
 ### When the OpenCode .NET SDK moves
 
@@ -120,9 +113,7 @@ a branch copy of a workflow can request `packages: write` or `contents: write` w
 The lane never approves deployments, publishes releases or changes package visibility with its own
 credentials.
 
-A dry run proves published-release and tag absence, not draft absence. The `github-release` job
-checks drafts with `contents: write` before creating anything; see the
-[publication pass](quality-gates.md#publication-pass).
+The [publication pass](quality-gates.md#publication-pass) says what a dry run proves.
 
 Hold workflow-tree changes from candidate selection until release publication. Partial publication
 blocks promotion. Record push responses and the verified present/missing sets; ask for exactly the

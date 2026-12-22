@@ -25,9 +25,7 @@ histories and evidence narratives.
 
 Dated research is never current policy without following its links to the current canonical sources.
 
-Repository files and current canonical documents beat memory, dated research, transient plans, and
-handoffs. If two current canonical sources appear to disagree, do not pick a winner silently; use
-the deviation protocol.
+`AGENTS.md` (Authority) says what wins when sources disagree.
 
 ## One canonical home
 

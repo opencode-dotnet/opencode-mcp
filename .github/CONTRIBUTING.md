@@ -33,12 +33,10 @@ Native publishing has separate prerequisites and is not part of managed source v
 5. Address review feedback and report the checks you actually ran, with SDK, OS and test counts.
    Managed, AppHost, native and package evidence are separate claims.
 
-The [workflow policy](../docs/engineering/workflow.md#commits-and-ci) owns approval and delivery:
-maintainer approval and a green pull request permit queue entry, a green queue run permits the
-merge, and a green `master` run completes delivery (the queue result stands for Markdown/`LICENSE`
-changes whose push run is ignored). The maintainer also checks Dependency Review before queue
-entry. The roadmap records whether the workflow, queue and branch protection are active; workflow
-code alone is not hosted evidence.
+The [workflow policy](../docs/engineering/workflow.md#commits-and-ci) owns approval, the merge queue
+and what completes delivery; the maintainer also checks
+[Dependency Review](../docs/engineering/quality-gates.md#dependency-audit) before queue entry. The
+roadmap records whether the workflow, queue and branch protection are active.
 
 ## Report a bug
 

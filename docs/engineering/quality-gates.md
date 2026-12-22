@@ -62,8 +62,6 @@ policy in `slop-review.md`, so a new one needs the maintainer's approval.
   no `WarningsNotAsErrors` escape. A project `NoWarn` row is a suppression; it would apply equally
   to build and format, so build mechanically owns enabled warning/error diagnostics from every
   third-party analyzer.
-- Product code uses `ConfigureAwait(false)`, triple-enforced by CA2007, MA0004 in `Always` mode,
-  and VSTHRD111. Tests are exempt from all three rules.
 - `CA1502` attributes local functions declared in top-level statements to the compiler-generated
   `Main`, so a top-level `Program.cs` accumulates every mode's dispatch complexity onto one
   method. Split the dispatch into a named class instead of arbitrating the rule: the MCP server's
@@ -214,9 +212,7 @@ Windows prerequisites are in the architecture canon. No prerequisite is installe
 local one-RID set, naming the other five missing receipts in manifest order; only a complete hosted
 set may exit zero.
 `--output <dir>` selects verify's owned evidence directory; stage uses the publish directory's
-parent. `control` owns its temporary publication and cleanup. Its successful result requires
-publish exit zero and exactly the missing Native AOT export refusal for the executable file,
-independent of companion-file detection.
+parent.
 
 The tool supplies `OPENCODE_MCP_TEST_EXECUTABLE` and `OPENCODE_MCP_TEST_EXPECT_NATIVE=true` to the
 existing owning project's `ExecutableTests`; the resolver strips both from each product child's
@@ -249,14 +245,14 @@ and executes downloaded binaries only from the verified extracted tar.
 Every `native-*` artifact has 90-day retention on `workflow_dispatch` runs and seven-day retention
 otherwise. This includes evidence, symbols, test results, package feeds, release assets and process
 snapshots; upload failures remain blocking. Artifact names are unique per job/per RID.
-Completed receipts are uploaded only after successful proof; validation
-has no `always()` override and starts only when all needed jobs succeed. Both workflows prebuild
-the file-based entry in a normal step before tests. Process snapshots run with `always()` and
-`--no-build` through the shared `snapshot` subcommand in CI, Native and channel verification, with
-five-minute bounds on every process-snapshot step. Upload errors remain
-blocking. The validation success and its log establish the complete-set result; no index file or
-separate job-result input stands in for that dependency graph. The native workflow must be green
-at the pull request's head before queue entry, including hosted parsing and all six RIDs.
+Completed receipts are uploaded only after successful proof; validation downloads each RID's evidence
+into its own directory, has no `always()` override and starts only when all needed jobs succeed.
+Both workflows prebuild the file-based entry in a normal step before tests. Process snapshots run
+with `always()` and `--no-build` through the shared `snapshot` subcommand in CI, Native and channel
+verification, with five-minute bounds on every process-snapshot step. Upload errors remain blocking.
+The validation success and its log establish the complete-set result; no preparation file, index
+file or separate job-result input stands in for that dependency graph. The native workflow must be
+green at the pull request's head before queue entry, including hosted parsing and all six RIDs.
 
 ### Package pass
 
@@ -304,10 +300,10 @@ The acquisition tests run these vectors inside the
 caller's own NuGet stores unless the caller isolates them, so it does not establish cold acquisition
 or prove that the launched payload came from this feed.
 
-Package acceptance requires seven real SDK-produced packages, their coherent native receipts and
-payload manifests, exact root RID mappings, byte-identical packed MCP manifests, and whole-payload
-path and SHA-256 equality. The `packages` job downloads its own run's six completed artifacts,
-packs and validates the feed, runs `PackageContentsTests` with `/*/*/PackageContentsTests/*`, and
+Package acceptance requires the
+[complete feed](../architecture/hosting-and-packaging.md#root-package-and-complete-local-feed). The
+`packages` job downloads its own run's six completed artifacts, packs and validates the feed, runs
+`PackageContentsTests` with `/*/*/PackageContentsTests/*`, and
 uploads `native-package-feed` only on success. Its failure listing uses the same class filter.
 It always records a process snapshot and uploads package test results. A failed test gets a
 five-minute listing step, not a rerun. Native validation, package inspection, release-asset assembly
@@ -319,9 +315,8 @@ HTTP entry, missing-host-implementation refusal on both routes, complete payload
 native process paths and owned cleanup. Local matching-host results establish only that host's
 development evidence; they are no hosted, six-RID, final-candidate or publication claim.
 
-The `matrix` subcommand projects `consumer-matrix` from every manifest row in manifest order, with
-only `rid` and `runner`; no second RID list is maintained. After `packages` succeeds, each consumer
-leg runs on its matching RID host, downloads its own workflow run's complete `native-package-feed`
+After `packages` succeeds, one consumer leg per manifest row
+runs on its matching RID host, downloads its own workflow run's complete `native-package-feed`
 to `artifacts/feed`, and runs `/*/*/(PackageContentsTests|PackageAcquisitionTests|ChannelAcquisitionTests)/*` with
 `OPENCODE_MCP_TEST_FEED` set to that directory and `OPENCODE_MCP_TEST_RID` set to its matrix RID. Before the tests, the leg
 copies `packaging/github-packages.nuget.config` into owned runner storage, sets its `opencode-dotnet` source to the
@@ -335,10 +330,10 @@ retention governed by the native artifact rule above and missing files treated a
 results come only from `artifacts/test-results/package/**`; owned homes, caches, private SDK copies
 and the feed are not uploaded by consumers.
 
-Release-asset acceptance requires exactly six version-named archives, `install.sh`, `install.ps1`
-and `SHA256SUMS`. Archives are byte-identical to staged inputs and match receipt digests; scripts
-are unchanged committed bytes with matching default versions. Eight checksum lines follow manifest
-archive order, then shell and PowerShell scripts. The pull request's hosted `Native` run proves assembly and upload, not publication, installer
+Release-asset acceptance requires the complete output of the
+[`assets` subcommand](../architecture/hosting-and-packaging.md#verification-tool-and-evidence): six
+version-named archives, `install.sh`, `install.ps1` and `SHA256SUMS`.
+The pull request's hosted `Native` run proves assembly and upload, not publication, installer
 behaviour or a live-channel download. Dispatch retention is confirmed on an authorized manual
 candidate run.
 
@@ -370,10 +365,8 @@ published releases and the tag, not drafts; the `github-release` job checks draf
 `contents: write` before creating anything.
 
 Publishing requires the `release` environment and the maintainer's separate authorization. The
-environment binds NuGet.org publication through its Trusted Publishing policy. For GitHub Packages
-and GitHub Releases, the gate is procedural: a branch copy of a workflow can request `packages: write`
-or `contents: write` with `GITHUB_TOKEN`. The lane therefore dispatches no workflow but master's
-`release.yml` for publication.
+[publication procedure](workflow.md#publication-procedure) owns the approvals and what that
+environment does not enforce.
 
 Real-channel acceptance requires every manifest RID's verification leg to succeed against the selected
 published channel. Feed acceptance uses cold global-tool and DNX acquisition and complete
@@ -509,20 +502,14 @@ This is the decided CI contract; `../ROADMAP.md` records whether it is in place.
   On pull requests, `Changes` uploads `tested-tree-<run_attempt>` with seven-day retention.
   Its two lines record the synthetic merge commit's tree and its first parent's tree, in that order.
 - **Reuse job.** The `reuse` job runs on `merge_group` with a 10-minute bound and read-only
-  `contents: read`, `actions: read`, and `pull-requests: read` permissions. It reuses CI only when
-  all five conditions hold:
-  1. The group commit has two parents, the `master` queue ref identifies a pull request, and the
-     head and declared base are valid commit hashes. The second parent supplies the head.
-  2. The pull request still has that head and targets `master`.
-  3. The head's latest `pull_request` run of `.github/workflows/ci.yml` finished successfully,
-     and its latest attempt has one successful `CI result` job.
-  4. The attempt has one unexpired tested-tree artifact with the expected name, created during its
-     successful `Changes` job. The recorded trees equal the group's tree and declared base tree.
-  5. The pull request leaves guarded paths untouched, compared case-insensitively. These are
-     `.github/**`, `tools/**`, and any `Directory.Build.*`, `Directory.Packages.props`, `global.json`,
-     or `nuget.config` file. Before .NET setup or repository tooling runs, the shell checks these
-     paths and verifies that `base_sha` and the first parent match `origin/master`, so a stacked
-     entry cannot run unmerged tooling from an earlier queue entry.
+  `contents: read`, `actions: read`, and `pull-requests: read` permissions. It reuses the pull
+  request's green CI only when that CI tested exactly the tree and base that the group would merge
+  into `master`, and the pull request leaves the guarded paths untouched: everything under `.github/`
+  and `tools/`, and the shared build configuration. `MergeGroupReuseDecision` owns the conditions and
+  the paths. The group commit's second parent supplies the pull request's head. Before
+  .NET setup or repository tooling runs, the shell checks these paths and verifies that `base_sha` and
+  the first parent match `origin/master`, so a stacked entry cannot run unmerged tooling from an
+  earlier queue entry.
 
   Missing, invalid, or uncertain evidence uses the usual CI job selection. “Re-run failed jobs”
   leaves a successful `Changes` job in its old attempt, so the new attempt has no tested-tree

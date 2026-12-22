@@ -1,6 +1,6 @@
 # Hosting and Packaging Architecture
 
-Date: 2026-11-16
+Date: 2026-12-22
 
 Canonical current rules for product identity, projects, the build toolchain, dependencies,
 versioning, the Aspire development graph, Native AOT, NuGet packaging, installation and release
@@ -87,8 +87,8 @@ receipts.
 - OpenCode-backed MCP tools consume the published OpenCode .NET SDK package, never a project
   reference to its source; it is added with its first consumer.
 - Restore uses `nuget.config` with a cleared source list and nuget.org only, unless a concrete new
-  source is approved. NuGetAudit fails restore on an advisory (`../engineering/quality-gates.md`),
-  and the remedy is a prompt pin bump (`../engineering/workflow.md`).
+  source is approved. The [dependency audit](../engineering/quality-gates.md#dependency-audit) fails
+  restore on an advisory.
 
 ## Versioning
 
@@ -181,10 +181,9 @@ discovery-scheme, gRPC and cloud-exporter hooks. Its derivation notice is in
 ## Native AOT
 
 `packaging/native-manifest.json` owns the ordered native RID/runner mapping and the digest-qualified
-Linux builder and clean runtime image references. The tool rejects unknown manifest fields,
-duplicate or unknown-shape RIDs, missing runners, and image references without SHA-256 digests. A
-committed-manifest test pins the approved ordered mapping. Non-Linux RIDs use neither
-image. Packaging and acquisition consume this manifest rather than maintaining separate RID lists.
+Linux builder and clean runtime image references. The tool refuses a malformed manifest.
+Non-Linux RIDs use neither image. Packaging and acquisition consume this manifest rather than
+maintaining separate RID lists.
 
 Linux means glibc; musl is not in the matrix, and there is no managed `.any` fallback.
 
@@ -220,152 +219,81 @@ solution's tooling library. Its top-level entry owns Ctrl+C through a semaphore 
 root namespace and disables the file-app SDK's default AOT setting: this is managed build tooling,
 not a second distributed product. The entry is compiled separately from the solution.
 
-- `verify --rid <RID> [--output <dir>]` guards the host, checks prerequisites, builds the owning
-  test runner, restores the RID-specific product, and queries its effective properties. It requires
-  `PublishAot=true`, `InvariantGlobalization=true`, `IlcTreatWarningsAsErrors=true`, and
-  `DebuggerSupport` not false. Neither trim/AOT suppression property may be true, and `NoWarn` may
-  contain no `IL2xxx` or `IL3xxx` code except exactly `IL2121`, the pinned SDK's default for
-  redundant suppression warnings, which do not report unsafe code. The receipt preserves the
-  effective `NoWarn` value. It removes its owned publish and payload directories before
-  publishing. An output is owned when empty or marked by the persistent `.opencode-mcp-native`
-  file; a foreign non-empty output without that marker is refused. Child build, restore,
-  property-query and publish commands disable node reuse and shared compilation. It captures both
-  publish streams, preserves the exit result, scans
-  for trim/AOT diagnostics even on exit zero, inspects the native image, and runs `ExecutableTests`
-  on that exact published path in both transport modes.
+This list says what each subcommand is for and keeps the rules that no test asserts. The code and
+the tests in `tests/OpenCode.Mcp.Tools.Tests` hold the other details.
+
+- `verify --rid <RID> [--output <dir>]` publishes the product for one RID on its matching host,
+  checks the effective properties, the publish output and the native image, and runs
+  `ExecutableTests` on that exact published path in both transport modes. It logs both publish
+  streams and refuses a nonzero publish exit. It writes only into an output that is empty or carries
+  the persistent `.opencode-mcp-native` marker.
 - `stage --rid <RID> --publish-directory <dir>` requires matching successful verification and an
-  unchanged executable, resolved-assets digest and common source inputs. It normalizes the command to
-  `opencode-mcp[.exe]`, preserves runtime assets, adds license, notices and version/RID metadata,
-  inventories every payload file, tests the normalized command, archives it, extracts to an owned
-  temporary directory, compares the complete inventory, and tests the extracted command.
-- `pack-child --rid <RID> --evidence <directory>` requires that RID's staging evidence, matching
-  executed SDK, source commit and common-input digest, and the manifest-ordered evaluated tool RIDs.
-  Before deleting anything, it requires the evidence directory's `.opencode-mcp-native` ownership
-  marker; an unmarked directory and its `packages/` are left untouched. It then deletes its derived
-  `packages/` directory before checking the remaining preconditions and packs from `payload/`
-  without building, restoring or publishing. Any pack warning or nonzero exit refuses the result.
-  It revalidates the native artifacts after packing, requires exactly the expected child package
-  and no other file-system entry, and checks its identity, sole child type, command settings,
-  whole-payload digests, channel metadata and repository commit. Outside the tool directory, the
-  entry set is closed: only `<package ID>.nuspec` at the package root, `.mcp/server.json`,
-  `README.md`, `LICENSE`, `THIRD-PARTY-NOTICES.md`, `icon.png`, `[Content_Types].xml`, `_rels/.rels`
-  and one `.psmdcp` under `package/services/metadata/core-properties/` are allowed. A post-pack refusal deletes
-  `packages/` again; a cleanup failure follows the original refusal in the ordered failure list.
-  In an evidence directory carrying the ownership marker, after `pack-child` returns, `packages/`
-  exists only when it holds the package that this run accepted; when cleanup itself fails, the
-  refusal lists both failures and the directory can remain. An unmarked directory is left untouched.
-  This rule covers `pack-child`'s own run: a later `verify` does not remove `packages/`.
-  Success prints the package path and SHA-256. It requires neither the six-RID set nor the later
-  Linux runtime-independence proof.
-- `pack-root --receipts <directory> --feed <directory>` first requires the complete native validation
-  and six matching child packages, then packs the SDK-generated root package in Release, without a
-  RID or payload override. The executing SDK, source commit and common-input digest must match the
-  coherent receipt set, and the evaluated tool RIDs must match the manifest in order. Each evidence
-  directory's `packages/` must hold exactly its expected child and no other entry; every child
-  passes the child policy against its native receipt. The feed directory must be absent or empty;
-  a non-empty directory or a file at that path is refused without a write or deletion. The command
-  owns the absent or empty directory, packs the root, copies the children and their evidence, and
-  validates the feed.
-  Any pack warning, nonzero exit or later refusal deletes that owned feed; a cleanup failure follows
-  the original refusal. Success prints the feed path and all seven package names and SHA-256 values,
-  root first and then in manifest RID order.
+  unchanged executable, resolved-assets digest and common source inputs. It turns the publish into
+  the payload and its archive: the normalized command `opencode-mcp[.exe]`, the runtime assets, the
+  license, the notices and the version/RID metadata. It tests the normalized command, extracts the
+  archive into an owned temporary directory, compares the complete inventory, and tests the extracted
+  command.
+- `pack-child --rid <RID> --evidence <directory>` packs that RID's staged payload without building,
+  restoring or publishing. After it checks the ownership marker, it removes a stale `packages/`
+  before it validates the evidence. In an evidence directory carrying the ownership marker, after
+  `pack-child` returns, `packages/` exists only when it holds the package that this run accepted;
+  when cleanup itself fails, the refusal lists both failures and the directory can remain. This rule
+  covers `pack-child`'s own run: a later `verify` does not remove `packages/`. It requires neither
+  the six-RID set nor the later Linux runtime-independence proof.
+- `pack-root --receipts <directory> --feed <directory>` requires the complete native validation and
+  six matching child packages, then packs the SDK-generated root package and assembles the
+  [complete feed](#root-package-and-complete-local-feed). The feed directory must be absent or empty.
 - `assets --receipts <directory> --evidence <directory> --output <directory> --version <version>`
-  requires the complete coherent native receipt set, an exact version match for every receipt, and
-  matching completed staging evidence. The evidence root contains `native-complete-<RID>`
-  directories; the receipt search root may be the same directory or a separate consolidated receipt
-  tree. Each staged archive has its canonical RID basename and passes the existing artifact
-  validator. The checkout's `packaging/install/install.sh` and `install.ps1` must both exist with
-  exactly one whole-line default-version assignment matching the requested version (see
-  [install scripts](#install-scripts)). Input refusals precede output ownership.
-
-  The output directory must be absent or empty; a file or non-empty directory is refused without
-  modification. The command owns an accepted directory and copies the six staged archives to
-  `opencode-mcp-<version>-<RID>.zip` or `.tar.gz`, without rebuilding or re-archiving. Each copied
-  archive's SHA-256 must equal its receipt. It then copies the two installer scripts unchanged,
-  shell first, and checks each copy's SHA-256 against its captured source bytes.
-
-  The nine-file output comprises six archives, `install.sh`, `install.ps1` and `SHA256SUMS`.
-  `SHA256SUMS` contains exactly eight lines: six archives in manifest order, then `install.sh`,
-  then `install.ps1`. Each line has lowercase SHA-256, two ASCII spaces,
-  release basename and LF, encoded as UTF-8 without BOM. It has no self-entry. Any refusal after
-  ownership deletes the output; a cleanup failure follows the original refusal. Success prints the
-  output directory, the eight asset names and SHA-256 values in that same order, then the checksum
-  file's name and SHA-256.
+  copies the six staged archives to their release names, then the [install scripts](#install-scripts)
+  `install.sh` and `install.ps1` unchanged, without rebuilding or re-archiving, and writes
+  `SHA256SUMS`. The evidence root contains
+  `native-complete-<RID>` directories; the receipt search root may be the same directory or a separate
+  consolidated receipt tree. The output directory must be absent or empty.
 - `inspect --rid <RID> --path <executable-or-directory>` inspects only the supplied image when the
   path is a file. A directory also scans its companion files recursively. The framework-dependent
   negative control uses the file path.
-- `control --rid <RID>` publishes a real framework-dependent apphost under owned temporary storage,
-  including isolated intermediate outputs. It inspects the executable alone and requires exactly
-  the missing Native AOT export refusal. A companion file or a generic inspector failure cannot
-  satisfy the control. The control does not change the native receipt or invalidate its assets.
-- `matrix --manifest <path> --github-output <file>` projects the manifest, in order, into
-  `linux-matrix`, `native-matrix` and `consumer-matrix` Actions outputs, in that output order. Linux
-  build entries also carry the builder and runtime images; consumer entries contain exactly `rid`
-  and `runner` for every manifest row.
-- `prove-linux --rid <RID> --evidence <downloaded-directory>` requires a matching Linux host,
-  source inputs and executed SDK. It clears stale proof, verifies the complete downloaded payload,
-  manifest and archive, and extracts the verified tar before executing anything downloaded. It
-  probes the manifest's already-pulled clean runtime image and runs the prebuilt `ExecutableTests`
-  in that image against the extracted command, and measures the highest numeric `GLIBC_` requirement
-  with `objdump -T`. Failed, absent or malformed measurement is a refusal. Proof is written only
-  after successful tests and owned cleanup. The caller builds the product-test runner in Release
-  and pulls the manifest runtime image before this command; neither preparation runs inside the
-  test step's budget. The proof still inspects the local image before using it.
-- `snapshot --output <directory>` records PID, process name, CPU, working set, age and command line,
-  sorted by CPU descending, in `processes.txt` and logs its first 25 rows. The process query has a
-  two-minute bound; Windows command lines use a separate 45-second CIM query before it. Missing
-  command lines have empty fields; a failed command-line query is reported as the first line of
-  the snapshot and of the log.
-- `validate --receipts <dir> [--manifest <path>]` checks the manifest's complete ordered receipt set,
-  common source/SDK/version/dependency identities, successful publish and three test runs, effective
-  properties, warning results, manifest runner/image identities, payload manifests, archive
-  identities and archive contents, matching actual OS/OS architecture/process architecture, and the
-  platform's structured runtime-independence proof. Each payload must contain the command, `LICENSE`,
-  `THIRD-PARTY-NOTICES.md` and `payload.json`; the command digest must equal the verified executable
-  digest. Validation does not rerun native inspection. The manifest defaults to
-  `packaging/native-manifest.json`. An incomplete local set is a refusal, never six-RID acceptance.
+- `control --rid <RID>` publishes a real framework-dependent apphost under owned temporary storage
+  and requires exactly the missing Native AOT export refusal for the executable alone. A companion
+  file or a generic inspector failure cannot satisfy it. The publish must succeed, and it keeps its
+  intermediate files in owned storage too, so the control changes neither the native receipt nor the
+  assets behind it.
+- `matrix --manifest <path> --github-output <file>` projects the manifest into the Actions outputs
+  `linux-matrix`, `native-matrix` and `consumer-matrix`.
+- `prove-linux --rid <RID> --evidence <downloaded-directory>` requires a matching Linux host, source
+  inputs and executed SDK. It verifies the downloaded archive before it executes anything from it,
+  probes the manifest's clean runtime image, runs the prebuilt `ExecutableTests` in that image
+  against the extracted command, and measures the glibc floor. The probe finds no `dotnet` command,
+  and its successful scan of the image's entire root file system, without crossing mount points,
+  finds no `dotnet`, `libhostfxr.so`, `libhostpolicy.so` or `libcoreclr.so` file. Proof is written
+  only after successful tests and owned cleanup. The caller builds the product-test runner in
+  Release and pulls the manifest runtime image before this command; neither preparation runs inside
+  the test step's budget.
+- `snapshot --output <directory>` records the running processes in `processes.txt` and logs the 25
+  that used the most CPU time.
+- `validate --receipts <dir> [--manifest <path>]` checks the complete receipt set, the successful
+  publish and three test runs of each receipt, the payloads and archives it names, and the
+  runtime-independence proofs. It checks recorded evidence and does not rerun native inspection. The
+  manifest defaults to `packaging/native-manifest.json`. An incomplete local set is a refusal, never
+  six-RID acceptance.
 
 Default evidence lives under `artifacts/native/<RID>/`: publish and toolchain logs, effective
 properties in `receipt.json`, native inspection, `payload-manifest.json`, the normalized `payload/`,
 a ZIP on Windows or tar.gz on Unix, and `pack-child`'s accepted child package in `packages/`.
 Symbols and build evidence stay outside the runtime payload.
-Receipts record actual source commit/status and common input hash, SDK and compiler package
-identities, requested runner versus actual host, executable and archive digests, resolved runtime
-packages, and published/normalized/extracted test totals. Dirty development receipts remain dirty
-development evidence; they are not relabeled as clean candidates. Unix payload modes flow through a
-file-mode seam and the target RID: Windows payloads write no Unix mode; Unix tar entries and
-extracted files preserve their recorded modes. The real adapter guards platform APIs on the actual
-host and refuses Unix-mode writes on Windows.
+Receipts record the source commit and status, the common input hash, the SDK, toolchain and compiler
+package identities, the requested runner and actual host, digests, resolved runtime packages and
+test totals. Dirty development receipts remain dirty development evidence; they are not relabeled as
+clean candidates.
 
-`RuntimeIndependence` records `Kind`, optional `Tests`, `ImageReference`, `ImageId`, `DotnetAbsent`
-and `Inspection`. Linux requires `linux-clean-container`, successful nonzero container tests, the
-exact manifest runtime reference, a recorded image ID, and `DotnetAbsent=true`. The probe requires
-an exit-127 or exit-1 `command -v dotnet` lookup with empty stdout and stderr, and successful
-same-filesystem whole-root enumeration with no `dotnet`, `libhostfxr.so`, `libhostpolicy.so` or
-`libcoreclr.so`. Linux also requires
-`GlibcFloor` with the measured `Version` and `ToolVersion`. Windows/macOS require
-`matching-host-inspection` and the successful final normalized-payload export inspection;
-their glibc field is null. Receipt validation checks recorded evidence, not an inspection rerun.
-
-The `Native` workflow projects both build matrices and the consumer matrix from the manifest, with
-no second RID list. Preparation resolves the SDK from `global.json`; every later job installs that
-exact SDK. Linux builds run in the pinned builder job containers; Windows/macOS build on matching
-hosts. Separate Linux host jobs prove the downloaded archives. The native validation job runs only
-after every needed job succeeds, downloads completed per-RID evidence into separate directories,
-and validates the receipt set. Its success and log are the fan-in evidence; no preparation file or
-receipt index is produced. This workflow has read-only contents permission, runs on pull requests
-and manual dispatch, and adds no required check. A subsequent `packages` job downloads the completed
-artifacts of its own workflow run, packs the root, validates the complete feed and runs its separate
-package-contents pass. The workflow's artifact download establishes the one-run boundary; receipts
-prove source, common-input, SDK, version and dependency coherence, not workflow-run origin. Local
-`pack-root` makes no workflow-run-origin claim. After `packages`, one `consumer` leg per manifest
-row runs on its matching RID host against that same workflow run's complete `native-package-feed`,
-and the [package gate](../engineering/quality-gates.md#package-pass) owns its inputs, artifacts and
-acceptance rule.
-
-A separate `release-assets` job needs native validation and downloads the same run's completed
-evidence. It assembles and uploads `native-release-assets`; it neither publishes a release nor
-depends on package assembly.
+The `Native` workflow builds, proves and packages every manifest RID.
+[Native verification](../engineering/quality-gates.md#native-verification-and-staging) and the
+[package pass](../engineering/quality-gates.md#package-pass) own its jobs, guards, artifacts and
+acceptance rules. Its matrices come from the manifest, with no second RID list. Preparation resolves
+the SDK from `global.json`; every later job installs that exact SDK. Linux builds run in the pinned
+builder job containers; Windows/macOS build on matching hosts. This workflow has read-only contents
+permission and runs on pull requests and manual dispatch. Its artifact download establishes the
+one-run boundary; receipts prove source, common-input, SDK, version and dependency coherence, not
+workflow-run origin. Local `pack-root` makes no workflow-run-origin claim.
 
 Both Linux payloads build inside a product-owned builder image based on Ubuntu 22.04, built natively
 for each architecture and pinned by digest. It carries the Native AOT prerequisites (clang and the
@@ -409,25 +337,19 @@ be digest-qualified, requires both native selectors and a compatible Linux image
 is consumed before the product starts. Direct launches retain their existing selection and
 environment behavior.
 
-Container launches bind the exact prepared root read-write at `/opencode-mcp-run`, the payload
-read-only at `/opencode-mcp-payload`, and work in `/opencode-mcp-run/work`. They use host networking,
-the measured host UID/GID, no TTY, and no published ports. Isolation directories are created inside
-the owned root and mapped explicitly; ordinary test inputs use explicit environment entries,
-including distinct empty and removed values. The Docker CLI receives only allow-listed launch
-necessities, an owned home and empty `DOCKER_CONFIG`, and a deterministic diagnostic locale. It
-inherits no Docker host/context, credentials, proxies or SDK environment. Docker requests opt out
-of environment inheritance and use the default local socket. Explicit `DOTNET_*`, `LANG`, `LC_ALL`
-and `PATH` test inputs are refused with a diagnostic naming the input; they are never silently
-dropped.
-The Docker CLI process alone may carry the host's `DOTNET_ROOT`; it is never forwarded into the container, and explicit `DOTNET_*` container inputs stay refused.
+Container launches bind the exact prepared root read-write and the payload read-only, use host
+networking and the measured host UID/GID, and publish no ports. Isolation directories are created
+inside the owned root and mapped explicitly. The Docker CLI receives only allow-listed launch
+necessities, an owned home and empty `DOCKER_CONFIG`; it inherits no Docker host/context,
+credentials, proxies or SDK environment, except that the CLI process alone may carry the host's
+`DOTNET_ROOT`, which is never forwarded into the container. Explicit `DOTNET_*`, `LANG`, `LC_ALL`
+and `PATH` test inputs are refused, never silently dropped.
 
 Cleanup ends and awaits the CLI before forced exact-name removal and absence verification;
 attached reader EOF is never awaited before removal. Absence needs a recognized missing-container
 inspection response and successful all-container listing without the exact name. Unknown errors,
 daemon failure and a still-present container fail cleanup. Independent cleanup phases have fresh
 15-second guards and retain failures in operation/CLI/removal/absence/readers/handles/root order.
-A removal-already-in-progress response proceeds to the same absence proof instead of failing by
-itself.
 Unresolved termination or absence retains and names the owned root. Repeated disposal is idempotent.
 
 ### Windows prerequisites
@@ -469,15 +391,10 @@ prerequisite fails with its name, without an install or alternate-runner fallbac
   it never recompiles, relinks or republishes the payload. The SDK owns the child ID, package type,
   runner and implementation layout. MCP package metadata is channel metadata outside that payload.
 - The manifest's two versions and root package identifier are checked against the evaluated product
-  identity at pack time. Its product policy checks listing identity, description bounds, the single
-  NuGet package, exact ordered arguments, stdio transport and a UTF-8 size below 20,000 bytes.
-  The manifest is checked by a typed product policy; the repository carries no JSON Schema engine
-  and no copy of the schema. The policy mirrors the published 2025-12-11 schema's
-  `ServerDetail.required` and `Package.required` fields, `Package.version` prohibition of `latest`,
-  transport type enumeration (`stdio`, `streamable-http`, `sse`), and array types for
-  `Package.packageArguments` and `Package.runtimeArguments`, naming each rule in its diagnostics.
-  The exactly pinned listing name is tested against the `ServerDetail.name` pattern and 3 to 200
-  character bounds. Packing never rewrites the tracked manifest.
+  identity at pack time. `McpManifestPolicy` checks the listing identity, the single NuGet package
+  with its exact arguments, and the rules it mirrors from the published 2025-12-11 schema, naming
+  each rule in its diagnostics. The repository carries no JSON Schema engine and no copy of the
+  schema. Packing never rewrites the tracked manifest.
 - `.mcp/server.json` declares stdio acquisition through `dnx` with explicit
   `--transport stdio` package arguments. `dnx` receives `-v minimal` before `--`, both there and in
   the [manual verification recipe](../engineering/quality-gates.md#package-pass): on macOS a cold
@@ -491,27 +408,20 @@ prerequisite fails with its name, without an install or alternate-runner fallbac
 
 ### Root package and complete local feed
 
-The root is packed only after the complete native set and all six children pass. Its ID and version
-equal the evaluated product identity, and its package types are exactly `DotnetTool` and
-`McpServer`. Its single SDK-generated `DotnetToolSettings.xml`, found by name, has the command
-`opencode-mcp` with no runner or entry point. It maps exactly the six manifest RIDs in manifest order,
-each to `<PackageId>.<RID>`: no missing, extra, reordered or `any` mapping is accepted. The SDK's
-`tools/any/any/` settings directory is legitimate; `any` is forbidden as a RID mapping, not as a
-directory name. No implementation file may sit beside the settings. The root has the same closed
-channel-metadata entry set as a child, including the exact root nuspec name, and its repository
-commit equals the native receipts' source commit.
-Both the root and every child require `README.md`, `LICENSE`, `THIRD-PARTY-NOTICES.md` and `icon.png`
-at the package root. The closed channel-metadata entry set allows `icon.png` only there.
+The root is packed only after the complete native set and all six children pass. It maps exactly the
+six manifest RIDs in manifest order, each to `<PackageId>.<RID>`, and carries no implementation. Its
+settings name the command `opencode-mcp` with no runner or entry point. The SDK's `tools/any/any/`
+settings directory is legitimate; `any` is forbidden as a RID mapping, not as a directory name. The
+root and every child have a closed entry set outside the tool directory, and their repository commit
+equals the native receipts' source commit. `McpPackagePolicy` owns the exact rules.
 
 `native-package-feed` contains exactly seven flat packages and
 `evidence/<RID>/receipt.json` plus `evidence/<RID>/payload-manifest.json` for every manifest RID.
-No other file is accepted. Only `evidence/` and `evidence/<RID>/` directories may exist; an extra
-directory, empty or not, is refused. Evidence is copied byte-for-byte from the completed native
-directories; payload directories and archives are not duplicated in the feed. The shared feed validator checks
-the complete receipt policy, every receipt's version against the expected product version, equality
-of each receipt's payload list and its retained manifest, the root and child package policies, and
-byte-identical MCP manifests in all seven packages. Children are linked to native evidence by
-complete payload content, not by a second package receipt or version labels alone.
+No other file or directory is accepted. Evidence is copied byte-for-byte from the completed native
+directories; payload directories and archives are not duplicated in the feed. The shared feed
+validator checks the receipts, the equality of each receipt's payload list and its retained manifest,
+and all seven packages together, including byte-identical MCP manifests. Children are linked to native
+evidence by complete payload content, not by a second package receipt or version labels alone.
 
 `packaging/local-feed.nuget.config` clears inherited sources and names only `../artifacts/feed`,
 resolved from that configuration's directory. It is not used for ordinary product, tooling or test
@@ -541,12 +451,10 @@ or packaged-startup claim.
   route changes the machine's real global-tool store or a product tool manifest.
   Windows launches the SDK's `.cmd` through the absolute system command interpreter with a verbatim
   command tail; Unix launches the installed symbolic link directly, never by changing `PATH`.
-- Acquisition children use the process owner's isolation policy, extended with owned NuGet package,
-  HTTP, plugin, scratch and tool stores, an empty plugin-discovery directory, and a private-SDK/OS-only
-  `PATH`. Windows Program Files paths and Linux common application data are owned. Ambient ancestor
-  NuGet configuration and macOS's fixed machine configuration are refused, never read or hidden.
-  `../engineering/testing-style.md` section 6 owns the exact environment and SDK-first-use boundary.
-  Cold means empty package, tool and temporary acquisition stores, not execution of SDK first use.
+- Acquisition children use the process owner's isolation policy, extended with owned NuGet and tool
+  stores and a private-SDK/OS-only `PATH`. Ambient NuGet configuration is refused, never read or
+  hidden. `../engineering/testing-style.md` section 6 owns the environment, what cold means and the
+  SDK-first-use boundary.
 - GitHub Packages acquisition uses `packaging/github-packages.nuget.config`, mapping this product's
   root and implementation IDs exclusively to GitHub and other IDs to nuget.org. Authentication is
   required even for public GitHub NuGet packages. Verification uses the job's `GITHUB_TOKEN` and
@@ -556,13 +464,9 @@ or packaged-startup claim.
   reference feed. Before publication, each hosted consumer leg acquires from its own run's feed through a
   copy of `packaging/github-packages.nuget.config` whose `opencode-dotnet` source is that feed (channel
   `candidate`, no credentials); the committed templates stay unchanged.
-  On every OS, verification writes GitHub credentials directly into the owned configuration copy
-  with the XML API, taking `github.actor` and `GITHUB_TOKEN` only from environment variables:
-  `packageSourceCredentials` contains only `opencode-dotnet`, with exactly `Username` and
-  `ClearTextPassword` entries. No process receives the token as an argument, and nothing prints it.
-  The copy lives under `RUNNER_TEMP`, is never uploaded, and is deleted by always-run cleanup;
+  On every OS, verification writes GitHub credentials only into the owned configuration copy;
   [the owned-acquisition contract](../engineering/testing-style.md#6-owned-processes-are-hermetic)
-  governs credential-shape refusal and credential removal when root deletion fails.
+  owns their source, shape and removal.
 - A lazy session-owned real copy of the selected SDK contains only its host, complete SDK directory,
   required Core runtime and matching hostfxr. Acquisition and native startup run without a shared
   ASP.NET Core runtime. Contents-only tests and the managed pass do not create that copy.
@@ -579,14 +483,10 @@ Publication consumes the candidate's seven original packages and release-assets 
 rebuilding, repacking, re-archiving or renaming. A candidate's workflow tree must equal master's at
 publication.
 
-The `publication` command resolves installer sources from the candidate checkout's `packaging/install`.
-After native receipt, candidate identity and feed validation, it requires exactly six versioned
-archives, `install.sh`, `install.ps1` and `SHA256SUMS`, with no extra directory. Archives match
-their receipts; scripts are byte-equal to the committed installers and their default-version
-projections match the requested version. Checksum bytes are rebuilt independently, in the assembly
-order and format above. Inputs remain unchanged. Script identity refuses with
-`<name>: Release script differs from committed installer.`; checksum identity refuses with
-`SHA256SUMS differs from the ordered release checksums.`
+The `publication` command validates the candidate's native receipts, identity and feed, then the
+exact nine release files: the archives against the receipts, the scripts against the installers
+committed in the candidate checkout's `packaging/install`, and the checksum bytes, which it rebuilds
+independently. Inputs remain unchanged.
 
 NuGet.org repository signing changes the package envelope. Real-channel identity is therefore
 established through the running native payload's complete paths and SHA-256 values, not downloaded
@@ -615,8 +515,7 @@ The release includes POSIX-shell and Windows PowerShell installers, copied uncha
 candidate checkout. Their embedded default versions are checked projections of the committed
 product version. Explicit versions select immutable, version-pinned release assets; neither
 installer resolves “latest.” Each script contains exactly one whole line that assigns its
-version variable, without leading whitespace; a longer variable name or a comment is not such a
-line:
+version variable, without leading whitespace:
 
 ```sh
 OPENCODE_MCP_RELEASE_VERSION='<version>'
@@ -627,8 +526,6 @@ $OpenCodeMcpReleaseVersion = '<version>'
 ```
 
 Assembly and publication require the exact whole-line form above for the requested version.
-Missing or mismatched sources produce, in shell-then-PowerShell order,
-`Missing installer script: <name>.` or `Installer default version must be <version>: <name>.`.
 Neither operation stamps or rewrites the source.
 
 #### Options and defaults
