@@ -28,7 +28,7 @@ swept continuously; it is not paid down later.
 
 These look like slop to a generic pass and are not:
 
-- `ConfigureAwait(false)` in product code: the analyzer policy requires it.
+- `ConfigureAwait(false)` in product code: CA2007, MA0004 and VSTHRD111 require it there, not in tests.
 - A one-implementation internal interface that tests substitute. It is a seam (`coding-style.md`
   §2), though R2 below still applies when it duplicates a BCL abstraction.
 - A sealed instance MCP tool type whose method touches no instance state: the MCP C# SDK constructs

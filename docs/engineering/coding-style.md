@@ -1,6 +1,6 @@
 # Coding Style — hand-written code
 
-Date: 2026-11-05
+Date: 2026-12-22
 
 Binding authoring style for every hand-written C# line in this repository — the MCP server, its
 ServiceDefaults, the AppHost, and tests. The repository has no generated source; mechanical
@@ -43,7 +43,7 @@ for a pile of static steps.
   factory seam).
 - **Everything else is a `sealed class`.** Pure logic a test can construct directly
   gets no interface ceremony — no `IThing` for a single implementation nobody
-  substitutes. The analyzer wall already enforces sealed-by-default (MA0053).
+  substitutes.
 - **One exception: stateless policy is a `static class`.** A policy that is a pure function over
   the data it is given — no I/O, no collaborator, no mutable state — is a static class with static
   methods, because CA1822 and S2325 make a member that touches no instance state static, and an
@@ -74,39 +74,7 @@ for a pile of static steps.
   state, and no behavior on static classes beyond the stateless policies above. The static
   composition root is wiring only: it may construct and register concrete adapters but performs no
   I/O itself. The AppHost's composition (`AppHostComposition`) follows the same rule for the
-  distributed application builder. The shape:
-
-  ```csharp
-  public static class McpApp
-  {
-      public static McpApplication CreateApplication(
-          TextWriter errors, Action<IServiceCollection>? overrideServices = null)
-      {
-          ArgumentNullException.ThrowIfNull(errors);
-          return new McpApplication(new McpHostFactory(overrideServices), errors);
-      }
-
-      public static void Configure(
-          IHostApplicationBuilder builder, McpTransport mode, Action<IServiceCollection>? overrideServices = null)
-      {
-          ArgumentNullException.ThrowIfNull(builder);
-          builder.Logging.ClearProviders();
-          builder.Logging.AddConsole(options => options.LogToStandardErrorThreshold = LogLevel.Trace);
-          builder.AddServiceDefaults();
-          var identity = new ProductIdentity();
-          builder.Services.AddSingleton(identity);
-          var mcp = builder.Services.AddMcpServer(options =>
-          {
-              options.ServerInfo = new Implementation { Name = identity.Name, Version = identity.Version };
-              options.ProtocolVersion = "2026-07-28";
-          }).WithTools<BootstrapTools>();
-          if (mode == McpTransport.Stdio) { mcp.WithStdioServerTransport(); }
-          else { mcp.WithHttpTransport(options => options.SessionMode = HttpServerSessionMode.Stateless); }
-          overrideServices?.Invoke(builder.Services);
-      }
-  }
-  ```
-
+  distributed application builder.
 - **Composition is full-battery, not skeletal.** The single root owns configuration, every
   external seam (the host factory, the error writer, process and filesystem collaborators where
   they are needed), Microsoft.Extensions.Logging providers, the MCP server with its typed tools and
@@ -167,9 +135,6 @@ for a pile of static steps.
   reader predicts where a type lives before opening the tree.
 - **A test project mirrors the layout of the project under test**: the folder path of a
   SUT predicts the folder path of its tests (`testing-style.md` owns the rule).
-- File = type (MA0048) and folder = namespace (IDE0130) are mechanical in every project, with no
-  flat-namespace exception: moving a file moves its namespace. This document adds the *placement*
-  discipline analyzers cannot see.
 - **Split before it hurts:** a class approaching a few hundred lines, or a folder
   flattening into dozens of siblings, is a slice asking to be verticalized. Growth is
   handled by extraction and sub-foldering at the moment of pressure, not by a rewrite

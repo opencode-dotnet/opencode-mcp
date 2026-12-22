@@ -199,16 +199,16 @@ cannot own its server fails.
 
 - **One environment policy.** A direct owned launch takes its environment from one place, the process
   owner in the test project's `Support/`. It launches the product in an owned empty run directory
-  with an owned home, cache, configuration and temp root, and it clears inherited `OPENCODE_*`,
-  `OTEL_*` and exporter, ASP.NET Core endpoint, Aspire, startup-hook and profiler variables before
-  it adds the test's explicit inputs. It keeps the operating-system and runtime variables a launch
-  needs and a loopback proxy bypass, and nothing of the user's secrets or global state. It drains
-  standard error concurrently and records redacted lines within a bound.
-  Explicit inputs override the scrubbed environment, but an explicit isolation-path variable is
-  refused. The launch explicitly transfers an owned root: a direct child of the temporary directory
-  whose name starts with `opencode-mcp-` and which contains the working directory. The owner refuses
-  other roots before starting a process and deletes only that root. Home, config, cache and temp
-  paths are assigned beneath it by the owner last. Both process owners, direct and AppHost, also set
+  with an owned home, cache, configuration and temp root. The child gets only the operating-system
+  and runtime variables a launch needs, a loopback proxy bypass and the test's explicit inputs. It
+  inherits no `OPENCODE_*`, `OTEL_*` or exporter, ASP.NET Core endpoint, Aspire, startup-hook or
+  profiler variable, and nothing of the user's secrets or global state. The owner drains standard
+  error concurrently and records redacted lines within a bound. Explicit inputs override the
+  scrubbed environment, but an explicit isolation-path variable is refused. The launch explicitly
+  transfers an owned root: a direct child of the temporary directory whose name starts with
+  `opencode-mcp-` and which contains the working directory. The owner refuses other roots before
+  starting a process and deletes only that root. Home, config, cache and temp paths are assigned
+  beneath it by the owner last. Both process owners, direct and AppHost, also set
   `DOTNET_ADD_GLOBAL_TOOLS_TO_PATH=false` in the child: the .NET CLI's first-run setup in a new home
   otherwise adds that home's tools folder to the persistent Windows user PATH. The direct owner
   diagnostic probes use the operating system's command interpreter; they never launch an MCP
@@ -222,22 +222,17 @@ cannot own its server fails.
   HTTP endpoint discovery also starts that drain. The transcript counts raw server bytes and retains
   every server line, including blank lines, errors and notifications; an empty result list alone
   never proves empty stdout.
-- **Acquisition extends the same environment policy.** Every acquisition child receives explicit
-  owned `NUGET_PACKAGES`, `NUGET_HTTP_CACHE_PATH`, `NUGET_PLUGINS_CACHE_PATH`, `NUGET_SCRATCH` and
-  `NUGET_PLUGIN_PATHS`; the last names an empty directory to stop profile/PATH plugin discovery.
-  Windows `ProgramFiles` and `ProgramFiles(x86)`, and Linux `NUGET_COMMON_APPLICATION_DATA`, name
-  owned directories. `ProgramData` and `ALLUSERSPROFILE` remain unset. `DOTNET_ROOT`, `DOTNET_ROOT_X64`,
-  `DOTNET_ROOT_ARM64` and `DOTNET_HOST_PATH` are absent as keys from every acquisition child's
-  environment. Acquisition `PATH` contains only the private SDK and the Windows system directory,
-  or on Unix the private SDK, `/usr/bin` and `/bin`, in that order: the SDK runs `chmod` by name.
-  An owned configuration copies the cleared,
+- **Acquisition extends the same environment policy.** Every acquisition child also gets owned NuGet
+  stores and an empty plugin directory, which stops profile/PATH plugin discovery. Its `PATH` holds
+  only the private SDK and the operating system's own directories, `/usr/bin` and `/bin` on Unix: the
+  SDK runs `chmod` by name. Windows Program Files and Linux common application data name owned
+  directories, and no variable that selects another .NET host reaches the child.
+  `OwnedToolAcquisitionTests` pins the exact environment. An owned configuration copies the cleared,
   single-source local-feed configuration with the absolute feed path. The working directory holds
   only a byte copy of `global.json`. The selected SDK version is the one the validated feed's receipt names.
   Before any acquisition launch, applicable logical and physical ancestor NuGet
   configuration and macOS fixed machine configuration are refused with ordered offending paths;
   the fixture never reads, edits or hides those files.
-  `DOTNET_NOLOGO=1`, `DOTNET_GENERATE_ASPNET_CERTIFICATE=false`, `DOTNET_CLI_TELEMETRY_OPTOUT=1`,
-  `DOTNET_SKIP_WORKLOAD_INTEGRITY_CHECK=true` and `DOTNET_CLI_UI_LANGUAGE=en` apply to every child.
   Before even an SDK probe, seed only
   `<owned CLI home>/.dotnet/<SDK version>.dotnetFirstUseSentinel`. This is a reviewed dependency on
   the pinned SDK implementation, not a documented isolation API: it suppresses NuGet migration,
@@ -381,16 +376,13 @@ path while the direct annotation permits exact product-process ownership.
 
 ## 7. Anti-patterns (never)
 
-- Inline data dumps (§3), or the same literal appearing in two test methods.
-- Real file I/O in a unit or contract test; raw `System.IO` anywhere in tests.
 - `Skip`. This document sanctions no skip mechanism; a missing prerequisite is an instructive
   failure (§6). A platform-gated leg is not a skip: it asserts the arm the platform can reach,
   names the branch it took, and both branches assert.
 - Retrying, widening a bound for, or quarantining a flaky test. A flaky test is fixed at its root
   cause; a test is deleted only with evidence that its subject is gone, that another test proves
   the same thing, or that it protects nothing §1 names.
-- A second filesystem fake, a resurrected retired helper, or infrastructure kept "just
-  in case" — deleted code is recoverable from git.
+- A resurrected retired helper, or infrastructure kept "just in case" — deleted code is recoverable from git.
 - Testing library internals (the MCP C# SDK's protocol handling, Aspire, TUnit itself, the BCL)
   — test our rules at our boundaries.
 

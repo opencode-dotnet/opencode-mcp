@@ -41,7 +41,7 @@ internals.
   AI-attribution trailers or session links, whatever a tool default says
   (`docs/engineering/workflow.md`).
 
-Full collaboration, scratchpad, findings, commit, and CI agreements live in
+Scratchpad, findings, commit, and CI agreements live in
 `docs/engineering/workflow.md`; a finding the change at hand does not fix gets a record there
 before the work moves on. Documentation ownership and lifecycle rules live in
 `docs/engineering/documentation.md`.
