@@ -125,6 +125,7 @@ jobs:
           $source = Split-Path $env:OPENCODE_MCP_TEST_EXECUTABLE
           New-Item -ItemType Directory payload, archives | Out-Null
           Copy-Item "$source/*" payload -Recurse -Exclude DotnetToolSettings.xml
+          Copy-Item LICENSE, THIRD-PARTY-NOTICES.md payload
           Get-ChildItem payload -File | Where-Object BaseName -EQ 'OpenCode.Mcp' | Rename-Item -NewName { 'opencode-mcp' + $_.Extension }
           if ($IsWindows) { Compress-Archive payload/* "archives/opencode-mcp-$env:VERSION-${{ matrix.rid }}.zip" }
           else {
@@ -194,9 +195,45 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+  scripts:
+    name: Install with the script (${{ matrix.rid }})
+    needs: assemble
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix: *platforms
+    steps:
+      - *checkout
+      - *sdk
+      - &release
+        name: Download the release
+        uses: actions/download-artifact@v8
+        with:
+          name: release
+          path: release
+      - name: Install
+        run: |
+          if ($IsWindows) { release/archives/install.ps1 -InstallDir installed -AssetDir release/archives }
+          else { sh release/archives/install.sh --install-dir installed --data-dir data --asset-dir release/archives }
+          if ($LASTEXITCODE -ne 0) { throw 'The installation failed.' }
+          $server = $IsWindows ? 'installed/current/opencode-mcp.exe' : 'installed/opencode-mcp'
+          "OPENCODE_MCP_TEST_EXECUTABLE=$PWD/$server" >> $env:GITHUB_ENV
+          'OPENCODE_MCP_TEST_EXPECT_NATIVE=true' >> $env:GITHUB_ENV
+      - *test
+      - name: Uninstall
+        run: |
+          if ($IsWindows) { release/archives/install.ps1 -InstallDir installed -Uninstall }
+          else { sh release/archives/install.sh --install-dir installed --data-dir data --uninstall }
+          if ($LASTEXITCODE -ne 0) { throw 'The removal failed.' }
+          $left = Get-ChildItem installed, data -Recurse -Force -ErrorAction SilentlyContinue
+          if ($left) { throw "Left behind: $left" }
+
   github-packages:
     if: inputs.publish
-    needs: assemble
+    needs: scripts
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     environment: release
@@ -208,12 +245,7 @@ jobs:
     steps:
       - *checkout
       - *sdk
-      - &release
-        name: Download the release
-        uses: actions/download-artifact@v8
-        with:
-          name: release
-          path: release
+      - *release
       - name: Push the platform packages, then the root package
         env:
           KEY: ${{ github.token }}

@@ -361,10 +361,12 @@ process ownership rules remain in force.
   in a plain Ubuntu 22.04 container without .NET.
 - **Once:** the package for the .NET runtime installs, and `ExecutableTests` pass on it. The eight packages are
   complete, have the version, and name the commit of the run.
+- **On each of the six platforms, from the final files:** the install script installs the archive, `ExecutableTests` pass
+  on the installed command, and the removal leaves nothing.
 - **After the push to GitHub Packages:** the package installs from there on all six platforms, and `ExecutableTests`
   pass again. NuGet.org comes only then.
 
-A dry run does the first two and publishes nothing. The [publication procedure](workflow.md#publication-procedure)
+A dry run does the first three and publishes nothing. The [publication procedure](workflow.md#publication-procedure)
 owns the order and the approvals.
 
 ### Linux builder verification
