@@ -18,6 +18,8 @@
     <InvariantGlobalization>true</InvariantGlobalization>
     <!-- The native server ships no XML documentation. -->
     <PublishDocumentationFiles>false</PublishDocumentationFiles>
+    <!-- Symbols are several times as large as the server. -->
+    <CopyOutputSymbolsToPublishDirectory>false</CopyOutputSymbolsToPublishDirectory>
     <!-- The product serves no static assets. -->
     <StaticWebAssetsEnabled>false</StaticWebAssetsEnabled>
   </PropertyGroup>
