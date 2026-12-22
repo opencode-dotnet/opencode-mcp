@@ -8,7 +8,7 @@
 
 ### Changed
 
-- Each native package has the license files of .NET and of every library in `licenses/`, one folder for each package.
+- Each native package has the license files of .NET and of every library that brings one, in `licenses/`, one folder for each package. `THIRD-PARTY-NOTICES.md` still names all of them.
 
 ### Security
 
