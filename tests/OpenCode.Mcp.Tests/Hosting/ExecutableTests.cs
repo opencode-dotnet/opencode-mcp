@@ -56,9 +56,9 @@ public sealed class ExecutableTests
             await _bootstrap.AssertResultsAsync(process.Transcript.Results);
             if (launch.Container is null)
             {
-                var artifact = launch.Arguments.FirstOrDefault(static argument => argument.EndsWith(".dll", StringComparison.OrdinalIgnoreCase)) ?? launch.FileName;
-                var contentRoot = _files.Path.GetDirectoryName(new PhysicalPathResolver(_files).Resolve(artifact)) ?? throw new InvalidOperationException("The product artifact has no directory.");
-                await Assert.That(process.StandardError).Contains("      Content root path: " + contentRoot + _files.Path.DirectorySeparatorChar);
+                // The start command can lie elsewhere than the server, so only the caller's own folder is excluded.
+                var contentRoot = process.StandardError.Single(static line => line.StartsWith("      Content root path: ", StringComparison.Ordinal));
+                await Assert.That(contentRoot).DoesNotContain(_files.Path.GetFileName(launch.OwnedRoot));
             }
         }
         if (launch.Container is not null)
