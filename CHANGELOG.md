@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Security
+
+- The Aspire AppHost now takes `YamlDotNet` 18.1.2 instead of the 18.1.0 that Aspire brings, which fixes [GHSA-r5w3-c3gf-w53h](https://github.com/advisories/GHSA-r5w3-c3gf-w53h) (high). It is a development and test dependency of the AppHost; the server and its packages do not contain it.
+
 ## [0.1.0-preview.3] - 2026-11-21
 
 ### Fixed

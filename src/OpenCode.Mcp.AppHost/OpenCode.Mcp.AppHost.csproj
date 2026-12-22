@@ -8,6 +8,11 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <!-- GHSA-r5w3-c3gf-w53h: Aspire brings 18.1.0. Remove this and the central version when Aspire brings 18.1.2 or later. -->
+    <PackageReference Include="YamlDotNet" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="../OpenCode.Mcp/OpenCode.Mcp.csproj" />
   </ItemGroup>
 

@@ -71,7 +71,9 @@ receipts.
 - Only genuinely aligned release families share a version variable. There are no floating
   versions, no unused version variables, no transitive pinning, and no lock-file policy.
 - Declare explicitly every package this repository's source uses directly; trust the transitive
-  graph otherwise. A new shipped dependency is a maintainer decision recorded with its consumer; no
+  graph otherwise. The one exception is `YamlDotNet` in the AppHost: Aspire brings a version with an
+  advisory and no Aspire release brings the fixed one, so a direct reference selects it until one
+  does. A new shipped dependency is a maintainer decision recorded with its consumer; no
   package is added for a capability no scheduled work consumes.
 - The MCP C# SDK is referenced only through the packages the source consumes
   (`ModelContextProtocol.Core`, `ModelContextProtocol`, `ModelContextProtocol.AspNetCore`).
