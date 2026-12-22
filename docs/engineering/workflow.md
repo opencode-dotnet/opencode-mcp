@@ -74,6 +74,20 @@ alone, and the pull request passes the full gate:
 A NuGetAudit advisory fails restore; its remedy is a prompt pin bump through this procedure, never a
 suppression or an audit override (`quality-gates.md`).
 
+### When the OpenCode .NET SDK moves
+
+This applies once a product tool consumes the SDK. A new SDK version brings two sets of changes: the
+SDK's own, and those of the OpenCode release it is built against. The pull request that raises the
+SDK does all of this:
+
+1. **The SDK.** Read its CHANGELOG from the old version to the new one. Adapt to changed API and
+   behaviour, and replace a workaround here that the new version makes unnecessary.
+2. **OpenCode.** `spec/SNAPSHOT.md` in the SDK repository names the OpenCode release at each SDK tag.
+   Between the old and the new release, read what changed in the operations behind each tool of
+   `../architecture/tool-surface.md`.
+3. **Decide each tool.** It is confirmed or adapted in the same pull request; its description, its
+   schema and its row in the table stay true. "Not checked" is not a result.
+
 ## Publication procedure
 
 A release-version change updates the installer default-version projections in the same source
