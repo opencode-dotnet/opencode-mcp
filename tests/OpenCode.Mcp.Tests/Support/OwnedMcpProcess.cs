@@ -215,16 +215,9 @@ internal sealed partial class OwnedMcpProcess : IAsyncDisposable
         {
             ConfigureEnvironment(start, launch.Environment, launch.OwnedRoot, new Dictionary<string, string?>(start.Environment, StringComparer.Ordinal));
         }
-        if (launch.VerbatimCommandLine is { } commandLine)
+        foreach (var argument in arguments)
         {
-            start.Arguments = commandLine;
-        }
-        else
-        {
-            foreach (var argument in arguments)
-            {
-                start.ArgumentList.Add(argument);
-            }
+            start.ArgumentList.Add(argument);
         }
         return start;
     }
@@ -297,13 +290,6 @@ internal sealed partial class OwnedMcpProcess : IAsyncDisposable
         }
     }
 
-    internal string ObserveExpectedExecutable(string expectedExecutable)
-    {
-        return ObserveOwnedExecutables().Values.SingleOrDefault(path => string.Equals(path, expectedExecutable,
-            OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal))
-            ?? throw new InvalidOperationException("The packaged native entry is not running: " + expectedExecutable);
-    }
-
     private void EndOwnedProcess(Process process, DateTime identity)
     {
         if (process.HasExited)
@@ -321,9 +307,13 @@ internal sealed partial class OwnedMcpProcess : IAsyncDisposable
             // The lookup reports no running process. HasExited can lag while a non-child exit poll is pending.
             return;
         }
-        catch (Exception error) when (error is InvalidOperationException or Win32Exception && process.HasExited)
+        catch (InvalidOperationException) when (process.HasExited)
         {
             return; // It exited after the lookup, before its start time was read.
+        }
+        catch (Win32Exception)
+        {
+            return; // macOS has no start time for a process that ended and is not collected yet. The wait for every owned exit decides.
         }
         if (started != identity)
         {

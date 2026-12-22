@@ -420,7 +420,7 @@ settings directory is legitimate; `any` is forbidden as a RID mapping, not as a 
 root and every child have a closed entry set outside the tool directory, and their repository commit
 equals the native receipts' source commit. `McpPackagePolicy` owns the exact rules.
 
-`native-package-feed` contains exactly seven flat packages and
+The complete feed contains exactly seven flat packages and
 `evidence/<RID>/receipt.json` plus `evidence/<RID>/payload-manifest.json` for every manifest RID.
 No other file or directory is accepted. Evidence is copied byte-for-byte from the completed native
 directories; payload directories and archives are not duplicated in the feed. The shared feed
@@ -428,10 +428,7 @@ validator checks the receipts, the equality of each receipt's payload list and i
 and all seven packages together, including byte-identical MCP manifests. Children are linked to native
 evidence by complete payload content, not by a second package receipt or version labels alone.
 
-`packaging/local-feed.nuget.config` clears inherited sources and names only `../artifacts/feed`,
-resolved from that configuration's directory. It is not used for ordinary product, tooling or test
-dependency restore. A complete local feed authorizes no publication and makes no package-acquisition
-or packaged-startup claim.
+A complete feed authorizes no publication and makes no claim about installing or starting a package.
 
 ### Payload, candidate, and acquisition
 
@@ -449,37 +446,11 @@ or packaged-startup claim.
   evidence, not candidate evidence. A source or build-input change makes a new candidate that is
   verified again; an earlier artifact or receipt is never relabeled as produced from a later
   commit.
-- Local package acceptance uses an exact product version and the complete controlled feed through
-  DNX and owned tool-path installation. Real-channel acceptance additionally uses the selected remote
-  source configuration through DNX and global-tool installation inside an owned CLI home. Neither
-  route changes the machine's real global-tool store or a product tool manifest.
-  Windows launches the SDK's `.cmd` through the absolute system command interpreter with a verbatim
-  command tail; Unix launches the installed symbolic link directly, never by changing `PATH`.
-- Acquisition children use the process owner's isolation policy, extended with owned NuGet and tool
-  stores and a private-SDK/OS-only `PATH`. Ambient NuGet configuration is refused, never read or
-  hidden. `../engineering/testing-style.md` section 6 owns the environment, what cold means and the
-  SDK-first-use boundary.
-- GitHub Packages acquisition uses `packaging/github-packages.nuget.config`, mapping this product's
-  root and implementation IDs exclusively to GitHub and other IDs to nuget.org. Authentication is
-  required even for public GitHub NuGet packages. Verification uses the job's `GITHUB_TOKEN` and
-  additionally requires public visibility for all seven packages, as seen by this repository's
-  Actions access; a failing metadata request fails closed. NuGet.org acquisition uses
-  `packaging/nuget-org.nuget.config`. Neither published-channel configuration acquires from the candidate
-  reference feed. Before publication, each hosted consumer leg acquires from its own run's feed through a
-  copy of `packaging/github-packages.nuget.config` whose `opencode-dotnet` source is that feed (channel
-  `candidate`, no credentials); the committed templates stay unchanged.
-  On every OS, verification writes GitHub credentials only into the owned configuration copy;
-  [the owned-acquisition contract](../engineering/testing-style.md#6-owned-processes-are-hermetic)
-  owns their source, shape and removal.
-- A lazy session-owned real copy of the selected SDK contains only its host, complete SDK directory,
-  required Core runtime and matching hostfxr. Acquisition and native startup run without a shared
-  ASP.NET Core runtime. Contents-only tests and the managed pass do not create that copy.
-- Packaged startup requires the observed running native entry to be the selected implementation
-  package's exact version and its complete payload to match the feed evidence by path and SHA-256.
-  Managed and development-output fallbacks are forbidden. Process ownership includes every live
-  executable inside the owned root, before protocol readiness too; root exit alone proves nothing.
-  Acquisition is distinct from native runtime independence and OpenCode integration. It requires no
-  external network denial, promises no offline installation, and authorizes no publication.
+- `release.yml` proves the installation and the start of each package
+  ([publication pass](../engineering/quality-gates.md#publication-pass)).
+- `packaging/github-packages.nuget.config` maps this product's packages to GitHub Packages and every other
+  package to nuget.org. GitHub requires authentication there even for public packages. The committed file has
+  no credentials; the release run writes its own into a copy and deletes that.
 
 ## Installation and release boundaries
 

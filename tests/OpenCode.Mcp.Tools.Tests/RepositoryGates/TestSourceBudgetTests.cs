@@ -4,7 +4,7 @@ namespace OpenCode.Mcp.Tools.Tests.RepositoryGates;
 
 public sealed class TestSourceBudgetTests
 {
-    private const int InfrastructureCeiling = 7_100;
+    private const int InfrastructureCeiling = 4_850;
     private const int InfrastructureSlack = 500;
     private const int FileCeiling = 800;
 
