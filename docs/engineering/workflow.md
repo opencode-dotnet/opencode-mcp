@@ -10,6 +10,28 @@ history.
 `AGENTS.md` (Universal Rules) owns how to work with the maintainer: direct challenge, questions,
 ambiguity, reading before writing, and contradictions with canon.
 
+## Claims about OpenCode
+
+This rule covers every new claim that OpenCode cannot do something, in any words and in any text: a
+design, a plan, an issue, a pull request, a review, a message. It does not cover the limits of .NET, of a
+target framework or of this server.
+
+What one part of OpenCode does not offer, another part often does. Check all of these places:
+
+1. the HTTP API, with its WebSockets and experimental routes;
+2. the configuration: files at every level, environment variables and feature flags;
+3. the plugin API: hooks, transforms, Plugin RPC, events and everything else in the plugin's context;
+4. MCP servers, including one that the client itself hosts;
+5. OpenCode's own clients and built-in plugins: how they meet the same need;
+6. a real OpenCode server: try it. If the other places gave nothing to try, say so.
+
+Read OpenCode's source at the release that the OpenCode .NET SDK is built against. `spec/SNAPSHOT.md` in the
+`opencode-sdk-dotnet` repository names it.
+
+Where the claim is first made, write the result of each place. Later text links to that record instead of
+repeating it. Until every place is checked, write only where you looked, for example "not found in the
+HTTP API", and rest no decision on it.
+
 ## Repository artifacts and temporary work
 
 All repository-authored artifacts are written in English.
