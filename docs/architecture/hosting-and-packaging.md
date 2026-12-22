@@ -187,7 +187,10 @@ Linux builder and clean runtime image references. The tool refuses a malformed m
 Non-Linux RIDs use neither image. Packaging and acquisition consume this manifest rather than
 maintaining separate RID lists.
 
-Linux means glibc; musl is not in the matrix, and there is no managed `.any` fallback.
+Linux means glibc; musl is not in the matrix. A release has one more package, `OpenCodeDotNet.Mcp.any`, which runs on
+the .NET runtime. The SDK chooses it on a machine for which the list has no native package, such as 32-bit ARM. On
+Alpine Linux the SDK chooses the glibc package, which does not start there; a user installs `OpenCodeDotNet.Mcp.any` by
+name.
 
 - Native AOT is scoped to the product: `PublishAot` and `InvariantGlobalization=true` are set in the
   product project for every RID, never on the AppHost, ServiceDefaults, or test projects.
@@ -386,7 +389,7 @@ prerequisite fails with its name, without an install or alternate-runner fallbac
   publish output.
 - `ToolPackageRuntimeIdentifiers` lists exactly the six native RIDs. The SDK generates one
   implementation package per RID, `OpenCodeDotNet.Mcp.<RID>` of type `DotnetToolRidPackage`, at the
-  same version. The root package never maps an absent child, and no `any` mapping exists.
+  same version. `release.yml` adds `any`; the native tool's own feed does not have it.
 - The ordered tool RID list is a checked projection of `packaging/native-manifest.json`, not
   another owner. Each child packs its staged native payload through the SDK's supported
   `IsPublishable=false`, `PublishDir` and `ToolEntryPoint` composition, with `--no-build --no-restore`;

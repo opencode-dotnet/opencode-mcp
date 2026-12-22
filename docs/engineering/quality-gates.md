@@ -359,14 +359,15 @@ process ownership rules remain in force.
 - **On each of the six platforms:** the native package installs from a local folder, `ExecutableTests` pass on
   the installed server, and `dotnet dnx` starts it. The Linux ones are built on Ubuntu 22.04, the oldest Linux that
   they support, and also start in a plain Ubuntu 22.04 container without .NET.
-- **Once:** the package for the .NET runtime installs, and `ExecutableTests` pass on it. The eight packages are
-  complete, have the version, carry `server.json`, and name the commit of the run.
+- **Once:** the package for the .NET runtime installs by its own name, and `ExecutableTests` pass on it. It also starts
+  when the SDK chooses it, and on Alpine Linux. The eight packages are complete, have the version, carry
+  `server.json`, and name the commit of the run.
 - **On each of the six platforms, from the final files:** the install script installs the archive, `ExecutableTests` pass
   on the installed command, and the removal leaves nothing.
 - **After the push to GitHub Packages:** the package installs from there on all six platforms, and `ExecutableTests`
   pass again. NuGet.org comes only then.
-- **After the GitHub release, on Linux and Windows:** the install command of the README installs the server, and
-  `dotnet dnx` starts the package from NuGet.org.
+- **After the GitHub release, on Linux and Windows:** the commands of the README install and start the server: the
+  script, the global tool and `dotnet dnx` from NuGet.org.
 
 A dry run does the first three and publishes nothing. The [publication procedure](workflow.md#publication-procedure)
 owns the order and the approvals.

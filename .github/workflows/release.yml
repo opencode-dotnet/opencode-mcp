@@ -31,8 +31,10 @@ defaults:
 env:
   DOTNET_CLI_TELEMETRY_OPTOUT: "true"
   DOTNET_NOLOGO: "true"
+  DOTNET_ADD_GLOBAL_TOOLS_TO_PATH: "false"
   TUNIT_DISABLE_ARTIFACT_UPLOAD: "true"
   PROJECT: src/OpenCode.Mcp/OpenCode.Mcp.csproj
+  OPENCODE_MCP_RUNTIME_PACKAGE: "true"
   VERSION: ${{ inputs.version }}
   REQUEST: '{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientInfo":{"name":"release","version":"1"},"io.modelcontextprotocol/clientCapabilities":{}}}}'
 
@@ -186,6 +188,21 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'The installation failed.' }
           "OPENCODE_MCP_TEST_EXECUTABLE=$PWD/tool/opencode-mcp" >> $env:GITHUB_ENV
       - *test
+      # A machine without a native package gets this one. No such machine is here, so the root names no other.
+      - name: Let the SDK choose the package for the .NET runtime
+        shell: bash
+        run: |
+          mkdir choice && cp release/packages/OpenCodeDotNet.Mcp.any.*.nupkg choice/
+          OPENCODE_MCP_RUNTIME_PACKAGE=false dotnet pack "$PROJECT" -c Release -p:ToolPackageRuntimeIdentifiers=any -o choice
+          echo '<configuration><packageSources><clear/><add key="packages" value="choice"/></packageSources></configuration>' > choice.config
+          dotnet tool install OpenCodeDotNet.Mcp --version "$VERSION" --tool-path chosen --configfile choice.config
+          answer=$({ echo "$REQUEST"; sleep 10; } | chosen/opencode-mcp)
+          [[ $answer == *'"bootstrap_ping"'* ]] || { echo "Unexpected answer: $answer"; exit 1; }
+      - name: Start the package for the .NET runtime on Alpine Linux
+        shell: bash
+        run: |
+          answer=$({ echo "$REQUEST"; sleep 30; } | docker run --rm -i -v "$PWD/release/packages:/packages:ro" mcr.microsoft.com/dotnet/sdk:10.0-alpine dotnet dnx -v minimal "OpenCodeDotNet.Mcp.any@$VERSION" --source /packages --yes -- --transport stdio)
+          [[ $answer == *'"bootstrap_ping"'* ]] || { echo "Unexpected answer: $answer"; exit 1; }
       - name: Add the install scripts and the checksums
         run: |
           Copy-Item packaging/install/install.sh, packaging/install/install.ps1 release/archives
@@ -358,14 +375,15 @@ jobs:
           $server = $IsWindows ? "$env:LOCALAPPDATA/Programs/opencode-mcp/current/opencode-mcp.exe" : "$HOME/.local/bin/opencode-mcp"
           if (-not (Test-Path $server)) { throw 'The script did not install the server.' }
           "SERVER=$server" >> $env:GITHUB_ENV
-      - name: Start it, and the package from NuGet.org
+      - name: Start it, then the global tool from NuGet.org, then dnx
         shell: bash
         run: |
           ask() { [[ $({ echo "$REQUEST"; sleep 30; } | "$@") == *'"bootstrap_ping"'* ]]; }
           ask "$SERVER"
           # NuGet.org lists a new version some minutes after the upload.
           for attempt in {1..30}; do
-            if ask dotnet dnx -v minimal "OpenCodeDotNet.Mcp@$VERSION" --no-http-cache --yes -- --transport stdio; then exit 0; fi
+            dotnet tool install -g OpenCodeDotNet.Mcp --version "$VERSION" --no-http-cache && break
             sleep 60
           done
-          echo "NuGet.org does not deliver $VERSION."; exit 1
+          ask "$HOME/.dotnet/tools/opencode-mcp"
+          ask dotnet dnx -v minimal "OpenCodeDotNet.Mcp@$VERSION" --yes -- --transport stdio
