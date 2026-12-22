@@ -1,11 +1,11 @@
 namespace OpenCode.Mcp.Tools.Tests.Native.Support;
 
+/// <summary>Fires one-shot timers when a test moves it by hand. It does not supply the current time.</summary>
 internal sealed class ManualTimeProvider : TimeProvider
 {
     private readonly Lock _gate = new();
     private readonly List<ManualTimer> _timers = [];
     private DateTimeOffset _now = DateTimeOffset.UnixEpoch;
-    private long _sequence;
 
     public int ArmedTimerCount
     {
@@ -13,101 +13,54 @@ internal sealed class ManualTimeProvider : TimeProvider
         {
             lock (_gate)
             {
-                return _timers.Count(static timer => timer.DueAt is not null);
+                return _timers.Count;
             }
-        }
-    }
-
-    public override long TimestampFrequency => TimeSpan.TicksPerSecond;
-
-    public override long GetTimestamp() => GetUtcNow().UtcTicks;
-
-    public override DateTimeOffset GetUtcNow()
-    {
-        lock (_gate)
-        {
-            return _now;
         }
     }
 
     public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
     {
-        var timer = new ManualTimer(this, callback, state);
+        if (dueTime < TimeSpan.Zero || period != Timeout.InfiniteTimeSpan)
+        {
+            throw new NotSupportedException("The manual clock supports only one-shot timers with a due time.");
+        }
         lock (_gate)
         {
-            timer.Change(dueTime, period);
+            var timer = new ManualTimer(this, callback, state, _now + dueTime);
             _timers.Add(timer);
+            return timer;
         }
-        return timer;
     }
 
+    /// <summary>Moves the clock, fires the timers that are now due and returns their number.</summary>
     public int Advance(TimeSpan amount)
     {
-        ArgumentOutOfRangeException.ThrowIfLessThan(amount, TimeSpan.Zero);
-        DateTimeOffset target;
+        ManualTimer[] due;
         lock (_gate)
         {
-            target = _now + amount;
+            _now += amount;
+            due = [.. _timers.Where(timer => timer.DueAt <= _now)];
+            _timers.RemoveAll(due.Contains);
         }
-        var fired = 0;
-        while (true)
+        foreach (var timer in due)
         {
-            ManualTimer? timer;
-            lock (_gate)
-            {
-                timer = _timers.Where(candidate => candidate.DueAt <= target)
-                    .OrderBy(static timer => timer.DueAt).ThenBy(static timer => timer.Order).FirstOrDefault();
-                if (timer is null)
-                {
-                    _now = target;
-                    return fired;
-                }
-                _now = timer.DueAt.GetValueOrDefault();
-                timer.DueAt = timer.Period > TimeSpan.Zero ? _now + timer.Period : null;
-                timer.Order = _sequence++;
-            }
-            fired++;
-            timer.Callback(timer.State);
+            timer.Fire();
         }
+        return due.Length;
     }
 
-    private sealed class ManualTimer(ManualTimeProvider owner, TimerCallback callback, object? state) : ITimer
+    private sealed class ManualTimer(ManualTimeProvider owner, TimerCallback callback, object? state, DateTimeOffset dueAt) : ITimer
     {
-        private bool _disposed;
-        public TimerCallback Callback { get; } = callback;
-        public object? State { get; } = state;
-        public DateTimeOffset? DueAt { get; set; }
-        public TimeSpan Period { get; set; }
-        public long Order { get; set; }
+        public DateTimeOffset DueAt { get; } = dueAt;
 
-        public bool Change(TimeSpan dueTime, TimeSpan period)
-        {
-            if (dueTime < TimeSpan.Zero && dueTime != Timeout.InfiniteTimeSpan)
-            {
-                throw new ArgumentOutOfRangeException(nameof(dueTime));
-            }
-            if (period < TimeSpan.Zero && period != Timeout.InfiniteTimeSpan)
-            {
-                throw new ArgumentOutOfRangeException(nameof(period));
-            }
-            lock (owner._gate)
-            {
-                if (_disposed)
-                {
-                    return false;
-                }
-                DueAt = dueTime == Timeout.InfiniteTimeSpan ? null : owner._now + dueTime;
-                Period = period;
-                Order = owner._sequence++;
-                return true;
-            }
-        }
+        public void Fire() => callback(state);
+
+        public bool Change(TimeSpan dueTime, TimeSpan period) => throw new NotSupportedException("The manual clock does not reschedule timers.");
 
         public void Dispose()
         {
             lock (owner._gate)
             {
-                _disposed = true;
                 owner._timers.Remove(this);
             }
         }

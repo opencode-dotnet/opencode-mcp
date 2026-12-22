@@ -14,6 +14,8 @@ Describe client-visible changes, affected transports and MCP protocol compatibil
 - Operating system and architecture:
 - Commands run, test counts and results:
 - Managed / AppHost / native / package evidence (state what was not run):
+- New tests (name each one and the defect that only it catches, or write "none" and how the change
+  was proven; see [testing style](https://github.com/opencode-dotnet/opencode-mcp/blob/master/docs/engineering/testing-style.md#1-a-test-protects-the-product)):
 
 - [ ] The [local check](https://github.com/opencode-dotnet/opencode-mcp/blob/master/docs/engineering/quality-gates.md#completion-gate) passed, or this change
       is limited to Markdown and `LICENSE`.

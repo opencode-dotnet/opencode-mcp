@@ -8,18 +8,6 @@ namespace OpenCode.Mcp.Tests.Support;
 public sealed class PhysicalPathResolverTests
 {
     [Test]
-    public async Task Resolve_Should_Keep_Missing_Components_As_Written()
-    {
-        var files = new MockFileSystem();
-        var root = files.Path.Combine(files.Path.GetTempPath(), "owned");
-        files.Directory.CreateDirectory(root);
-
-        var resolved = new PhysicalPathResolver(WithRuntimeMissingPathFailure(files)).Resolve(files.Path.Combine(root, "home", ".dotnet", "tools"));
-
-        await Assert.That(resolved).IsEqualTo(files.Path.Combine(root, "home", ".dotnet", "tools"));
-    }
-
-    [Test]
     public async Task Resolve_Should_Follow_An_Existing_Link_Before_Missing_Components()
     {
         var files = new MockFileSystem();

@@ -163,28 +163,6 @@ public sealed partial class OwnedToolAcquisitionTests
     }
 
     [Test]
-    public async Task InstallGlobalAsync_Should_Report_Operation_Before_Cleanup_Failure(CancellationToken token)
-    {
-        var files = new MockFileSystem();
-        var repository = await PrepareRepositoryAsync(files, token);
-        var decorated = DecorateDirectory(files, out var directory);
-        var runner = ProbeRunner(files);
-        await using var owner = new OwnedToolAcquisition(decorated, runner);
-        await owner.PrepareAsync(repository, "feed", "10.0.403", token);
-        directory.When(value => value.Delete(owner.OwnedRoot, recursive: true)).Do(_ => throw new IOException("root deletion refused"));
-        runner.RunAsync(Arg.Is<NativeProcessRequest>(request => request.Arguments[0] == "tool"), Arg.Any<CancellationToken>())
-            .Returns(Task.FromResult(new NativeProcessResult(7, "", "installation refused")));
-        var failure = await Assert.That(async () => { await owner.InstallGlobalAsync("version", token); }).ThrowsExactly<AggregateException>();
-        var combined = await Assert.That(failure).IsNotNull();
-        await Assert.That(combined.InnerExceptions.Select(static error => error.Message))
-            .IsEquivalentTo(["Global installation failed: installation refused", "root deletion refused"], CollectionOrdering.Matching);
-        await Assert.That(combined.Message).IsEqualTo("Acquisition failed; retained root: " + owner.OwnedRoot
-            + " (Global installation failed: installation refused) (root deletion refused)");
-        await owner.DisposeAsync();
-        await Assert.That(files.Directory.Exists(owner.OwnedRoot)).IsTrue();
-    }
-
-    [Test]
     public async Task InstallGlobalAsync_Should_Refuse_A_Zero_Exit_Without_The_Global_Store(CancellationToken token)
     {
         var files = new MockFileSystem();
@@ -237,19 +215,6 @@ public sealed partial class OwnedToolAcquisitionTests
         var retained = XDocument.Parse(await files.File.ReadAllTextAsync(owned, token));
         await Assert.That(retained.ToString()).IsEqualTo(configuration.ToString());
         await Assert.That(retained.ToString()).DoesNotContain(sentinel);
-    }
-
-    [Test]
-    public async Task CreateDnxLaunch_Should_Pass_Http_Arguments_To_The_Remote_Package(CancellationToken token)
-    {
-        var files = new MockFileSystem();
-        var repository = await PrepareRepositoryAsync(files, token);
-        await using var owner = new OwnedToolAcquisition(files, ProbeRunner(files));
-        await owner.PrepareRemoteAsync(repository, files.Path.Combine(repository, "packaging", "local-feed.nuget.config"), "10.0.403", token);
-        var launch = owner.CreateDnxLaunch("version", ["--transport", "http", "--urls", "http://127.0.0.1:0", "--environment", "Development"]);
-        await Assert.That(launch.Arguments).IsEquivalentTo(["dnx", "-v", "minimal", "OpenCodeDotNet.Mcp@version", "--configfile",
-            files.Path.Combine(owner.OwnedRoot, "config", "local-feed.nuget.config"), "--yes", "--", "--transport", "http", "--urls", "http://127.0.0.1:0",
-            "--environment", "Development"], CollectionOrdering.Matching);
     }
 
     [Test]

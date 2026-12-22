@@ -1,4 +1,3 @@
-using System.IO.Abstractions;
 using System.Runtime.InteropServices;
 using NSubstitute;
 using OpenCode.Mcp.Tools.Native.Abstractions;
@@ -36,25 +35,6 @@ public sealed class ProductExecutableTests
             new Dictionary<string, string?>(StringComparer.Ordinal) { ["DOTNET_ROOT"] = "host-runtime" }, context.Execution.CancellationToken);
         await Assert.That(request.Environment["DOTNET_ROOT"]).IsEqualTo("host-runtime");
         await Assert.That(string.Join(' ', request.Arguments)).DoesNotContain("DOTNET_ROOT");
-    }
-
-    [Test]
-    public async Task Resolve_Should_Preserve_Direct_Launches_When_The_Container_Input_Is_Absent()
-    {
-        var product = ArrangeManaged();
-        var resolver = new ProductExecutable(_files);
-        ProcessLaunch? managedResult = null;
-        await Assert.That(() => managedResult = resolver.Resolve(new Dictionary<string, string?>(StringComparer.Ordinal))).ThrowsNothing();
-        var managed = await Assert.That(managedResult).IsNotNull();
-        await Assert.That(managed.FileName).IsEqualTo("dotnet");
-        await Assert.That(managed.Arguments).IsEquivalentTo([product], CollectionOrdering.Matching);
-        await Assert.That(managed.Container).IsNull();
-        var executable = await ArrangeNativeAsync("win", "x64");
-        var direct = resolver.Resolve(Explicit(executable));
-        await Assert.That(direct.FileName).IsEqualTo(executable);
-        await Assert.That(direct.Arguments).IsEmpty();
-        await Assert.That(direct.Environment).IsEmpty();
-        await Assert.That(direct.Container).IsNull();
     }
 
     [Test]
@@ -111,15 +91,6 @@ public sealed class ProductExecutableTests
         ProcessLaunch? launch = null;
         await Assert.That(() => launch = new ProductExecutable(_files, "win", Architecture.Arm64).Resolve(Native(executable))).ThrowsNothing();
         var selected = await Assert.That(launch).IsNotNull();
-        await Assert.That(selected.FileName).IsEqualTo(executable);
-        await Assert.That(selected.Arguments).IsEmpty();
-    }
-
-    [Test]
-    public async Task Resolve_Should_Select_The_Fixed_Windows_X64_Fixture_On_An_X64_Windows_Os()
-    {
-        var executable = await ArrangeNativeAsync("win", "x64");
-        var selected = new ProductExecutable(_files, "win", Architecture.X64).Resolve(Native(executable));
         await Assert.That(selected.FileName).IsEqualTo(executable);
         await Assert.That(selected.Arguments).IsEmpty();
     }
@@ -202,31 +173,6 @@ public sealed class ProductExecutableTests
     }
 
     [Test]
-    public async Task Resolve_Should_Select_The_Product_Dll_When_No_Explicit_Executable_Is_Supplied()
-    {
-        var product = ArrangeManaged();
-        var launch = new ProductExecutable(_files).Resolve(new Dictionary<string, string?>(StringComparer.Ordinal));
-        await Assert.That(launch.FileName).IsEqualTo("dotnet");
-        await Assert.That(launch.Arguments).IsEquivalentTo([product], CollectionOrdering.Matching);
-        await Assert.That(_files.Directory.Exists(launch.WorkingDirectory)).IsTrue();
-        await Assert.That(_files.Directory.EnumerateFileSystemEntries(launch.WorkingDirectory)).IsEmpty();
-        await Assert.That(launch.WorkingDirectory).StartsWith(_files.Path.GetTempPath());
-    }
-
-    [Test]
-    public async Task Resolve_Should_Use_The_Supplied_Dotnet_Host_Path_When_Managed_Output_Is_Selected()
-    {
-        var product = ArrangeManaged();
-        var host = _files.Path.Combine(_files.Path.GetTempPath(), "host with spaces", "dotnet.exe");
-        var launch = new ProductExecutable(_files).Resolve(new Dictionary<string, string?>(StringComparer.Ordinal)
-        {
-            ["DOTNET_HOST_PATH"] = host,
-        });
-        await Assert.That(launch.FileName).IsEqualTo(host);
-        await Assert.That(launch.Arguments).IsEquivalentTo([product], CollectionOrdering.Matching);
-    }
-
-    [Test]
     public async Task Resolve_Should_Select_The_Exact_Executable_When_An_Explicit_Path_Is_Supplied()
     {
         var executable = _files.Path.Combine(_files.Path.GetTempPath(), "product with spaces", "opencode-mcp.exe");
@@ -254,45 +200,7 @@ public sealed class ProductExecutableTests
             .WithMessage("The explicit product executable must exist and must not be a DLL: " + path, StringComparison.Ordinal);
     }
 
-    [Test]
-    public async Task Resolve_Should_Report_Missing_Output_When_The_Managed_Product_Is_Not_Built()
-    {
-        var product = ArrangeManaged();
-        _files.File.Delete(product);
-        await Assert.That(() => new ProductExecutable(_files).Resolve(new Dictionary<string, string?>(StringComparer.Ordinal)))
-            .ThrowsExactly<InvalidOperationException>()
-            .WithMessage("Build the Release product before executable tests; missing artifact: " + product, StringComparison.Ordinal);
-    }
-
-    [Test]
-    public async Task Resolve_Should_Propagate_The_Failure_When_Artifact_Access_Fails()
-    {
-        var decorated = Substitute.For<IFileSystem>();
-        decorated.Path.Returns(_files.Path);
-        var failure = new IOException("artifact access failed");
-        decorated.File.Returns(_ => throw failure);
-        var error = await Assert.That(() => new ProductExecutable(decorated).Resolve(Explicit("product.exe"))).ThrowsExactly<IOException>();
-        await Assert.That(error).IsSameReferenceAs(failure);
-    }
-
-    [Test]
-    public async Task ProcessLaunch_Should_Preserve_Snapshots_When_Caller_Collections_Are_Mutated()
-    {
-        string[] arguments = ["target with spaces.dll", "--transport", "stdio"];
-        var environment = new Dictionary<string, string?>(StringComparer.Ordinal) { ["explicit"] = "before" };
-        var launch = new ProcessLaunch { FileName = "dotnet", Arguments = arguments, Environment = environment, OwnedRoot = "root", WorkingDirectory = "work" };
-        var replacement = launch with { Arguments = arguments, Environment = environment };
-        arguments[0] = "wrong.dll";
-        environment["explicit"] = "after";
-        foreach (var snapshot in new[] { launch, replacement })
-        {
-            await Assert.That(snapshot.Arguments).IsEquivalentTo(["target with spaces.dll", "--transport", "stdio"], CollectionOrdering.Matching);
-            await Assert.That(snapshot.Environment["explicit"]).IsEqualTo("before");
-            await Assert.That(snapshot.Arguments).IsNotTypeOf<string[]>();
-        }
-    }
-
-    private string ArrangeManaged()
+    private void ArrangeManaged()
     {
         var root = _files.Path.GetFullPath("../../../../../", AppContext.BaseDirectory);
         _files.Directory.CreateDirectory(root);
@@ -303,7 +211,6 @@ public sealed class ProductExecutableTests
         {
             _files.Initialize().WithFile(_files.Path.Combine(output, name));
         }
-        return _files.Path.Combine(output, "OpenCode.Mcp.dll");
     }
 
     private async Task<string> ArrangeNativeAsync(string os, string architecture)

@@ -15,9 +15,7 @@ namespace OpenCode.Mcp.Tests.Support;
 /// <summary>Checks the observation-only recorder against owned socket exchanges and embedded wire data.</summary>
 public sealed class RecordingHttpHandlerTests
 {
-    private static readonly string?[] ExpectedMethods = ["fixture/echo"];
-
-    /// <summary>JSON requests and responses become owned frames with their actual identities.</summary>
+    /// <summary>JSON requests and responses become owned frames, and a repeated method stays visible.</summary>
     [Test]
     public async Task SendAsync_Should_Record_Request_And_Response_When_Content_Is_Json()
     {
@@ -25,12 +23,14 @@ public sealed class RecordingHttpHandlerTests
         await WithReceiverAsync(fixture.GetProperty("json").GetString()!, "application/json", (endpoint, _, token) =>
             WithClientAsync(4096, async (client, recorder) =>
         {
-            using var response = await SendAsync(client, endpoint, fixture.GetProperty("request"), token);
-            await Assert.That(recorder.Requests.Select(static frame => frame.GetProperty("method").GetString()))
-                .IsEquivalentTo(ExpectedMethods, CollectionOrdering.Matching);
+            using var first = await SendAsync(client, endpoint, fixture.GetProperty("request"), token);
+            using var repeated = JsonDocument.Parse(fixture.GetProperty("request").GetRawText().Replace("17", "3", StringComparison.Ordinal));
+            using var second = await SendAsync(client, endpoint, repeated.RootElement, token);
+            await Assert.That(recorder.Requests.Select(static frame => frame.GetProperty("id").GetInt32()))
+                .IsEquivalentTo([17, 3], CollectionOrdering.Matching);
             await Assert.That(recorder.Responses.Select(static frame => frame.GetProperty("id").GetInt32()))
-                .IsEquivalentTo([17], CollectionOrdering.Matching);
-            await Assert.That(recorder.StatusCodes).IsEquivalentTo([HttpStatusCode.OK], CollectionOrdering.Matching);
+                .IsEquivalentTo([17, 17], CollectionOrdering.Matching);
+            await Assert.That(recorder.StatusCodes).IsEquivalentTo([HttpStatusCode.OK, HttpStatusCode.OK], CollectionOrdering.Matching);
         }));
     }
 
@@ -73,44 +73,6 @@ public sealed class RecordingHttpHandlerTests
             await Assert.That(recorder.RequestHeaders.Single()["x-content"]).IsEquivalentTo(["request-content"], CollectionOrdering.Matching);
             await Assert.That(recorder.ResponseHeaders.Single()["x-fixture"]).IsEquivalentTo(["response"], CollectionOrdering.Matching);
             await Assert.That(recorder.ResponseHeaders.Single()["content-type"]).IsEquivalentTo([$"{mediaType}; charset=utf-8"], CollectionOrdering.Matching);
-        }));
-    }
-
-    /// <summary>Sequential observations retain insertion order rather than sorting by request identity.</summary>
-    [Test]
-    public async Task SendAsync_Should_Preserve_Observation_Order_When_Several_Requests_Are_Sent()
-    {
-        var fixture = await LoadFixtureAsync();
-        await WithReceiverAsync(fixture.GetProperty("json").GetString()!, "application/json", (endpoint, _, token) =>
-            WithClientAsync(4096, async (client, recorder) =>
-        {
-            using var first = await SendAsync(client, endpoint, fixture.GetProperty("request"), token);
-            var changed = fixture.GetProperty("request").GetRawText().Replace("17", "3", StringComparison.Ordinal);
-            using var document = JsonDocument.Parse(changed);
-            using var second = await SendAsync(client, endpoint, document.RootElement, token);
-            await Assert.That(recorder.Requests.Select(static frame => frame.GetProperty("id").GetInt32()))
-                .IsEquivalentTo([17, 3], CollectionOrdering.Matching);
-            await Assert.That(recorder.Responses.Select(static frame => frame.GetProperty("id").GetInt32()))
-                .IsEquivalentTo([17, 17], CollectionOrdering.Matching);
-        }));
-    }
-
-    /// <summary>Snapshots survive disposal of the caller's messages and content.</summary>
-    [Test]
-    public async Task SendAsync_Should_Keep_Owned_Frames_When_Original_Content_Is_Disposed()
-    {
-        var fixture = await LoadFixtureAsync();
-        await WithReceiverAsync(fixture.GetProperty("json").GetString()!, "application/json", (endpoint, _, token) =>
-            WithClientAsync(4096, async (client, recorder) =>
-        {
-            using (client)
-            {
-                using var response = await SendAsync(client, endpoint, fixture.GetProperty("request"), token);
-            }
-
-            await Assert.That(recorder.Requests.Single().GetProperty("id").GetInt32()).IsEqualTo(17);
-            await Assert.That(recorder.Responses.Single().GetProperty("result").GetProperty("resultType").GetString()).IsEqualTo("complete");
-            await Assert.That(recorder.RequestHeaders.Single()["x-request"]).IsEquivalentTo(["first", "second"], CollectionOrdering.Matching);
         }));
     }
 

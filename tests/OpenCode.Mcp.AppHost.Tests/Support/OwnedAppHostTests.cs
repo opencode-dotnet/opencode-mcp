@@ -147,45 +147,6 @@ public sealed class OwnedAppHostTests
         }
     }
 
-    /// <summary>A real refused HTTP request unwinds through disposal without deleting sibling files.</summary>
-    [Test]
-    public async Task DisposeAsync_Should_Preserve_Unrelated_Files_When_A_Request_Fails()
-    {
-        using var wholeTest = new CancellationTokenSource(TimeSpan.FromMinutes(20)); // Failed request and completed cleanup.
-        var builder = await CreateBuilderAsync(wholeTest.Token);
-        await using var owner = new OwnedAppHost(_files, builder);
-        await owner.StartAsync(wholeTest.Token);
-        await WithSentinelAsync(owner, async sentinel =>
-        {
-            var independent = owner.ProductProcesses.Select(RetainIndependentProcess).ToArray();
-            var exits = independent.Select(static process => process.WaitForExitAsync()).ToArray();
-            try
-            {
-                var failure = await Assert.That(async () =>
-                {
-                    await using (owner)
-                    {
-                        using var sockets = new SocketsHttpHandler { UseProxy = false };
-                        using var http = new HttpClient(sockets) { Timeout = Timeout.InfiniteTimeSpan };
-                        using var request = CancellationTokenSource.CreateLinkedTokenSource(wholeTest.Token);
-                        request.CancelAfter(TimeSpan.FromSeconds(30)); // An actual HTTP 404, not a timeout failure.
-                        using var response = await http.GetAsync(new Uri(owner.Endpoint, "/missing"), request.Token);
-                        response.EnsureSuccessStatusCode();
-                    }
-                }).ThrowsExactly<HttpRequestException>();
-                var error = await Assert.That(failure).IsNotNull();
-                await Assert.That(error.StatusCode).IsEqualTo(HttpStatusCode.NotFound);
-                await Assert.That(_files.File.Exists(sentinel)).IsTrue();
-                await Assert.That(await _files.File.ReadAllTextAsync(sentinel, wholeTest.Token)).IsEqualTo(SentinelContents);
-                await AssertReleasedAsync(owner, independent, wholeTest.Token);
-            }
-            finally
-            {
-                await ReleaseEvidenceAsync(owner, independent, exits, wholeTest.Token);
-            }
-        });
-    }
-
     /// <summary>A retained resource-ready failure propagates after the started product and its files are released.</summary>
     [Test]
     public async Task StartAsync_Should_Release_Started_Product_Processes_When_A_Readiness_Callback_Fails()

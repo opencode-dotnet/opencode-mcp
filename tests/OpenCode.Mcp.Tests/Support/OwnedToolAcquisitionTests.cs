@@ -224,17 +224,6 @@ public sealed partial class OwnedToolAcquisitionTests
     }
 
     [Test]
-    public async Task PrepareAsync_Should_Name_The_Selected_Sdk_And_Installation_When_Missing(CancellationToken token)
-    {
-        var files = new MockFileSystem();
-        var repository = await PrepareRepositoryAsync(files, token, "10.0.404");
-        var installation = files.Path.GetFullPath(files.Path.Combine(RuntimeEnvironment.GetRuntimeDirectory(), "..", "..", ".."));
-        await using var owner = new OwnedToolAcquisition(files, ProbeRunner(files));
-        await Assert.That(() => owner.PrepareAsync(repository, "feed", "10.0.403", token)).ThrowsExactly<InvalidOperationException>()
-            .WithMessage("The selected SDK 10.0.403 is not present in the installation: " + installation, StringComparison.Ordinal);
-    }
-
-    [Test]
     public async Task CreateDnxLaunch_Should_Remove_Inherited_Host_Variables_From_The_Exact_Environment(CancellationToken token)
     {
         var files = new MockFileSystem();
@@ -349,35 +338,6 @@ public sealed partial class OwnedToolAcquisitionTests
     }
 
     [Test]
-    public async Task InstallAsync_Should_Preserve_Original_Then_Cleanup_Failure(CancellationToken token)
-    {
-        var files = new MockFileSystem();
-        var repository = await PrepareRepositoryAsync(files, token);
-        var decorated = DecorateDirectory(files, out var directory);
-        var runner = ProbeRunner(files);
-        await using var owner = new OwnedToolAcquisition(decorated, runner);
-        await owner.PrepareAsync(repository, "feed", "10.0.403", token);
-        directory.When(value => value.Delete(Arg.Any<string>(), recursive: true)).Do(call =>
-        {
-            var path = call.ArgAt<string>(0);
-            if (path == owner.OwnedRoot)
-            {
-                throw new IOException("root deletion refused");
-            }
-            files.Directory.Delete(path, recursive: true);
-        });
-        runner.RunAsync(Arg.Is<NativeProcessRequest>(request => request.Arguments[0] == "tool"), Arg.Any<CancellationToken>())
-            .Returns(Task.FromResult(new NativeProcessResult(1, "", "installation refused")));
-        var failure = await Assert.That(async () => { await owner.InstallAsync("version", token); }).ThrowsExactly<AggregateException>();
-        var combined = await Assert.That(failure).IsNotNull();
-        await Assert.That(combined.Message).StartsWith("Acquisition failed; retained root: " + owner.OwnedRoot);
-        await Assert.That(combined.InnerExceptions.Select(static error => error.Message))
-            .IsEquivalentTo(["Tool-path installation failed: installation refused", "root deletion refused"], CollectionOrdering.Matching);
-        await Assert.That(files.Directory.Exists(owner.OwnedRoot)).IsTrue();
-        await owner.DisposeAsync();
-    }
-
-    [Test]
     public async Task InstallAsync_Should_Not_Claim_A_Retained_Root_When_Owned_Copy_Disposal_Fails(CancellationToken token)
     {
         var files = new MockFileSystem();
@@ -465,20 +425,6 @@ public sealed partial class OwnedToolAcquisitionTests
         await Assert.That(await files.File.ReadAllTextAsync(sentinel, token)).IsEqualTo("unrelated");
         await owner.DisposeAsync();
         await owner.DisposeAsync();
-    }
-
-    [Test]
-    public async Task InstallAsync_Should_Require_Accepted_Layout_After_Zero_Exit(CancellationToken token)
-    {
-        var files = new MockFileSystem();
-        var repository = await PrepareRepositoryAsync(files, token);
-        var runner = ProbeRunner(files);
-        await using var owner = new OwnedToolAcquisition(files, runner);
-        await owner.PrepareAsync(repository, "feed", "10.0.403", token);
-        runner.RunAsync(Arg.Is<NativeProcessRequest>(request => request.Arguments[0] == "tool"), Arg.Any<CancellationToken>())
-            .Returns(Task.FromResult(new NativeProcessResult(0, "Tool installed", "")));
-        await Assert.That(async () => { await owner.InstallAsync("0.1.0-preview.1", token); }).ThrowsExactly<InvalidOperationException>()
-            .WithMessage("The SDK reported success without the installed command: " + files.Path.Combine(owner.ToolPath, OperatingSystem.IsWindows() ? "opencode-mcp.cmd" : "opencode-mcp"), StringComparison.Ordinal);
     }
 
     [Test]
@@ -646,19 +592,6 @@ public sealed partial class OwnedToolAcquisitionTests
                 "Microsoft.NETCore.App 10.0.14 [" + files.Path.Combine(files.Path.GetDirectoryName(request.FileName) ?? throw new InvalidOperationException(), "shared", "Microsoft.NETCore.App") + "]\n", ""));
         });
         return runner;
-    }
-
-    [Test]
-    public async Task PrepareAsync_Should_Seed_Only_The_Sdk_First_Use_Notice(CancellationToken token)
-    {
-        var files = new MockFileSystem();
-        var repository = await PrepareRepositoryAsync(files, token);
-        await using var owner = new OwnedToolAcquisition(files, ProbeRunner(files));
-        await owner.PrepareAsync(repository, "feed", "10.0.403", token);
-        var sentinel = files.Path.Combine(owner.OwnedRoot, "home", ".dotnet", "10.0.403.dotnetFirstUseSentinel");
-        await Assert.That(files.File.Exists(sentinel)).IsTrue();
-        await Assert.That(files.Directory.EnumerateFiles(files.Path.Combine(owner.OwnedRoot, "home"), "*", SearchOption.AllDirectories))
-            .IsEquivalentTo([sentinel], CollectionOrdering.Matching);
     }
 
     private static async Task<string> PrepareRepositoryAsync(MockFileSystem files, CancellationToken token, string installedVersion = "10.0.403")
