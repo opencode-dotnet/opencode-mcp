@@ -365,6 +365,8 @@ process ownership rules remain in force.
   on the installed command, and the removal leaves nothing.
 - **After the push to GitHub Packages:** the package installs from there on all six platforms, and `ExecutableTests`
   pass again. NuGet.org comes only then.
+- **After the GitHub release, on Linux and Windows:** the install command of the README installs the server, and
+  `dotnet dnx` starts the package from NuGet.org.
 
 A dry run does the first three and publishes nothing. The [publication procedure](workflow.md#publication-procedure)
 owns the order and the approvals.

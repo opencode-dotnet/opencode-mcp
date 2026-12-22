@@ -336,3 +336,36 @@ jobs:
           if ($env:VERSION.Contains('-')) { $options += '--prerelease' }
           gh release create "v$env:VERSION" (Get-ChildItem release/archives).FullName @options
           if ($LASTEXITCODE -ne 0) { throw 'The GitHub release failed.' }
+
+  published:
+    name: Follow the README (${{ matrix.runner }})
+    if: inputs.publish
+    needs: github-release
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    permissions: {}
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, windows-2025]
+    env:
+      RELEASE: https://github.com/${{ github.repository }}/releases/download/v${{ inputs.version }}
+    steps:
+      - name: Install with the published script
+        run: |
+          if ($IsWindows) { Invoke-RestMethod "$env:RELEASE/install.ps1" | Invoke-Expression }
+          else { sh -c "curl -fsSL '$env:RELEASE/install.sh' | sh" }
+          $server = $IsWindows ? "$env:LOCALAPPDATA/Programs/opencode-mcp/current/opencode-mcp.exe" : "$HOME/.local/bin/opencode-mcp"
+          if (-not (Test-Path $server)) { throw 'The script did not install the server.' }
+          "SERVER=$server" >> $env:GITHUB_ENV
+      - name: Start it, and the package from NuGet.org
+        shell: bash
+        run: |
+          ask() { [[ $({ echo "$REQUEST"; sleep 30; } | "$@") == *'"bootstrap_ping"'* ]]; }
+          ask "$SERVER"
+          # NuGet.org lists a new version some minutes after the upload.
+          for attempt in {1..30}; do
+            if ask dotnet dnx -v minimal "OpenCodeDotNet.Mcp@$VERSION" --no-http-cache --yes -- --transport stdio; then exit 0; fi
+            sleep 60
+          done
+          echo "NuGet.org does not deliver $VERSION."; exit 1
