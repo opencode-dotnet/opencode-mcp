@@ -210,7 +210,8 @@ name.
 
 The product project adds the license and notice files that .NET, ASP.NET Core and the libraries bring to each
 native publish, in `licenses/`, and leaves out debug symbols. So a plain `dotnet pack -r <RID>` makes a
-complete package. The build fails when the .NET runtime brings no license file.
+complete package. The build fails when the .NET runtime brings no license file. The package for the .NET
+runtime carries the files of the libraries only, because it does not contain .NET.
 
 ### Native build and runtime independence
 

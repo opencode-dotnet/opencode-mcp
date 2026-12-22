@@ -7,8 +7,8 @@ license requires.
 Native payloads also embed the resolved runtime dependencies listed below. The native tool checks
 these versioned entries against the product's restored runtime graph, records package content
 identities, and appends the license and third-party material supplied by the resolved packages and
-.NET/ASP.NET Core runtime distributions. Every native publish also carries these files, one folder
-for each package, in `licenses/`. Build-only analyzers, test dependencies and AppHost
+.NET/ASP.NET Core runtime distributions. Every package and archive with libraries in it also carries
+these files, one folder for each package, in `licenses/`. Build-only analyzers, test dependencies and AppHost
 dependencies are not part of that inventory.
 
 ## OpenCode .NET SDK
