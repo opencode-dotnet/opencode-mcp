@@ -41,7 +41,8 @@ passage only after proving it is an exact duplicate, obsolete without historical
 in a more authoritative source. Git history is not a substitute for accessible, useful canon.
 
 Current-state documents contain durable rules and how-to, not task status, verification narratives
-or amendment history. Keep status only in `docs/ROADMAP.md`, as short items. ADRs record decision
+or amendment history. Keep status only in `docs/ROADMAP.md`, as short items, and the state of each
+product tool in `docs/architecture/tool-surface.md`. ADRs record decision
 rationale, not work-queue state.
 
 ## Dates and lifecycle

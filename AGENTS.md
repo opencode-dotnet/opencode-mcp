@@ -8,8 +8,8 @@ queue is this repository's GitHub Issues.
 ## Purpose
 
 **Any agent that speaks MCP hands its work to OpenCode like a subagent and gets the result back.**
-`docs/VISION.md` owns this sentence, and `docs/architecture/tool-surface.md` lists the tools that are
-still missing. Every design, plan and brief starts from both.
+`docs/VISION.md` owns this sentence, and `docs/architecture/tool-surface.md` lists the product
+tools and their state. Every design, plan and brief starts from both.
 
 `opencode-mcp` ships as a Native AOT executable and a NuGet MCP tool package. It is a thin adapter: its
 OpenCode-backed MCP tools consume the published OpenCode .NET SDK package, never that SDK's source or

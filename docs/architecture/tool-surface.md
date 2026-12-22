@@ -2,26 +2,26 @@
 
 Date: 2026-12-22
 
-The MCP tools that make this product complete (`../VISION.md`). This file owns the state of each tool;
-the roadmap only links here.
+The MCP tools that make this product complete (`../VISION.md`). This file owns the state of each tool.
 
 | Tool | What it does | State | Proof |
 |---|---|---|---|
-| `delegate` | Gives OpenCode a task in a new or an existing session and waits up to a limit | Planned | |
-| `wait` | Waits longer for a session that still works | Planned | |
-| `result` | Reads the latest answer of a session, without waiting | Planned | |
-| `cancel` | Stops the work of a session | Planned | |
-| `requests` | Lists the permission requests and questions that wait for an answer | Planned | |
-| `reply` | Answers a request, only where the user lets the model answer | Planned | |
-| `sessions` | Lists OpenCode sessions | Planned | |
-| `catalog` | Lists the agents, models, commands and skills for a directory | Planned | |
+| `delegate` | Sends work to a new or an existing OpenCode session and waits up to a limit; returns the result, or `running` with the session ID | Planned | |
+| `wait` | Keeps waiting for a session, and asks the user the requests that are routed to them | Planned | |
+| `result` | Reads a snapshot of the latest turn, without waiting or answering requests | Planned | |
+| `cancel` | Interrupts the work of a session | Planned | |
+| `requests` | Lists the pending permission requests and questions of a session and its child sessions, and who can answer each | Planned | |
+| `reply` | Answers a request that is routed to the calling agent; registered only when the configuration can route one there | Planned | |
+| `sessions` | Lists OpenCode sessions, by default the root sessions created through this server | Planned | |
+| `catalog` | Lists the agents, commands, skills and models for a directory | Planned | |
 
-`bootstrap_ping`, the connectivity probe, is supported beside them and is no part of the goal.
+`bootstrap_ping` stays beside them as the connectivity probe (`server-and-transports.md`).
 
 ## Rules
 
 - The state is `Proven`, `Partly` with what is missing, `Planned`, or `Dropped` with the date and the
-  reason. Only the maintainer adds, renames or drops a tool. A tool without a state is a defect.
-- `Proven` names its proof: the test that fails when the tool breaks, and the date of a run from a real
-  MCP client against a real OpenCode server.
+  reason. A tool without a state is a defect.
+- Adding, renaming or dropping a tool needs the maintainer's approval.
+- The proof of a `Proven` tool is a link to the pull request that records the test which fails when the
+  tool breaks, and a run from a real MCP client.
 - The change that adds or breaks a tool updates its row.

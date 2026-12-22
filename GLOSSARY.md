@@ -53,12 +53,13 @@ Work that an MCP client hands to OpenCode through this server; it runs in an Ope
 _Avoid_: job, MCP interaction (one delegation can take several)
 
 **Permission request**:
-A question that OpenCode raises about whether an action may proceed.
+A request from OpenCode to allow or reject one action of an agent.
 _Avoid_: approval (when referring to the MCP client's own permission system)
 
 **Question**:
-A structured question that OpenCode raises for the user; the OpenCode .NET SDK calls it a Form.
-_Avoid_: permission request (which asks whether an action may proceed)
+A structured request for input that OpenCode raises, answered by the user or by the calling agent; the
+OpenCode .NET SDK calls it a Form.
+_Avoid_: permission request (which allows or rejects an action)
 
 ### Tools and development hosting
 
