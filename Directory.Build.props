@@ -5,7 +5,7 @@
          release, and no project declares its own. -->
     <TargetFramework>net10.0</TargetFramework>
     <!-- Pinned: 'latest' resolves differently per machine and SDK. -->
-    <LangVersion>14.0</LangVersion>
+    <LangVersion>15.0</LangVersion>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <!-- The single version owner: the product, package and payload versions are checked
@@ -36,7 +36,7 @@
     <EnforceCodeStyleInBuild>true</EnforceCodeStyleInBuild>
     <CodeAnalysisTreatWarningsAsErrors>true</CodeAnalysisTreatWarningsAsErrors>
     <ReportAnalyzer>true</ReportAnalyzer>
-    <AnalysisLevel>10.0</AnalysisLevel>
+    <AnalysisLevel>11.0</AnalysisLevel>
     <AnalysisMode>All</AnalysisMode>
     <Features>strict</Features>
     <EnableNETAnalyzers>true</EnableNETAnalyzers>

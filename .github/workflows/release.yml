@@ -55,7 +55,9 @@ jobs:
         name: Setup .NET SDK
         uses: actions/setup-dotnet@v6
         with:
+          # SDK 11 brings only the .NET 11 runtime; the tests and the runtime package run on .NET 10.
           global-json-file: global.json
+          dotnet-version: 10.0.x
       - name: Require the committed version, and master and notes to publish
         env:
           PUBLISH: ${{ inputs.publish }}

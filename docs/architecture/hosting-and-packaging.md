@@ -34,7 +34,7 @@ unregistered listing candidate, not a registered identity.
 | `tools/OpenCode.Mcp.Tools` | Non-packable native verification, staging and packaging collaborators |
 | `tests/OpenCode.Mcp.Tools.Tests` | In-process tool contract tests; no native compilation |
 
-Every project targets `net10.0` with C# `14.0` and analysis level `10.0`; `Directory.Build.props`
+Every project targets `net10.0` with C# `15.0` and analysis level `11.0`; `Directory.Build.props`
 owns those values. The AppHost and test projects are not package artifacts. The AppHost sits
 outside the test-exemption globs, and its reference to the product is orchestration metadata.
 ServiceDefaults is not a business-model or shared-helper bucket.
@@ -55,11 +55,12 @@ validated compilation-wide arbitration (`../engineering/quality-gates.md`).
 ## .NET SDK
 
 `global.json` selects the .NET SDK floor with `rollForward` `latestPatch`, prereleases disabled,
-and Microsoft.Testing.Platform as the test runner. The floor is the newest servicing patch of the
-.NET 10 LTS feature band: a Native AOT payload embeds the runtime patch of the SDK that built it, so
-a lower floor would ship without newer runtime security fixes. `latestPatch` keeps every host and CI
+and Microsoft.Testing.Platform as the test runner. The floor is the newest servicing patch of a
+.NET 11 feature band. The product still targets .NET 10: a Native AOT payload embeds the .NET 10 runtime patch
+that the SDK knows, so a lower floor would ship without newer runtime security fixes. `latestPatch` keeps every host and CI
 image in one feature band, because bands differ in tool-packaging output. A move to another feature
-band, or to a newer .NET major, is an explicit change, not drift. Every receipt records the SDK
+band, or to a newer .NET major, is an explicit change, not drift. SDK 11 brings only the .NET 11
+runtime, so jobs that run .NET 10 code install the .NET 10 SDK beside it; `global.json` still selects SDK 11. Every receipt records the SDK
 version that actually ran, and a package candidate needs one identical SDK patch across its six
 receipts.
 

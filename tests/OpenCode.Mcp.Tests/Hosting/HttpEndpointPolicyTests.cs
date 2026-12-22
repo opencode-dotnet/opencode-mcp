@@ -153,7 +153,7 @@ public sealed class HttpEndpointPolicyTests
         await Assert.That(HttpEndpointPolicy.IsAllowedOrigin(origin)).IsFalse();
 
     private static IConfigurationRoot Configuration(string? configuredValue) => new ConfigurationBuilder().AddInMemoryCollection(
-        configuredValue is null ? [] : new Dictionary<string, string?>(StringComparer.Ordinal) { ["urls"] = configuredValue }).Build();
+        configuredValue is null ? [with(StringComparer.Ordinal)] : new Dictionary<string, string?>(StringComparer.Ordinal) { ["urls"] = configuredValue }).Build();
 
     private static async Task RejectUrl(string configuredValue) =>
         await Assert.That(() => HttpEndpointPolicy.ResolveUrls(Configuration(configuredValue))).ThrowsExactly<InvalidOperationException>()
