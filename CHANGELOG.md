@@ -9,6 +9,7 @@
 ### Changed
 
 - Each native package has the license files of .NET and of every library that brings one, and `OpenCodeDotNet.Mcp.any` those of the libraries, in `licenses/`, one folder for each package. `THIRD-PARTY-NOTICES.md` still names all of them.
+- The packages no longer name `System.IO.Hashing` or carry its license file. Only a build tool uses it; the server does not contain it.
 
 ### Security
 

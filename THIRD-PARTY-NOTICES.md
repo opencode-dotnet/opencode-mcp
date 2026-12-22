@@ -215,15 +215,6 @@ Copyright (c) .NET Foundation and Contributors under the MIT notice reproduced i
 Aspire ServiceDefaults section, and gRPC for .NET to Copyright 2019 The gRPC Authors under
 Apache-2.0. These notices are retained even when the linker removes the corresponding code.
 
-### System.IO.Hashing
-
-<!-- native-package: System.IO.Hashing/10.0.14 -->
-
-Copyright © Microsoft Corporation. All rights reserved. MIT licensed. This package belongs to
-the .NET runtime distribution; the native tool appends its complete packaged
-`THIRD-PARTY-NOTICES.TXT` together with the actual runtime distributions' MIT license and
-third-party notices, rather than copying a version-independent runtime notice inventory here.
-
 ### Apache License, Version 2.0
 
 The following text is from OpenTelemetry's `LICENSE.TXT` at the commit identified above.
