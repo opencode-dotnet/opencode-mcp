@@ -7,9 +7,13 @@ queue is this repository's GitHub Issues.
 
 ## Purpose
 
-Build `opencode-mcp`, an MCP server for OpenCode that ships as a Native AOT executable and a NuGet
-MCP tool package. It is a thin adapter: its OpenCode-backed MCP tools consume the published
-OpenCode .NET SDK package, never that SDK's source or internals.
+**Any agent that speaks MCP hands its work to OpenCode like a subagent and gets the result back.**
+`docs/VISION.md` owns this sentence, and `docs/architecture/tool-surface.md` lists the tools that are
+still missing. Every design, plan and brief starts from both.
+
+`opencode-mcp` ships as a Native AOT executable and a NuGet MCP tool package. It is a thin adapter: its
+OpenCode-backed MCP tools consume the published OpenCode .NET SDK package, never that SDK's source or
+internals.
 
 ## Universal Rules
 
@@ -49,6 +53,7 @@ decision exists.
 
 | Task | Read first |
 |---|---|
+| What to build next, whether something belongs here, or any design, plan or brief | `docs/VISION.md` and `docs/architecture/tool-surface.md` |
 | Transport modes, command-line selection, host composition, MCP protocol, local HTTP exposure, or MCP tools | `docs/architecture/server-and-transports.md` plus relevant ADRs |
 | Projects, packages, dependencies, versioning, Aspire AppHost and ServiceDefaults, Native AOT (including the Windows prerequisites), NuGet packaging, installers, release boundaries, or licensing | `docs/architecture/hosting-and-packaging.md` plus relevant ADRs; a dependency refresh also follows `docs/engineering/workflow.md` |
 | Hand-written code structure, signatures, DI composition, or layout | `docs/engineering/coding-style.md` |
@@ -62,6 +67,7 @@ decision exists.
 
 ## Authority
 
+- `docs/VISION.md` says what the product is and when it is done. Only the maintainer changes it.
 - `docs/architecture/` and `docs/engineering/` own current normative project rules.
 - `docs/adr/` records accepted decision context, trade-offs, consequences, and reversal triggers.
 - `docs/ROADMAP.md` is operational and expected to change and shrink as work lands.

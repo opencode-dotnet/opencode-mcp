@@ -46,6 +46,20 @@ _Avoid_: session (when ambiguous), MCP session (when referring to an OpenCode co
 A protocol exchange between an MCP client and an MCP server, distinct from a persistent OpenCode session.
 _Avoid_: OpenCode session (when referring to MCP protocol communication), conversation (when referring to MCP protocol communication)
 
+### Delegation
+
+**Delegation**:
+Work that an MCP client hands to OpenCode through this server; it runs in an OpenCode session.
+_Avoid_: job, MCP interaction (one delegation can take several)
+
+**Permission request**:
+A question that OpenCode raises about whether an action may proceed.
+_Avoid_: approval (when referring to the MCP client's own permission system)
+
+**Question**:
+A structured question that OpenCode raises for the user; the OpenCode .NET SDK calls it a Form.
+_Avoid_: permission request (which asks whether an action may proceed)
+
 ### Tools and development hosting
 
 **MCP tool**:
