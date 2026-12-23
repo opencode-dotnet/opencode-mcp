@@ -51,7 +51,8 @@ public sealed class SessionWorkTests
                 "/api/session/ses_gone" => """{"_tag":"SessionNotFoundError","sessionID":"ses_gone","message":"gone"}""",
                 "/api/session/ses_task/inbox" when !HasLateJob => """{"data":[{"type":"left","id":"msg_left"}]}""",
                 "/api/session" => """{"data":[],"cursor":{}}""",
-                _ => """{"data":[]}""",
+                "/api/session/ses_task" => """{"data":{"id":"ses_task","projectID":"p","cost":0,"tokens":{"input":0,"output":0,"reasoning":0,"cache":{"read":0,"write":0}},"time":{"created":1,"updated":1},"location":{"directory":"/work"}}}""",
+                _ => """{"location":{"directory":"/work"},"data":[]}""",
             };
             return Task.FromResult(new HttpResponseMessage(body.Contains("_tag", StringComparison.Ordinal) ? HttpStatusCode.NotFound : HttpStatusCode.OK) { Content = new StringContent(body, null, "application/json"), RequestMessage = request });
         }

@@ -7,7 +7,7 @@ The MCP tools that make this product complete (`../VISION.md`). This file owns t
 | Tool | What it does | State | Proof |
 |---|---|---|---|
 | `delegate` | Sends work to a new or an existing OpenCode session and waits up to a limit; returns the result, or `running` with the session ID | Partly: everything except commands, worktrees and the choice what happens in a busy session, over stdio | |
-| `wait` | Keeps waiting for a session, and asks the user the requests that are routed to them | Partly: everything except the question of an MCP server that OpenCode uses, over stdio | |
+| `wait` | Keeps waiting for a session, and asks the user the requests that are routed to them | Partly: everything, over stdio only | |
 | `result` | Reads a snapshot of the latest turn, without waiting or answering requests | Partly: everything except goals, over stdio | |
 | `cancel` | Interrupts the work of a session | Partly: the turn, the subagents, the background jobs and our queued prompts, over stdio | |
 | `requests` | Lists the pending permission requests and questions of a session and its child sessions, and who can answer each | Dropped on 2026-12-22 by the maintainer: `result` shows the open requests | |
@@ -23,13 +23,12 @@ The approved design is the list, and only the maintainer takes a row out. The ma
 
 | Step | Tool | What is missing |
 |---|---|---|
-| **1. The user answers** | `delegate`, `wait` | The question of an MCP server that OpenCode uses |
-| **2. Who may decide** | All | The user's own policy for all sessions, `cautious` or `read-only` |
+| **1. Who may decide** | All | The user's own policy for all sessions, `cautious` or `read-only` |
 | | `reply` | The whole tool, the choice who answers, the status `input_required` and the open requests with their IDs |
-| **3. Finding a session** | `sessions` | The whole tool |
-| **4. Several tasks, and long goals** | `delegate` | `isolation`, with a note about a second task in the same directory; `when_busy`; `command`; the same session again after a client gave up on the call |
+| **2. Finding a session** | `sessions` | The whole tool |
+| **3. Several tasks, and long goals** | `delegate` | `isolation`, with a note about a second task in the same directory; `when_busy`; `command`; the same session again after a client gave up on the call |
 | | `result`, `catalog` | The state of a goal; the commands |
-| **5. Around it** | All | The URL and password of another OpenCode, the tools over HTTP, progress messages |
+| **4. Around it** | All | The URL and password of another OpenCode, the tools over HTTP, progress messages |
 | | `delegate`, `wait` | The dialogs over HTTP. That server keeps nothing between two calls, so they need a protected state |
 | | All | No result above 24,000 bytes, and 50 seconds as the limit for a call that only reads |
 

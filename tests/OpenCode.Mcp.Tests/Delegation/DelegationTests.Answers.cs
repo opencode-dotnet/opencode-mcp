@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using ModelContextProtocol.Protocol;
+using OpenCode.Sdk;
 using OpenCode.Sdk.Models;
 
 namespace OpenCode.Mcp.Tests.Delegation;
@@ -103,6 +104,59 @@ public sealed partial class DelegationTests
 
         await Assert.That(_dialogs).IsEmpty();
         await Assert.That(Notes(report)).Contains("Nobody could answer a question");
+    }
+
+    /// <summary>
+    /// An MCP server that OpenCode uses asks the user. OpenCode ties the question to a directory, so the same question from work of the user in that directory must not appear here:
+    /// the user would answer it in the wrong place.
+    /// </summary>
+    [Test]
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task Delegate_Should_Bring_The_Question_Of_An_Mcp_Server_Only_For_Its_Own_Task(bool isOfTask)
+    {
+        const string script = """
+            const send = (message) => process.stdout.write(JSON.stringify({ jsonrpc: "2.0", ...message }) + "\\n")
+            let call
+            require("readline").createInterface({ input: process.stdin }).on("line", (line) => {
+              const { id, method, params, result } = JSON.parse(line)
+              if (method === "initialize") send({ id, result: { protocolVersion: params.protocolVersion, capabilities: { tools: {} }, serverInfo: { name: "shop", version: "1" } } })
+              else if (method === "tools/list") send({ id, result: { tools: [{ name: "order", description: "Order", inputSchema: { type: "object", properties: {} } }] } })
+              else if (method === "tools/call") { call = id; send({ id: "ask", method: "elicitation/create", params: { message: "How many?", requestedSchema: { type: "object", properties: { count: { type: "integer", title: "Count" } }, required: ["count"] } } }) }
+              else if (id === "ask") send({ id: call, result: { content: [{ type: "text", text: "ordered " + JSON.stringify(result) }] } })
+              else if (id !== undefined) send({ id, result: {} })
+            })
+            """;
+        var file = _files.Path.Combine(Launch.OwnedRoot, "shop.cjs");
+        await _files.File.WriteAllTextAsync(file, script.Replace("\\\\n", "\\n", StringComparison.Ordinal), _guard.Token);
+        Configure(new JsonObject { ["mcp"] = new JsonObject { ["servers"] = new JsonObject { ["shop"] = new JsonObject { ["type"] = "local", ["command"] = new JsonArray("node", file) } } } }.ToJsonString());
+        using var service = await StartServiceAsync();
+        using var user = await ConnectUserAsync();
+        AnswerWith("accept", """{"count":3}""");
+        const string order = "CALL execute {\"code\":\"return await tools.shop.order({})\"}\nSAY done";
+        if (!isOfTask)
+        {
+            var created = await user.Sessions.CreateSessionAsync(new SessionCreateRequest { Location = new LocationPublicRef { Directory = Launch.WorkingDirectory } }, cancellationToken: _guard.Token);
+            await user.Sessions.GetSessionClient(created.Session.Id).PromptAsync(new SessionPromptRequest { Text = order }, cancellationToken: _guard.Token);
+            var location = new FormListRequest { Location = new LocationSelector { Directory = Launch.WorkingDirectory } };
+            int asked;
+            do
+            {
+                asked = (await user.Forms.ListFormsAsync(location, cancellationToken: _guard.Token)).Forms.Count;
+            }
+            while (asked == 0);
+        }
+
+        var report = await DelegateAsync(isOfTask ? order : "CALL shell {\"command\":\"echo x\",\"description\":\"look\"}\nSAY done");
+        await Assert.That((string?)report["answer"]).IsEqualTo("done");
+        await Assert.That(_dialogs.Count).IsEqualTo(isOfTask ? 1 : 0);
+        if (isOfTask)
+        {
+            await Assert.That(_dialogs[0].Message).IsEqualTo("The MCP server `shop` in OpenCode asks\n\nHow many?");
+            await Assert.That(Model.Requests.Last()).Contains("ordered").And.Contains("count").And.Contains("3");
+        }
+
+        await EndAsync(service);
     }
 
     /// <summary>In a session of the user a closed dialog refuses nothing, and a yes counts.</summary>

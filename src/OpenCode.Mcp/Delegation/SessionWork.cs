@@ -108,6 +108,15 @@ internal sealed class SessionWork(OpenCodeClient client, string sessionId, OpenR
             await UnlessGoneAsync(id, () => requests.SettleAsync(id, cancellationToken)).ConfigureAwait(false);
         }
 
+        var scripts = running.OfType<JobCodeMode>().Select(static job => job.SessionId).ToHashSet(StringComparer.Ordinal);
+        foreach (var id in active.Union(scripts, StringComparer.Ordinal))
+        {
+            if (await FindAsync(id, cancellationToken).ConfigureAwait(false) is { } session)
+            {
+                await requests.SettleServersAsync(session.Location.Directory, async server => scripts.Contains(id) || await IsCallingAsync(id, server, cancellationToken).ConfigureAwait(false), cancellationToken).ConfigureAwait(false);
+            }
+        }
+
         var dead = await FindDeadAsync(running, active, cancellationToken).ConfigureAwait(false);
         DeadJobs = [.. running.Where(dead.Contains)];
         Jobs = [.. running.Where(job => !dead.Contains(job))];
@@ -115,6 +124,19 @@ internal sealed class SessionWork(OpenCodeClient client, string sessionId, OpenR
         HasTurn = active.Count > 0;
         _onlyInboxSince = Waiting > 0 && !IsWorking ? _onlyInboxSince ?? time.GetTimestamp() : null;
         HasTurn |= _onlyInboxSince is { } since && time.GetElapsedTime(since) < InboxLimit;
+    }
+
+    /// <summary>
+    /// OpenCode names the MCP server and the directory of a question, but not the call. So a session of the task must be calling a tool of that server at this moment,
+    /// or run a script, which can call every server.
+    /// </summary>
+    private async Task<bool> IsCallingAsync(string id, string server, CancellationToken cancellationToken)
+    {
+        var prefix = string.Concat(server.Select(static letter => char.IsAsciiLetterOrDigit(letter) || letter is '_' or '-' ? letter : '_')) + "_";
+        // The running call is in the newest answer, and only a few messages can follow it.
+        var newest = await client.Sessions.GetSessionClient(id).ListMessagesAsync(new SessionMessageListRequest { Limit = 10 }, cancellationToken: cancellationToken).ConfigureAwait(false);
+        return newest.Messages.OfType<SessionMessageAssistant>().SelectMany(static message => message.Content).OfType<SessionMessageAssistantTool>()
+            .Any(tool => tool.State is SessionMessageToolStateRunning && (tool.Name == "execute" || tool.Name.StartsWith(prefix, StringComparison.Ordinal)));
     }
 
     /// <summary>

@@ -18,9 +18,7 @@ The server's contract is to:
   older handshake;
 - give a task to OpenCode with `delegate` and bring its answer back, with `wait` for longer ones and `result` for a
   look in between, over standard input and output. It uses the OpenCode background service of the user, or starts an
-  OpenCode of its own. The user answers OpenCode's permission requests and questions in dialogs, or sets that nobody is asked. One thing is missing for now:
-  a question from an MCP server that OpenCode uses is not seen. The task stays `running` until you answer the question or
-  stop the task in OpenCode, which works only with the background service;
+  OpenCode of its own. The user answers OpenCode's permission requests and questions in dialogs, or sets that nobody is asked;
 - offer `bootstrap_ping`, a connectivity probe that returns
   `pong opencode-mcp <version>` and checks only the connection between the MCP client and this server,
   not OpenCode or a model provider; more tools are [planned](docs/architecture/tool-surface.md);
