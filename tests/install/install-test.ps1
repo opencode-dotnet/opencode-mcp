@@ -26,7 +26,16 @@ function Get-UserPath {
     try { if ($key.GetValueNames() -contains 'Path') { @($key.GetValue('Path', '', 'DoNotExpandEnvironmentNames'), [string]$key.GetValueKind('Path')) } else { @('', 'no value') } }
     finally { $key.Dispose() }
 }
-function Test-SamePath { (@(Get-UserPath) -join "`0") -ceq ($pathBefore -join "`0") }
+function Test-SamePath($Expected = $pathBefore) { (@(Get-UserPath) -join "`0") -ceq ($Expected -join "`0") }
+# Only case 12 calls this, to put an entry of the user there and to take exactly that one out again.
+function Edit-UserPath([scriptblock]$Change) {
+    if (-not $windows) { $file = "$env:HOME/.profile"; [IO.File]::WriteAllText($file, (& $Change ([IO.File]::ReadAllText($file)))); return }
+    $key = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey('Environment', $true)
+    try {
+        Assert ($key.GetValueNames() -contains 'Path') 'The user of this runner has no PATH of their own.'
+        $key.SetValue('Path', (& $Change $key.GetValue('Path', '', 'DoNotExpandEnvironmentNames')), $key.GetValueKind('Path'))
+    } finally { $key.Dispose() }
+}
 function Assert($Condition, $Message) { if (-not $Condition) { throw $Message } }
 
 # Runs a command in a new Windows shell. Encoded, because a plain command line loses quotation marks.
@@ -166,6 +175,16 @@ try {
         Assert (Test-SamePath) 'The removal did not restore the PATH.'
         if (-not $windows) { Assert (-not (Test-Path "$env:HOME/.local/share/opencode-mcp")) 'Our data folder is left.' }
     }
+
+    Write-Host '12. An entry for our folder that the user had already stays'
+    $mine = if ($windows) { ';' + (Split-Path $command).Replace('/', '\') } else { "export PATH=`"${bin}:`$PATH`"`n" }
+    Edit-UserPath { param($value) $value + $mine }
+    $withMine = @(Get-UserPath)
+    [void](Install @($options.version, $next, $options.path) $second)
+    $result = Invoke-Script @($options.remove)
+    Assert ($result.Code -eq 0) "The removal failed: $($result.Output)"
+    Assert (Test-SamePath $withMine) 'The entry of the user is gone, doubled or changed.'
+    Edit-UserPath { param($value) $value.Replace($mine, '') }
     Write-Host 'All cases passed.'
 } catch {
     Write-Host "FAILED: $_"

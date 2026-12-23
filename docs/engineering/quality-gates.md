@@ -287,14 +287,15 @@ candidate run.
 
 `tests/install/install-test.ps1` tests both install scripts as a user runs them, with the archives of one
 release. It runs on all six platforms in the Native workflow and in `release.yml`, on Windows in PowerShell 7
-and in Windows PowerShell 5.1. Its eleven cases: install, install again, a wrong checksum, upgrade, PATH on
+and in Windows PowerShell 5.1. Its twelve cases: install, install again, a wrong checksum, upgrade, PATH on
 request, a foreign command, uninstall, a damaged archive, the script through a pipe, a script that was cut off,
-and an unsupported machine or option.
+an unsupported machine or option, and a PATH entry for our folder that the user had already.
 
 **It changes the PATH of its user, on Windows in the real registry. So it runs only on a GitHub-hosted runner,
 and refuses to start anywhere else before it writes anything.** There is no switch to override that. It compares
 the PATH before and after, on Windows as the unexpanded value and its type, also when a case failed. A
-difference fails the run. It never prints the value and never repairs it.
+difference fails the run. It never prints the value and never repairs it. Only the last
+case writes the PATH itself: it puts the entry of the user there and takes exactly that one out again.
 
 The test looks only at what a user can see, so it holds for any version of the scripts. A new behaviour of a
 script gets a case, and a defect planted for that case has to fail it.
