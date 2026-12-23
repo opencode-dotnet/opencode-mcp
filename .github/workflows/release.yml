@@ -65,7 +65,8 @@ jobs:
         run: |
           $committed = dotnet msbuild $env:PROJECT -getProperty:Version
           if ($committed -cne $env:VERSION) { throw "The committed version is $committed." }
-          if ((Get-Content src/OpenCode.Mcp/.mcp/server.json -Raw | ConvertFrom-Json).version -cne $env:VERSION) { throw 'server.json names another version.' }
+          $listing = Get-Content src/OpenCode.Mcp/.mcp/server.json -Raw | ConvertFrom-Json
+          if ($listing.version -cne $env:VERSION -or $listing.packages[0].version -cne $env:VERSION) { throw 'server.json names another version.' }
           foreach ($script in 'install.sh', 'install.ps1') {
             if (-not (Select-String "packaging/install/$script" -Pattern "RELEASE_VERSION='$env:VERSION'", "ReleaseVersion = '$env:VERSION'" -SimpleMatch)) { throw "$script installs another version." }
           }

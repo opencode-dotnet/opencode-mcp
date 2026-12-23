@@ -1,10 +1,10 @@
 using Testably.Abstractions;
 
-namespace OpenCode.Mcp.Tools.Tests.RepositoryGates;
+namespace OpenCode.Mcp.Tests.Repository;
 
 public sealed class TestSourceBudgetTests
 {
-    private const int InfrastructureCeiling = 4_700;
+    private const int InfrastructureCeiling = 3_150;
     private const int InfrastructureSlack = 500;
     private const int FileCeiling = 800;
 

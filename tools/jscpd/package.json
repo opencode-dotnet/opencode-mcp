@@ -1,12 +1,11 @@
 {
   "name": "opencode-mcp-clone-detector",
   "private": true,
-  "description": "The pinned jscpd that checks src, tools and tests for copied code.",
+  "description": "The pinned jscpd that checks src and tests for copied code.",
   "scripts": {
-    "check": "npm run src && npm run tools && npm run tests",
+    "check": "npm run src && npm run tests",
     "src": "jscpd ../../src --config jscpd.json --fail-on-empty --threshold 0",
-    "tools": "jscpd ../../tools --config jscpd.json --fail-on-empty --threshold 0.2",
-    "tests": "jscpd ../../tests --config jscpd.json --fail-on-empty --threshold 3.7"
+    "tests": "jscpd ../../tests --config jscpd.json --fail-on-empty --threshold 1.3"
   },
   "dependencies": {
     "jscpd": "5.4.1"

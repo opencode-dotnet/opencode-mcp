@@ -17,8 +17,8 @@ Source project: [opencode-dotnet/opencode-sdk-dotnet](https://github.com/opencod
 Derived content in this repository: the engineering conventions, adapted to this product. That
 covers the agent entry point (`AGENTS.md`), the engineering canon under `docs/engineering/`, the
 ADR policy in `docs/adr/README.md`, and the build and analyzer configuration (`.editorconfig`,
-`BannedSymbols.txt`, `Directory.Build.props`, `Directory.Packages.props`), and the file-based native
-tool entry's cancellation pattern. No SDK implementation source is vendored here. Its notice follows.
+`BannedSymbols.txt`, `Directory.Build.props`, `Directory.Packages.props`). No SDK
+implementation source is vendored here. Its notice follows.
 
 ```
 MIT License

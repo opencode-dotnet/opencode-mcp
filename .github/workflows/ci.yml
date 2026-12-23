@@ -107,9 +107,7 @@ jobs:
       - name: Setup .NET SDK
         uses: actions/setup-dotnet@v6
         with:
-          # SDK 11 brings only the .NET 11 runtime; the native tool runs on .NET 10.
           global-json-file: global.json
-          dotnet-version: 10.0.x
 
       - name: Log resolved SDK
         run: |
@@ -155,26 +153,6 @@ jobs:
           $ErrorActionPreference = 'Stop'
           dotnet format style OpenCode.Mcp.slnx --verify-no-changes --no-restore --severity warn
           exit $LASTEXITCODE
-
-      - name: Verify native tool entry
-        run: |
-          $ErrorActionPreference = 'Stop'
-          dotnet build tools/native.cs
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          $emptyReceipts = Join-Path $env:RUNNER_TEMP ('native-empty-' + [Guid]::NewGuid().ToString('N'))
-          New-Item -ItemType Directory -Path $emptyReceipts | Out-Null
-          try {
-            $diagnostic = dotnet run tools/native.cs -- validate --receipts $emptyReceipts 2>&1
-            $exitCode = $LASTEXITCODE
-            $expected = (Get-Content packaging/native-manifest.json -Raw | ConvertFrom-Json).runtimes |
-              ForEach-Object { 'Missing receipt: ' + $_.rid }
-            if ($exitCode -ne 2 -or ($diagnostic -join "`n").Trim() -cne ($expected -join "`n")) {
-              throw ('Native entry smoke failed: ' + ($diagnostic -join "`n"))
-            }
-          } finally {
-            Remove-Item -LiteralPath $emptyReceipts -Recurse -Force
-          }
-          exit 0
 
       - name: Verify and run pinned ShellCheck
         shell: bash

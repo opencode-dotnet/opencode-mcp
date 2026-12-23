@@ -82,7 +82,7 @@ _Avoid_: MCP server (when referring to the orchestrator), OpenCode server proces
 ### Product delivery
 
 **Native payload**:
-The complete product file set delivered for one native platform, including the executable, required assets, notices and payload metadata. Channel wrappers and build/debug evidence are not part of the native payload.
+The complete product file set delivered for one native platform, including the executable, required assets, licenses and notices. Channel wrappers and debug symbols are not part of the native payload.
 _Avoid_: executable (when referring to the whole file set), delivery artifact (when referring to the shared payload)
 
 **Delivery artifact**:
@@ -93,13 +93,9 @@ _Avoid_: artifact (when ambiguous), native payload (when referring to its delive
 The root NuGet package together with its matching native implementation packages.
 _Avoid_: package (when referring to the whole set), native payload (when referring to the package set)
 
-**Package candidate**:
-A proposed product distribution set whose identity ties it to one source revision, recorded build inputs and matching native payloads. Its identity is distinct from a product version or a SemVer pre-release stage.
-_Avoid_: release candidate (ambiguous with a SemVer pre-release stage), version number (when referring to candidate identity)
-
 **Product version**:
-The release label associated with the product and its matching packages, distinct from a package candidate's source-and-payload identity.
-_Avoid_: source revision (when referring to the version label), package candidate (when referring to the version label)
+The release label associated with the product and its matching packages, distinct from the source revision that they were built from.
+_Avoid_: source revision (when referring to the version label)
 
 **Package acquisition**:
 Obtaining and preparing a product package for use, distinct from native execution or an OpenCode API operation.

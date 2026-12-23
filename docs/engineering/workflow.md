@@ -149,9 +149,7 @@ operational state in `../ROADMAP.md`; the rules below are the contract they impl
 - Commit only when the maintainer asks for it or inside the agreed development loop where
   committing is part of the flow. A request to commit is that approval: commit without asking again.
 - The development loop: commits and pushes on feature branches need no per-commit approval. A
-  merge to `master` needs the maintainer's approval, and so does a package-candidate commit
-  (`../architecture/hosting-and-packaging.md`); approving a candidate commit authorizes no
-  publication.
+  merge to `master` needs the maintainer's approval. A merge authorizes no publication.
 - Use Conventional Commits: `feat`, `fix`, `perf`, `docs`, `test`, `refactor`, `build`, `ci`, or
   `chore`. Commits and pull request descriptions carry no AI-attribution trailers or footers
   (session links, co-author lines, "generated with" notes), even when a tool adds them by default.
