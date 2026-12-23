@@ -15,7 +15,8 @@ internal sealed class BootstrapAssertions
     public string ExpectedVersion { get; } = typeof(McpApp).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()
         ?.InformationalVersion.Split('+')[0] ?? throw new InvalidOperationException("Product informational version is missing.");
 
-    public async Task AssertBootstrapAsync(McpClient client, CancellationToken token, string protocolVersion = ProtocolData.Revision)
+    /// <summary>Checks the connectivity probe over a connected client, and returns the names of all tools that the client was offered.</summary>
+    public async Task<string[]> AssertBootstrapAsync(McpClient client, CancellationToken token, string protocolVersion = ProtocolData.Revision)
     {
         await Assert.That(client.NegotiatedProtocolVersion).IsEqualTo(protocolVersion);
         var identity = await Assert.That(client.ServerInfo).IsNotNull();
@@ -38,6 +39,7 @@ internal sealed class BootstrapAssertions
         await Assert.That(result.Content.Select(static content => content.Type)).IsEquivalentTo(["text"], CollectionOrdering.Matching);
         await Assert.That(result.Content.OfType<TextContentBlock>().Select(static content => content.Text))
             .IsEquivalentTo([$"pong opencode-mcp {ExpectedVersion}"], CollectionOrdering.Matching);
+        return [.. tools.Select(static tool => tool.Name)];
     }
 
     public async Task AssertResultsAsync(IReadOnlyList<JsonElement> results)

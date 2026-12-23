@@ -426,28 +426,7 @@ public sealed class HttpTransportTests
 
     private static async Task AssertBootstrapAsync(McpClient client, RecordingHttpHandler recorder, CancellationToken token)
     {
-        await Assert.That(client.NegotiatedProtocolVersion).IsEqualTo("2026-07-28");
-        var identity = await Assert.That(client.ServerInfo).IsNotNull();
-        await Assert.That(identity.Name).IsEqualTo("opencode-mcp");
-        await Assert.That(identity.Version).IsEqualTo(ExpectedVersion());
-        var capabilities = await Assert.That(client.ServerCapabilities).IsNotNull();
-        await Assert.That(capabilities.Tools).IsNotNull();
-        var tools = await client.ListToolsAsync(cancellationToken: token);
-        await Assert.That(tools.Select(static tool => tool.Name)).IsEquivalentTo(["bootstrap_ping"], CollectionOrdering.Matching);
-        var tool = tools.Single().ProtocolTool;
-        await Assert.That(tool.Description).IsEqualTo("Returns pong with this server's name and version to verify connectivity; performs no external work.");
-        var hints = await Assert.That(tool.Annotations).IsNotNull();
-        await Assert.That(hints.ReadOnlyHint).IsTrue();
-        await Assert.That(hints.IdempotentHint).IsTrue();
-        await Assert.That(hints.DestructiveHint).IsFalse();
-        await Assert.That(hints.OpenWorldHint).IsFalse();
-        await Assert.That(tool.InputSchema.GetProperty("type").GetString()).IsEqualTo("object");
-        await Assert.That(tool.InputSchema.GetProperty("properties").EnumerateObject()).IsEmpty();
-        var result = await client.CallToolAsync("bootstrap_ping", cancellationToken: token);
-        await Assert.That(result.IsError).IsNotEqualTo(true);
-        await Assert.That(result.Content.Select(static content => content.Type)).IsEquivalentTo(["text"], CollectionOrdering.Matching);
-        await Assert.That(result.Content.OfType<TextContentBlock>().Select(static content => content.Text))
-            .IsEquivalentTo([$"{Pong} {ExpectedVersion()}"], CollectionOrdering.Matching);
+        await Assert.That(await new BootstrapAssertions().AssertBootstrapAsync(client, token)).IsEquivalentTo(["bootstrap_ping"], CollectionOrdering.Matching);
         await Assert.That(recorder.StatusCodes).IsNotEmpty();
     }
 
