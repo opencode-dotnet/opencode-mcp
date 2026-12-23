@@ -157,12 +157,22 @@ An MCP tool that operates on OpenCode consumes the published OpenCode .NET SDK p
 SDK's source or internals. The code is in `src/OpenCode.Mcp/Delegation/`. These tools are offered over stdio only.
 
 - **One connection for all calls** (`OpenCodeConnection`). The first call finds the background service of the user, or starts
-  an OpenCode of its own, within 25 seconds. A found one is never stopped; an own one ends with this server. When OpenCode
-  does not answer any more, that call fails with a reason, and the next one connects again. An OpenCode that this server
+  an OpenCode of its own, within 25 seconds. A found one is never stopped; an own one ends with this server. An own one is replaced only
+  when its process has ended, because other tasks can work in it. After a failed request the server tries once more. When OpenCode
+  has ended, it connects again and goes on; the background service gets five seconds to come back
+  before an own OpenCode starts, which would not see the turns of the service. An OpenCode that this server
   starts does not get `OPENCODE_MCP_HTTP_TOKEN`, because its model could read the token and call this server.
 - **When the work has ended** (`SessionWork`). A turn can end while its subagents and background jobs still work, so the state is read, in
   this order: the running jobs of the session and its descendants, except persistent shells; the inboxes; the active
   sessions, each followed up through its parents. **Only two looks in a row that find nothing are an end,** because a turn can start a job and
-  end between two reads of one look.
+  end between two reads of one look. A message in an inbox that starts no turn counts for two seconds.
+- **Dead jobs.** After a crash OpenCode lists its old jobs as running for ever
+  ([#56313](https://github.com/anomalyco/opencode/issues/56313), [#56804](https://github.com/anomalyco/opencode/issues/56804); look at
+  both with each new OpenCode version). A shell that runs is in the list of shells, and a subagent that runs is active. A
+  job without that sign for 15 seconds does not count, and `notes` names it. Code mode, images and videos give no sign,
+  so they always count.
+- **What nobody can answer** (`OpenRequests`). `delegate` and `wait` refuse a permission request and cancel a question, each with a message,
+  so that OpenCode's model goes on. `result` only names them. A question of an MCP server belongs to no session in OpenCode,
+  so it is not seen here, and the task waits for it.
 - **A cancelled call does not stop OpenCode,** and neither does the end of a wait. The report says `running`.
 - **Errors** are tool results that start with a code in brackets and say what to do next.

@@ -66,11 +66,11 @@ public sealed class DelegationTests : IAsyncDisposable
         var subagent = new JsonObject { ["agent"] = "general", ["description"] = "part", ["prompt"] = slow + "\nHOLD late\nSAY part done" };
         var report = await DelegateAsync($"CALL subagent {subagent.ToJsonString()}\nSAY started", waitSeconds: 1);
         await Assert.That((string?)report["status"]).IsEqualTo("running");
-        await Assert.That(report["answer"]).IsNull().Because("the first turn has an answer, but not the task");
 
         await Model.WaitUntilHeldAsync(_guard.Token);
         report = await WaitAsync(report, waitSeconds: 2);
         await Assert.That((string?)report["status"]).IsEqualTo("running");
+        await Assert.That(report["answer"]).IsNull().Because("the first turn has an answer, but not the task");
 
         Model.Release();
         report = await WaitAsync(report);
@@ -110,18 +110,85 @@ public sealed class DelegationTests : IAsyncDisposable
         await Assert.That(Model.Requests.Last()).Contains("token=[]");
     }
 
-    /// <summary>The user's background service gets the task. When it dies, the next task finds another OpenCode.</summary>
+    /// <summary>A development server never ends, and the user must still get the answer.</summary>
     [Test]
-    public async Task Delegate_Should_Use_The_Running_OpenCode_And_Survive_Its_End()
+    public async Task Result_Should_Return_The_Answer_When_Only_A_Background_Job_Is_Left()
+    {
+        var report = await DelegateAsync("""
+            CALL shell {"command":"node -e \"setTimeout(()=>0,60000)\"","description":"server","background":true}
+            SAY The server runs.
+            """, waitSeconds: 0);
+        report = await ReadUntilAsync(report, "answer");
+
+        await Assert.That((string?)report["status"]).IsEqualTo("running");
+        await Assert.That((string?)report["answer"]).IsEqualTo("The server runs.");
+        await Assert.That((string?)report["background"]?[0]?["kind"]).IsEqualTo("shell");
+    }
+
+    /// <summary>Nobody can answer here, so OpenCode must go on without, and the calling model must know it. Only <c>wait</c> refuses; <c>result</c> just reads.</summary>
+    [Test]
+    public async Task Wait_Should_Refuse_What_Nobody_Can_Answer_And_Say_So()
+    {
+        await _files.File.WriteAllTextAsync(_files.Path.Combine(Launch.WorkingDirectory, ".env"), "KEY=in-the-file", _guard.Token);
+        var report = await DelegateAsync("""
+            CALL shell {"command":"node -e \"setTimeout(()=>0,2000)\"","description":"a moment"}
+            CALL read {"path":".env"}
+            CALL question {"questions":[{"question":"Which one?","header":"Choice","options":[{"label":"A","description":"a"}]}]}
+            CALL websearch {"query":"clock"}
+            SAY done
+            """, waitSeconds: 0);
+        report = await ReadUntilAsync(report, "notes");
+        await Assert.That(Notes(report)).Contains("waits for a permission").And.Contains(".env");
+
+        report = await WaitAsync(report);
+        await Assert.That((string?)report["outcome"]).IsEqualTo("succeeded");
+        await Assert.That((string?)report["answer"]).IsEqualTo("done");
+        await Assert.That(Notes(report)).Contains("`read` for .env").And.Contains("asked a question").And.Contains("search the web");
+        await Assert.That(string.Concat(Model.Requests)).DoesNotContain("in-the-file");
+    }
+
+    /// <summary>A long answer costs the calling model its context, and half a character would break the text.</summary>
+    [Test]
+    public async Task Delegate_Should_Cut_A_Long_Answer_And_Say_So()
+    {
+        var report = await DelegateAsync("SAY " + new string('a', 7999) + "\U0001F600 the end");
+
+        await Assert.That((string?)report["answer"]).IsEqualTo(new string('a', 7999));
+        await Assert.That(Notes(report)).Contains("8009 characters");
+    }
+
+    /// <summary>
+    /// The user's background service gets the task and dies. The own OpenCode that follows lists the job of the dead one as running for ever, and the turn has no end.
+    /// </summary>
+    [Test]
+    public async Task Wait_Should_Report_An_Interrupted_Task_When_OpenCode_Has_Died()
     {
         using var service = await StartServiceAsync();
-        var report = await DelegateAsync("HOLD\nSAY late", waitSeconds: 0);
-        await Assert.That((string?)report["status"]).IsEqualTo("running");
+        var report = await DelegateAsync("CALL shell {\"command\":\"node -e \\\"setTimeout(()=>0,60000)\\\"\",\"description\":\"build\",\"background\":true}\nHOLD\nSAY late", waitSeconds: 0);
+        await Model.WaitUntilHeldAsync(_guard.Token);
 
         await EndAsync(service);
-        var broken = await CallToolAsync("wait", "session_id", (string?)report["session_id"]);
-        await Assert.That(Text(broken)).Contains("[opencode_unavailable]");
+        report = await WaitAsync(report);
+        await Assert.That((string?)report["status"]).IsEqualTo("idle");
+        await Assert.That((string?)report["outcome"]).IsEqualTo("interrupted");
+        await Assert.That(Notes(report)).Contains("OpenCode stopped").And.Contains("nothing runs any more");
         await Assert.That((string?)(await DelegateAsync("SAY here again"))["answer"]).IsEqualTo("here again");
+    }
+
+    /// <summary>OpenCode restarts its background service after an update, and the service goes on with its turns.</summary>
+    [Test]
+    public async Task Wait_Should_Bring_The_Answer_When_The_Background_Service_Restarts()
+    {
+        using var service = await StartServiceAsync();
+        var report = await DelegateAsync("HOLD\nSAY after the restart", waitSeconds: 0);
+        await Model.WaitUntilHeldAsync(_guard.Token);
+        await EndAsync(service);
+
+        var waiting = WaitAsync(report);
+        using var restarted = await StartServiceAsync();
+        Model.Release();
+        await Assert.That((string?)(await waiting)["answer"]).IsEqualTo("after the restart");
+        await EndAsync(restarted);
     }
 
     /// <summary>What the user has started goes on without this server.</summary>
@@ -153,6 +220,20 @@ public sealed class DelegationTests : IAsyncDisposable
 
     private async Task<JsonNode> WaitAsync(JsonNode report, int waitSeconds = 60) =>
         await ReadAsync(await CallToolAsync("wait", "session_id", (string?)report["session_id"], "wait_seconds", waitSeconds));
+
+    /// <summary>Reads the session again and again until its report has a field.</summary>
+    private async Task<JsonNode> ReadUntilAsync(JsonNode report, string field)
+    {
+        do
+        {
+            report = await ReadAsync(await CallToolAsync("result", "session_id", (string?)report["session_id"]));
+        }
+        while (report[field] is null);
+
+        return report;
+    }
+
+    private static string Notes(JsonNode report) => string.Join('\n', report["notes"]?.AsArray().Select(static note => (string?)note) ?? []);
 
     private static async Task<JsonNode> ReadAsync(CallToolResult result)
     {

@@ -29,7 +29,7 @@ internal sealed partial class DelegationTools(OpenCodeConnection connection, Pro
         [Description("Absolute path of the project to work in.")] string directory,
         [AIParameterName("wait_seconds"), Description("How long to wait for the answer, at most 3600.")] int waitSeconds = 60,
         CancellationToken cancellationToken = default) =>
-        UseAsync(client => StartAsync(client, prompt, directory, waitSeconds, cancellationToken), cancellationToken);
+        RunAsync(prompt, directory, waitSeconds, cancellationToken);
 
     /// <summary>Waits for a session that a call has left running.</summary>
     [McpServerTool(Name = "wait", Title = "OpenCode: wait for a session", ReadOnly = false, Destructive = false, Idempotent = true, OpenWorld = false)]
@@ -38,67 +38,105 @@ internal sealed partial class DelegationTools(OpenCodeConnection connection, Pro
         [AIParameterName("session_id"), Description("The session to wait for.")] string sessionId,
         [AIParameterName("wait_seconds"), Description("At most 3600.")] int waitSeconds = 110,
         CancellationToken cancellationToken = default) =>
-        UseAsync(client => WaitAsync(client, sessionId, waitSeconds, cancellationToken), cancellationToken);
+        ReportAsync(sessionId, waitSeconds, settles: true, cancellationToken);
+
+    /// <summary>Reads a session as it is now.</summary>
+    [McpServerTool(Name = "result", Title = "OpenCode: read a session", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false)]
+    [Description("Read an OpenCode session now, without waiting: its status, last answer and open requests. To wait for a running session, use `wait`.")]
+    public Task<SessionReport> ReadAsync(
+        [AIParameterName("session_id"), Description("The session to read.")] string sessionId,
+        CancellationToken cancellationToken = default) =>
+        ReportAsync(sessionId, waitSeconds: 0, settles: false, cancellationToken);
 
 #pragma warning restore MEAI001
 
-    private async Task<SessionReport> StartAsync(OpenCodeClient client, string prompt, string directory, int waitSeconds, CancellationToken cancellationToken)
+    private async Task<SessionReport> RunAsync(string prompt, string directory, int waitSeconds, CancellationToken cancellationToken)
     {
         if (!AbsolutePath().IsMatch(directory))
         {
             throw new McpException($"[invalid_arguments] `directory` must be an absolute path, not '{directory}'.");
         }
 
-        var created = await client.Sessions.CreateSessionAsync(new SessionCreateRequest
+        var client = await connection.GetAsync(cancellationToken).ConfigureAwait(false);
+        var created = await UseAsync(client, sessionId: null, () => client.Sessions.CreateSessionAsync(new SessionCreateRequest
         {
             Location = new LocationPublicRef { Directory = directory },
             Metadata = new Dictionary<string, JsonElement>(StringComparer.Ordinal)
             {
                 ["opencode_mcp"] = JsonElement.Parse($$"""{"created_by":"{{identity.Name}}","version":"{{identity.Version}}"}"""),
             },
-        }, cancellationToken: cancellationToken).ConfigureAwait(false);
-        var session = client.Sessions.GetSessionClient(created.Session.Id);
+        }, cancellationToken: cancellationToken)).ConfigureAwait(false);
+        var id = created.Session.Id;
+        var session = client.Sessions.GetSessionClient(id);
         try
         {
-            await session.PromptAsync(new SessionPromptRequest { Text = prompt }, cancellationToken: cancellationToken).ConfigureAwait(false);
+            await UseAsync(client, id, () => session.PromptAsync(new SessionPromptRequest { Text = prompt }, cancellationToken: cancellationToken)).ConfigureAwait(false);
         }
-        catch (OpenCodeApiException error) when (error.Error is LocationNotFoundError)
+        catch (McpException error) when (error.InnerException is OpenCodeApiException { Error: LocationNotFoundError })
         {
             // OpenCode creates a session in a directory that does not exist and says so only now.
-            await session.RemoveAsync(cancellationToken: cancellationToken).ConfigureAwait(false);
+            await UseAsync(client, id, () => session.RemoveAsync(cancellationToken: cancellationToken)).ConfigureAwait(false);
             throw new McpException($"[directory_not_found] OpenCode does not find the directory '{directory}'.", error);
         }
 
-        return await WaitAsync(client, created.Session.Id, waitSeconds, cancellationToken).ConfigureAwait(false);
+        return await ReportAsync(id, waitSeconds, settles: true, cancellationToken).ConfigureAwait(false);
     }
 
-    private async Task<SessionReport> WaitAsync(OpenCodeClient client, string sessionId, int waitSeconds, CancellationToken cancellationToken)
+    private async Task<SessionReport> ReportAsync(string sessionId, int waitSeconds, bool settles, CancellationToken cancellationToken)
     {
         var limit = TimeSpan.FromSeconds(Math.Clamp(waitSeconds, 0, LongestWait));
-        var ended = await new SessionWork(client, sessionId, time).WaitAsync(limit, cancellationToken).ConfigureAwait(false);
-        return await SessionReport.ReadAsync(client, sessionId, ended, cancellationToken).ConfigureAwait(false);
+        var notes = new List<string>();
+        if (waitSeconds > LongestWait)
+        {
+            notes.Add($"`wait_seconds` was cut to {LongestWait}.");
+        }
+
+        var start = time.GetTimestamp();
+        OpenCodeClient? first = null;
+        while (true)
+        {
+            var client = await connection.GetAsync(cancellationToken).ConfigureAwait(false);
+            if (first is not null && first != client)
+            {
+                notes.Add("OpenCode stopped during this call and was connected again. A turn that it did not finish is `interrupted`.");
+            }
+
+            try
+            {
+                return await UseAsync(client, sessionId, async () =>
+                {
+                    var work = new SessionWork(client, sessionId, new OpenRequests(client, settles, notes), time);
+                    var ended = await work.WaitAsync(limit - time.GetElapsedTime(start), cancellationToken).ConfigureAwait(false);
+                    return await SessionReport.ReadAsync(client, sessionId, work, ended, notes, time.GetUtcNow(), cancellationToken).ConfigureAwait(false);
+                }).ConfigureAwait(false);
+            }
+            catch (McpException error) when (first is null && error.InnerException is OpenCodeTransportException or ObjectDisposedException)
+            {
+                first = client;
+            }
+        }
     }
 
     /// <summary>Runs a call and says in its errors what the calling model can do.</summary>
-    private async Task<SessionReport> UseAsync(Func<OpenCodeClient, Task<SessionReport>> call, CancellationToken cancellationToken)
+    private async Task<T> UseAsync<T>(OpenCodeClient client, string? sessionId, Func<Task<T>> call)
     {
-        var client = await connection.GetAsync(cancellationToken).ConfigureAwait(false);
+        var session = sessionId is null ? "" : $" The session is {sessionId}.";
         try
         {
-            return await call(client).ConfigureAwait(false);
+            return await call().ConfigureAwait(false);
         }
         catch (Exception error) when (error is OpenCodeTransportException or ObjectDisposedException)
         {
-            connection.Forget(client);
-            throw new McpException("[opencode_unavailable] OpenCode does not answer any more: " + error.Message + " The next call connects again.", error);
+            connection.Doubt(client);
+            throw new McpException("[opencode_unavailable] OpenCode does not answer: " + error.Message + " The next call tries again." + session, error);
         }
         catch (OpenCodeApiException error) when (error.Error is SessionNotFoundError)
         {
-            throw new McpException("[session_not_found] OpenCode does not know this session.", error);
+            throw new McpException("[session_not_found] OpenCode does not know this session." + session, error);
         }
         catch (OpenCodeException error)
         {
-            throw new McpException("[opencode_error] " + error.Message, error);
+            throw new McpException("[opencode_error] " + error.Message + session, error);
         }
     }
 

@@ -69,7 +69,7 @@ public sealed class McpAppTests
 
     /// <summary>Each transport offers exactly the tools that work over it, and the connectivity probe has its safety metadata.</summary>
     [Test]
-    [Arguments(McpTransport.Stdio, new[] { "bootstrap_ping", "delegate", "wait" })]
+    [Arguments(McpTransport.Stdio, new[] { "bootstrap_ping", "delegate", "result", "wait" })]
     [Arguments(McpTransport.Http, new[] { "bootstrap_ping" })]
     public async Task Configure_Should_Register_Only_The_Tools_That_Work_When_Transport_Is_Selected(McpTransport mode, string[] expected)
     {

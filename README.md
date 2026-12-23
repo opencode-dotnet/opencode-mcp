@@ -16,8 +16,13 @@ The server's contract is to:
   endpoint that needs a token;
 - speak MCP revision `2026-07-28`, and over standard input and output also answer clients that start with the
   older handshake;
-- give a task to OpenCode with `delegate` and bring its answer back, with `wait` for longer ones, over standard input and
-  output. It uses the OpenCode background service of the user, or starts an OpenCode of its own;
+- give a task to OpenCode with `delegate` and bring its answer back, with `wait` for longer ones and `result` for a
+  look in between, over standard input and output. It uses the OpenCode background service of the user, or starts an
+  OpenCode of its own. Two things are missing for now:
+  - Nobody can answer OpenCode here. Its permission requests and questions are refused, OpenCode goes on without, and
+    the report says so.
+  - A question from an MCP server that OpenCode uses is not seen. The task stays `running` until you answer the question or
+    stop the task in OpenCode, which works only with the background service;
 - offer `bootstrap_ping`, a connectivity probe that returns
   `pong opencode-mcp <version>` and checks only the connection between the MCP client and this server,
   not OpenCode or a model provider; more tools are [planned](docs/architecture/tool-surface.md);
