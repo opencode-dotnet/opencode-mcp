@@ -93,4 +93,9 @@
   <ItemGroup>
     <AdditionalFiles Include="$(MSBuildThisFileDirectory)BannedSymbols.txt" Link="Properties/BannedSymbols.txt"/>
   </ItemGroup>
+
+  <!-- The code that ships takes its time from a TimeProvider, so that a test can move it. -->
+  <ItemGroup Condition="'$(MSBuildProjectName)' == 'OpenCode.Mcp' Or '$(MSBuildProjectName)' == 'OpenCode.Mcp.ServiceDefaults'">
+    <AdditionalFiles Include="$(MSBuildThisFileDirectory)BannedSymbols.Clock.txt" Link="Properties/BannedSymbols.Clock.txt"/>
+  </ItemGroup>
 </Project>

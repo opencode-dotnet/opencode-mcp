@@ -1,0 +1,8 @@
+# A CancellationTokenSource with a time stays allowed: it is the hang guard of a test.
+M:System.Threading.Tasks.Task.Delay(System.TimeSpan);Wait for the event that the test is about, not for time
+M:System.Threading.Tasks.Task.Delay(System.TimeSpan,System.Threading.CancellationToken);Wait for the event that the test is about, not for time
+M:System.Threading.Tasks.Task.Delay(System.Int32);Wait for the event that the test is about, not for time
+M:System.Threading.Tasks.Task.Delay(System.Int32,System.Threading.CancellationToken);Wait for the event that the test is about, not for time
+M:System.Threading.Thread.Sleep(System.TimeSpan);Wait for the event that the test is about, not for time
+M:System.Threading.Thread.Sleep(System.Int32);Wait for the event that the test is about, not for time
+T:System.Diagnostics.Stopwatch;A test does not measure time; give the product a TimeProvider that the test moves

@@ -51,13 +51,16 @@ policy in `slop-review.md`, so a new one needs the maintainer's approval.
   skips an analyzer only when all its diagnostics are off for the whole compilation. The repository
   has no `.globalconfig` until such a rule is proven on this build graph with the pinned analyzer;
   an entry is never borrowed from another repository.
-- `LangVersion=14.0` and `AnalysisLevel=10.0` are deliberate numeric pins. Never replace either
+- `LangVersion=15.0` and `AnalysisLevel=11.0` are deliberate numeric pins. Never replace either
   with `latest`. Future language changes move the numeric pin intentionally.
 - `GenerateDocumentationFile=true` is load-bearing because CLI builds do not report IDE0005
   consistently without it. Keep the adjacent guard comment in `Directory.Build.props`.
 - Analyzer package currency is manual. Since SDK 9, the build does not warn reliably when the
   pinned NetAnalyzers package falls behind the .NET SDK; deliberate analyzer-package updates own
   that comparison explicitly.
+- **No real time.** Code that ships takes its time from a `TimeProvider`: `BannedSymbols.Clock.txt` bans the direct ways.
+  Tests do not wait for time or measure it: `tests/BannedSymbols.Waits.txt` bans `Task.Delay`, `Thread.Sleep` and
+  `Stopwatch`. Each file says what it leaves out and why.
 - Repository-wide analyzer packages inherit into every project, and global warning escalation has
   no `WarningsNotAsErrors` escape. A project `NoWarn` row is a suppression; it would apply equally
   to build and format, so build mechanically owns enabled warning/error diagnostics from every
@@ -128,11 +131,15 @@ Slopwatch runs from the root tool manifest against the repository's own baseline
 excludes local scratch work because that is not repository-authored product surface. A failed,
 skipped, weakened, or unrun gate must be reported honestly.
 
+An agent gets Slopwatch's verdict also after each edit: from the hook in `.claude/settings.json` in Claude Code, and from
+the plugin `.opencode/plugins/slopwatch-gate.ts` in OpenCode. Both hand the report to the model. It covers all
+uncommitted changes, so a finding comes back until it is fixed. Neither blocks the edit or replaces the gate.
+
 The clone check runs the jscpd version pinned in `tools/jscpd/` over the C# files in `src/`
 and `tests/`; it needs Node.js with npm. `jscpd.json` holds the settings: copies of at
-least 50 tokens count, and using directives and argument guards do not. The script for each folder
-in `package.json` holds its ceiling as a percentage of duplicated lines. A pull request that raises
-a ceiling gives the reason.
+least 50 tokens count, and using directives and argument guards do not. `baseline.json` lists the known
+copies. A copy that is not in it fails the check, which names both places. A pull request that adds an entry gives the
+reason. Nobody writes the list new only to make the check green.
 
 The full gate is what CI runs. It runs locally only when a handoff asks for it or a CI failure
 needs reproducing. Any local test run, check or gate, runs on an otherwise idle machine: the

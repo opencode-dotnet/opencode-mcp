@@ -424,10 +424,15 @@ tmp/
 .scratchpad/
 
 # Local MCP client and coding-assistant configuration (per developer; never commit).
+# The two hooks that run Slopwatch after each edit are the exception.
 .agents/
-.claude/
+.claude/*
+!.claude/settings.json
 .mcp.json
-.opencode/
+.opencode/*
+!.opencode/plugins/
+.opencode/plugins/*
+!.opencode/plugins/slopwatch-gate.ts
 opencode.jsonc
 
 # Aspire CLI per-developer AppHost selection (regenerated locally; never commit)
