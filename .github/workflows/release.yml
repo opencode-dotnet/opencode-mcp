@@ -34,7 +34,6 @@ env:
   DOTNET_ADD_GLOBAL_TOOLS_TO_PATH: "false"
   TUNIT_DISABLE_ARTIFACT_UPLOAD: "true"
   PROJECT: src/OpenCode.Mcp/OpenCode.Mcp.csproj
-  OPENCODE_MCP_RUNTIME_PACKAGE: "true"
   VERSION: ${{ inputs.version }}
   REQUEST: '{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientInfo":{"name":"release","version":"1"},"io.modelcontextprotocol/clientCapabilities":{}}}}'
 
@@ -79,7 +78,8 @@ jobs:
           if ($env:PUBLISH -eq 'true' -and $tag) { throw "The tag v$env:VERSION exists already." }
           $login = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes("${env:GITHUB_ACTOR}:$env:KEY"))
           $feeds = @{ 'https://api.nuget.org/v3-flatcontainer' = @{}; 'https://nuget.pkg.github.com/opencode-dotnet/download' = @{ Authorization = "Basic $login" } }
-          foreach ($suffix in '', '.any', '.win-x64', '.win-arm64', '.linux-x64', '.linux-arm64', '.linux-musl-x64', '.linux-musl-arm64', '.osx-x64', '.osx-arm64') {
+          $platforms = (dotnet msbuild $env:PROJECT -getProperty:ToolPackageRuntimeIdentifiers).Split(';')
+          foreach ($suffix in @('') + @($platforms | ForEach-Object { ".$_" })) {
             foreach ($feed in $feeds.Keys) {
               $list = "$feed/opencodedotnet.mcp$suffix/index.json"
               $answer = Invoke-WebRequest $list -Headers $feeds[$feed] -SkipHttpErrorCheck
@@ -89,253 +89,18 @@ jobs:
             }
           }
 
-  build:
-    name: Build (${{ matrix.rid }})
+  packages:
+    name: Packages
     needs: check
-    runs-on: ${{ matrix.runner }}
-    timeout-minutes: 45
     permissions:
       contents: read
-    strategy:
-      fail-fast: false
-      matrix: &platforms
-        include:
-          - { rid: win-x64, runner: windows-2025 }
-          - { rid: win-arm64, runner: windows-11-arm }
-          # The build machine is the oldest Linux that the executable supports.
-          - { rid: linux-x64, runner: ubuntu-22.04 }
-          - { rid: linux-arm64, runner: ubuntu-22.04-arm }
-          - { rid: osx-x64, runner: macos-15-intel }
-          - { rid: osx-arm64, runner: macos-26 }
-    steps:
-      - *checkout
-      - *sdk
-      - name: Install the native compiler's prerequisites
-        if: runner.os == 'Linux'
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq clang zlib1g-dev
-      - name: Pack
-        run: |
-          dotnet pack $env:PROJECT -c Release -r ${{ matrix.rid }} -o packages
-          if ($LASTEXITCODE -ne 0) { throw 'The native package failed.' }
-          dotnet pack $env:PROJECT -c Release -o packages
-          if ($LASTEXITCODE -ne 0) { throw 'The root package failed.' }
-      - name: Install the package
-        run: |
-          $feed = '<configuration><packageSources><clear/><add key="packages" value="packages"/></packageSources></configuration>'
-          Set-Content local.config $feed
-          dotnet tool install OpenCodeDotNet.Mcp --version $env:VERSION --tool-path tool --configfile local.config --framework net10.0
-          if ($LASTEXITCODE -ne 0) { throw 'The installation failed.' }
-      - &find
-        name: Find the installed server
-        run: |
-          $server = @(Get-ChildItem tool/.store -Recurse -File | Where-Object Name -In 'OpenCode.Mcp', 'OpenCode.Mcp.exe')
-          if ($server.Count -ne 1) { throw "Expected one native server, found $($server.Count)." }
-          "OPENCODE_MCP_TEST_EXECUTABLE=$($server[0].FullName)" >> $env:GITHUB_ENV
-          'OPENCODE_MCP_TEST_EXPECT_NATIVE=true' >> $env:GITHUB_ENV
-      - &test
-        name: Test the installed server
-        run: dotnet test --project tests/OpenCode.Mcp.Tests/OpenCode.Mcp.Tests.csproj -c Release --treenode-filter "/*/*/ExecutableTests/*" --minimum-expected-tests 1
-      # The server stops when its input ends, so the input stays open until the answer is there.
-      - name: Start it with dnx
-        shell: bash
-        run: |
-          answer=$({ echo "$REQUEST"; sleep 30; } | dotnet dnx -v minimal "OpenCodeDotNet.Mcp@$VERSION" --configfile local.config --yes -- --transport stdio)
-          [[ $answer == *'"bootstrap_ping"'* ]] || { echo "Unexpected answer: $answer"; exit 1; }
-      - name: Start it on a Linux without .NET
-        if: runner.os == 'Linux'
-        shell: bash
-        run: |
-          answer=$({ echo "$REQUEST"; sleep 10; } | docker run --rm -i --network none -v "$(dirname "$OPENCODE_MCP_TEST_EXECUTABLE"):/server:ro" ubuntu:22.04 /server/OpenCode.Mcp)
-          [[ $answer == *'"bootstrap_ping"'* ]] || { echo "Unexpected answer: $answer"; exit 1; }
-      - name: Make the archive
-        run: |
-          $source = Split-Path $env:OPENCODE_MCP_TEST_EXECUTABLE
-          New-Item -ItemType Directory payload, archives | Out-Null
-          Copy-Item "$source/*" payload -Recurse -Exclude DotnetToolSettings.xml
-          Copy-Item LICENSE, THIRD-PARTY-NOTICES.md payload
-          Get-ChildItem payload -File | Where-Object BaseName -EQ 'OpenCode.Mcp' | Rename-Item -NewName { 'opencode-mcp' + $_.Extension }
-          if ($IsWindows) { Compress-Archive payload/* "archives/opencode-mcp-$env:VERSION-${{ matrix.rid }}.zip" }
-          else {
-            if (-not (Test-Path payload/opencode-mcp)) { Move-Item payload/OpenCode.Mcp payload/opencode-mcp }
-            chmod 755 payload/opencode-mcp
-            tar -czf "archives/opencode-mcp-$env:VERSION-${{ matrix.rid }}.tar.gz" -C payload .
-          }
-      - name: Upload the package and the archive
-        uses: actions/upload-artifact@v7
-        with:
-          name: platform-${{ matrix.rid }}
-          path: |
-            packages/*.${{ matrix.rid }}.*.nupkg
-            archives/*
-          if-no-files-found: error
-          retention-days: 7
-
-  # The glibc build cannot run on Alpine Linux, so these two are built and tested in Microsoft's Alpine images.
-  alpine:
-    name: Build (${{ matrix.rid }})
-    needs: check
-    runs-on: ${{ matrix.runner }}
-    timeout-minutes: 45
-    permissions:
-      contents: read
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { rid: linux-musl-x64, runner: ubuntu-24.04 }
-          - { rid: linux-musl-arm64, runner: ubuntu-24.04-arm }
-    defaults:
-      run:
-        shell: bash
-    steps:
-      - *checkout
-      - *sdk
-      - name: Pack
-        run: |
-          image="mcr.microsoft.com/dotnet/sdk:$(jq -r .sdk.version global.json)-alpine3.24-aot"
-          docker run --rm -v "$PWD:$PWD" -w "$PWD" -e PROJECT -e OPENCODE_MCP_RUNTIME_PACKAGE "$image" sh -euc '
-            dotnet pack "$PROJECT" -c Release -r ${{ matrix.rid }} -o packages
-            dotnet pack "$PROJECT" -c Release -o packages'
-          sudo chown -R "$USER" .
-      - name: Build the tests
-        run: dotnet build tests/OpenCode.Mcp.Tests/OpenCode.Mcp.Tests.csproj -c Release
-      - name: Install the package as a user does, test the installed server, and start it with dnx
-        run: |
-          echo "<configuration><packageSources><clear/><add key=\"packages\" value=\"$PWD/packages\"/></packageSources></configuration>" > local.config
-          docker run --rm -v "$PWD:$PWD" -e SOURCE="$PWD" -e VERSION -e REQUEST -e OPENCODE_MCP_TEST_EXPECT_NATIVE=true -e TUNIT_DISABLE_ARTIFACT_UPLOAD mcr.microsoft.com/dotnet/sdk:10.0-alpine sh -euc '
-            dotnet tool install -g OpenCodeDotNet.Mcp --version "$VERSION" --configfile "$SOURCE/local.config"
-            ask() { answer=$({ echo "$REQUEST"; sleep 30; } | "$@"); case $answer in *"\"bootstrap_ping\""*) ;; *) echo "Unexpected answer: $answer"; exit 1 ;; esac; }
-            ask ~/.dotnet/tools/opencode-mcp
-            ask dotnet dnx -v minimal "OpenCodeDotNet.Mcp@$VERSION" --configfile "$SOURCE/local.config" --yes -- --transport stdio
-            export OPENCODE_MCP_TEST_EXECUTABLE="$(find ~/.dotnet/tools/.store -type f -name OpenCode.Mcp)"
-            dotnet "$SOURCE/tests/OpenCode.Mcp.Tests/bin/Release/net10.0/OpenCode.Mcp.Tests.dll" --treenode-filter "/*/*/ExecutableTests/*" --minimum-expected-tests 1'
-      - name: Upload the package
-        uses: actions/upload-artifact@v7
-        with:
-          name: platform-${{ matrix.rid }}
-          # There is no archive. With one path alone the action would leave out the folder "packages".
-          path: |
-            packages/*.${{ matrix.rid }}.*.nupkg
-            archives/*
-          if-no-files-found: error
-          retention-days: 7
-
-  assemble:
-    needs: [build, alpine]
-    runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    permissions:
-      contents: read
-    steps:
-      - *checkout
-      - *sdk
-      - name: Download the platforms
-        uses: actions/download-artifact@v8
-        with:
-          pattern: platform-*
-          path: release
-          merge-multiple: true
-      - name: Pack for the .NET runtime, and the root package
-        run: |
-          dotnet pack $env:PROJECT -c Release -r any -p:PublishAot=false -o release/packages
-          if ($LASTEXITCODE -ne 0) { throw 'The package for the .NET runtime failed.' }
-          dotnet pack $env:PROJECT -c Release -o release/packages
-          if ($LASTEXITCODE -ne 0) { throw 'The root package failed.' }
-      - name: Check that the packages belong together
-        run: |
-          $ids = 'win-x64', 'win-arm64', 'linux-x64', 'linux-arm64', 'linux-musl-x64', 'linux-musl-arm64', 'osx-x64', 'osx-arm64', 'any' | ForEach-Object { "OpenCodeDotNet.Mcp.$_" }
-          $ids += 'OpenCodeDotNet.Mcp'
-          $found = (Get-ChildItem release/packages).Name | Sort-Object
-          if (Compare-Object $found ($ids | ForEach-Object { "$_.$env:VERSION.nupkg" })) { throw "Unexpected packages: $found" }
-          foreach ($name in $found) {
-            if ("$(unzip -p "release/packages/$name" '*.nuspec')" -notmatch "commit=`"$env:GITHUB_SHA`"") { throw "$name does not name the commit $env:GITHUB_SHA." }
-            if (Compare-Object (unzip -p "release/packages/$name" .mcp/server.json) (Get-Content src/OpenCode.Mcp/.mcp/server.json)) { throw "$name has another server.json." }
-          }
-          # NuGet.org lists the package as an MCP server by this type.
-          if ("$(unzip -p "release/packages/OpenCodeDotNet.Mcp.$env:VERSION.nupkg" '*.nuspec')" -notmatch 'packageType name="McpServer"') { throw 'The root package is not marked as an MCP server.' }
-      - name: Check that every file with libraries carries the license texts
-        run: |
-          $files = Get-ChildItem release/packages, release/archives | Where-Object Name -Match '(win|linux|linux-musl|osx)-(x64|arm64)|\.any\.'
-          if ($files.Count -ne 15) { throw "Expected 15 files, found $($files.Count)." }
-          $without = $files | Where-Object { -not ((($_.Extension -eq '.gz' ? (tar -tzf $_) : (unzip -Z1 $_)) -match '(^|/)licenses/.+/LICENSE')) }
-          if ($without) { throw "No license texts: $($without.Name)" }
-      - name: Install and start the package for the .NET runtime
-        run: |
-          Set-Content local.config '<configuration><packageSources><clear/><add key="packages" value="release/packages"/></packageSources></configuration>'
-          dotnet tool install OpenCodeDotNet.Mcp.any --version $env:VERSION --tool-path tool --configfile local.config --framework net10.0
-          if ($LASTEXITCODE -ne 0) { throw 'The installation failed.' }
-          "OPENCODE_MCP_TEST_EXECUTABLE=$PWD/tool/opencode-mcp" >> $env:GITHUB_ENV
-      - *test
-      # A machine without a native package gets this one. No such machine is here, so the root names no other.
-      - name: Let the SDK choose the package for the .NET runtime
-        shell: bash
-        run: |
-          mkdir choice && cp release/packages/OpenCodeDotNet.Mcp.any.*.nupkg choice/
-          OPENCODE_MCP_RUNTIME_PACKAGE=false dotnet pack "$PROJECT" -c Release -p:ToolPackageRuntimeIdentifiers=any -o choice
-          echo '<configuration><packageSources><clear/><add key="packages" value="choice"/></packageSources></configuration>' > choice.config
-          dotnet tool install OpenCodeDotNet.Mcp --version "$VERSION" --tool-path chosen --configfile choice.config
-          answer=$({ echo "$REQUEST"; sleep 10; } | chosen/opencode-mcp)
-          [[ $answer == *'"bootstrap_ping"'* ]] || { echo "Unexpected answer: $answer"; exit 1; }
-      - name: Add the install scripts and the checksums
-        run: |
-          Copy-Item packaging/install/install.sh, packaging/install/install.ps1 release/archives
-          cd release/archives
-          sha256sum -- * > ../SHA256SUMS
-          mv ../SHA256SUMS .
-          cat SHA256SUMS
-      - name: Upload the release
-        uses: actions/upload-artifact@v7
-        with:
-          name: release
-          path: release
-          if-no-files-found: error
-          retention-days: 7
-
-  scripts:
-    name: Install with the script (${{ matrix.rid }})
-    needs: assemble
-    runs-on: ${{ matrix.runner }}
-    timeout-minutes: 30
-    permissions:
-      contents: read
-    strategy:
-      fail-fast: false
-      matrix: *platforms
-    steps:
-      - *checkout
-      - *sdk
-      - &release
-        name: Download the release
-        uses: actions/download-artifact@v8
-        with:
-          name: release
-          path: release
-      - name: Install
-        run: |
-          if ($IsWindows) { release/archives/install.ps1 -InstallDir installed -AssetDir release/archives }
-          else { sh release/archives/install.sh --install-dir installed --data-dir data --asset-dir release/archives }
-          if ($LASTEXITCODE -ne 0) { throw 'The installation failed.' }
-          $server = $IsWindows ? 'installed/current/opencode-mcp.exe' : 'installed/opencode-mcp'
-          "OPENCODE_MCP_TEST_EXECUTABLE=$PWD/$server" >> $env:GITHUB_ENV
-          'OPENCODE_MCP_TEST_EXPECT_NATIVE=true' >> $env:GITHUB_ENV
-      - *test
-      - name: Uninstall
-        run: |
-          if ($IsWindows) { release/archives/install.ps1 -InstallDir installed -Uninstall }
-          else { sh release/archives/install.sh --install-dir installed --data-dir data --uninstall }
-          if ($LASTEXITCODE -ne 0) { throw 'The removal failed.' }
-          $left = Get-ChildItem installed, data -Recurse -Force -ErrorAction SilentlyContinue
-          if ($left) { throw "Left behind: $left" }
-      - name: Test the install script
-        run: tests/install/install-test.ps1 -Assets release/archives
-      - name: Test the install script in Windows PowerShell 5.1
-        if: runner.os == 'Windows'
-        shell: powershell
-        run: tests/install/install-test.ps1 -Assets release/archives
+    uses: ./.github/workflows/packages.yml
+    with:
+      symbols: ${{ inputs.publish }}
 
   github-packages:
     if: inputs.publish
-    needs: scripts
+    needs: packages
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     environment: release
@@ -347,7 +112,12 @@ jobs:
     steps:
       - *checkout
       - *sdk
-      - *release
+      - &release
+        name: Download the release
+        uses: actions/download-artifact@v8
+        with:
+          name: release
+          path: release
       - name: Push the platform packages, then the root package
         env:
           KEY: ${{ github.token }}
@@ -364,7 +134,7 @@ jobs:
   acquire:
     name: Install from GitHub Packages (${{ matrix.rid }})
     if: inputs.publish
-    needs: github-packages
+    needs: [packages, github-packages]
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 30
     permissions:
@@ -372,7 +142,7 @@ jobs:
       packages: read
     strategy:
       fail-fast: false
-      matrix: *platforms
+      matrix: ${{ fromJSON(needs.packages.outputs.platforms) }}
     steps:
       - *checkout
       - *sdk
@@ -387,8 +157,14 @@ jobs:
           $code = $LASTEXITCODE
           Remove-Item $config
           if ($code -ne 0) { throw 'The installation failed.' }
-      - *find
-      - *test
+      - name: Find the installed server
+        run: |
+          $server = @(Get-ChildItem tool/.store -Recurse -File | Where-Object Name -In 'OpenCode.Mcp', 'OpenCode.Mcp.exe')
+          if ($server.Count -ne 1) { throw "Expected one native server, found $($server.Count)." }
+          "OPENCODE_MCP_TEST_EXECUTABLE=$($server[0].FullName)" >> $env:GITHUB_ENV
+          'OPENCODE_MCP_TEST_EXPECT_NATIVE=true' >> $env:GITHUB_ENV
+      - name: Test the installed server
+        run: dotnet test --project tests/OpenCode.Mcp.Tests/OpenCode.Mcp.Tests.csproj -c Release --treenode-filter "/*/*/ExecutableTests/*" --minimum-expected-tests 1
 
   nuget:
     if: inputs.publish

@@ -217,32 +217,8 @@ runs uses `--no-build --treenode-filter "/*/*/ExecutableTests/*" --minimum-expec
 under `artifacts/test-results/native/<RID>/`, `TUNIT_DISABLE_ARTIFACT_UPLOAD=true`, and the session
 timeout/hang-dump options below. Test-runner preparation and native compilation are sequential.
 
-Review the warning scan, effective properties, native export inspection, executable digest,
-complete payload inventory, archive round trip and all three test totals. Native acceptance before
-queue entry requires all six same-run manifest receipts, matching common build inputs and the
-two Linux runtime-independence proofs. It is separate from `CI result`; it adds no required check
-or dependency to that job. Local Windows evidence proves neither hosted execution nor Linux/macOS
-support, package acquisition or installation.
-
-The `Native` workflow uses prepare → Linux builder/Windows/macOS build jobs → Linux host proof
-jobs → native validation. After native validation, `packages` builds and checks the complete feed;
-independently, `release-assets` assembles the release asset set. The release-assets
-job has a 30-minute guard and uses the preparation job's exact SDK. Other job guards are 30 minutes
-for preparation and validation, 150 minutes for builds, and 90 minutes for Linux proof and packages. Every step invoking tests has a 35-minute guard; tool-owned test processes have a
-30-minute outer guard around the 25-minute session bound. Listing steps have a five-minute guard
-and do not rerun tests. All test invocations disable TUnit's automatic artifact upload and use unique
-phase result directories. Every job owns `DOTNET_INSTALL_DIR` under `runner.temp`; Windows sets
-`TEMP` and `TMP` there before SDK setup. Linux proof runs on hosts, not in the builder container,
-and executes downloaded binaries only from the verified extracted tar.
-
-Every `native-*` artifact has 90-day retention on `workflow_dispatch` runs and seven-day retention
-otherwise. This includes evidence, symbols, test results and release assets; upload failures remain blocking. Artifact names are unique per job/per RID.
-Completed receipts are uploaded only after successful proof; validation downloads each RID's evidence
-into its own directory, has no `always()` override and starts only when all needed jobs succeed.
-The Native workflow prebuilds the file-based entry in a normal step before tests.
-The validation success and its log establish the complete-set result; no preparation file, index
-file or separate job-result input stands in for that dependency graph. The native workflow must be
-green at the pull request's head before queue entry, including hosted parsing and all six RIDs.
+Local Windows evidence proves neither hosted execution nor Linux or macOS support, package acquisition or installation.
+No workflow runs these commands; [`packages.yml`](#publication-pass) proves the platforms.
 
 ### Package pass
 
@@ -253,13 +229,9 @@ dotnet run tools/native.cs -- pack-root --receipts artifacts/native-receipts --f
 ```
 
 It packs the root and refuses a feed that is incomplete or does not match the evidence; see the
-[complete feed](../architecture/hosting-and-packaging.md#root-package-and-complete-local-feed). The `packages`
-job does the same with its own run's six completed artifacts. Native
-validation, `packages` and the release-asset assembly must succeed at the pull request's head before queue
-entry. `CI result` remains the only required check.
+[complete feed](../architecture/hosting-and-packaging.md#root-package-and-complete-local-feed).
 
-Installing and starting the packages is proven by a dry run of `release.yml` (Publication pass). A
-maintainer can do it by hand:
+`packages.yml` proves that the packages install and start (Publication pass). A maintainer can do it by hand:
 
 ```text
 dotnet dnx -v minimal OpenCodeDotNet.Mcp@<version> --configfile <config> --yes -- --transport stdio
@@ -272,21 +244,14 @@ first. The second command carries `--framework net10.0` because without it, on W
 the SDK asks for the x64 apphost pack, which that folder cannot supply. Set
 `DOTNET_ADD_GLOBAL_TOOLS_TO_PATH=false` for the command, so that it leaves the user's PATH alone.
 
-Release-asset acceptance requires the complete output of the
-[`assets` subcommand](../architecture/hosting-and-packaging.md#verification-tool-and-evidence): six
-version-named archives, `install.sh`, `install.ps1` and `SHA256SUMS`.
-The pull request's hosted `Native` run proves assembly and upload, not publication, installer
-behaviour or a live-channel download. Dispatch retention is confirmed on an authorized manual
-candidate run.
-
 ### Installer pass
 
 `tests/install/install-test.ps1` tests both install scripts as a user runs them, with the archives of one
-release. It runs on all six platforms in the Native workflow and in `release.yml`, on Windows in PowerShell 7
-and in Windows PowerShell 5.1. Its cases: install, install again, a wrong checksum, upgrade, PATH on
-request, a foreign command, uninstall, a damaged archive, the script through a pipe, a script that was cut off,
-an unsupported machine or option, a PATH entry for our folder that the user had already, the rests of a run that was
-stopped halfway, and on Linux and macOS a PATH that cannot be changed.
+release. It runs on all six platforms in `packages.yml`, on Windows in PowerShell 7 and in Windows PowerShell
+5.1. Its cases: install, install again, a wrong checksum, upgrade, PATH on request, a foreign command, uninstall, a
+damaged archive, the script through a pipe, a script that was cut off, an unsupported machine or option, a PATH entry
+for our folder that the user had already, the rests of a run that was stopped halfway, and on Linux and macOS a PATH
+that cannot be changed.
 
 **It changes the PATH of its user, on Windows in the real registry. So it runs only on a GitHub-hosted runner,
 and refuses to start anywhere else before it writes anything.** There is no switch to override that. It compares
@@ -297,61 +262,37 @@ writes the PATH itself: it puts the entry of the user there and takes exactly th
 The test looks only at what a user can see, so it holds for any version of the scripts. A new behaviour of a
 script gets a case, and a defect planted for that case has to fail it.
 
-Pinned ShellCheck and PSScriptAnalyzer check both scripts in the Native workflow. The installer and linter jobs
-must succeed at the pull request's head before queue entry. The
+Pinned ShellCheck and PSScriptAnalyzer check both scripts in the lint job of CI. The
 [install-script contract](../architecture/hosting-and-packaging.md#install-scripts) owns options, layout,
 messages and version identity.
 
 ### Publication pass
 
-`release.yml` proves what it publishes in the same run:
+`packages.yml` builds and proves the packages and the archives. CI calls it for each pull request with code, and `release.yml`
+for a publication, so a pull request proves what a release proves:
 
 - **On each of the six platforms:** the native package installs from a local folder, `ExecutableTests` pass on
   the installed server, and `dotnet dnx` starts it. The Linux ones are built on Ubuntu 22.04, the oldest Linux that
-  they support, and also start in a plain Ubuntu 22.04 container without .NET.
+  they support, and also start in a plain Ubuntu 22.04 container without .NET. On all six, no library lies beside the
+  server, so it is really native.
 - **On Alpine Linux, x64 and Arm64:** the same for the two musl packages, installed with `dotnet tool install -g` in
   Microsoft's image with SDK 10.
 - **Once:** the package for the .NET runtime installs by its own name, and `ExecutableTests` pass on it. It also starts
-  when the SDK chooses it. The ten packages are complete, have the version, carry
+  when the SDK chooses it. The packages are exactly those that the project file lists, have the version, carry
   `server.json`, and name the commit of the run. Every package and archive with libraries in it has their
-  license texts.
+  license texts. `THIRD-PARTY-NOTICES.md` names exactly the libraries of each package, or the pack fails.
 - **On each of the six platforms, from the final files:** the install script installs the archive, `ExecutableTests` pass
   on the installed command, the removal leaves nothing, and the installer pass succeeds.
+
+`release.yml` adds after that:
+
 - **After the push to GitHub Packages:** the package installs from there on all six platforms, and `ExecutableTests`
   pass again. NuGet.org comes only then.
 - **After the GitHub release, on Linux and Windows:** the commands of the README install and start the server: the
   script, the global tool and `dotnet dnx` from NuGet.org.
 
-A dry run does the first three and publishes nothing. The [publication procedure](workflow.md#publication-procedure)
+A dry run of `release.yml` stops before the first push. The [publication procedure](workflow.md#publication-procedure)
 owns the order and the approvals.
-
-### Linux builder verification
-
-The builder recipe and publication contract are owned by
-`../architecture/hosting-and-packaging.md`. On a local amd64 Docker host, verify the recipe once
-without registry login or push:
-
-```text
-docker buildx build --load --platform linux/amd64 -f docker/linux-builder.Dockerfile -t opencode-mcp-linux-builder:local-check .
-docker run --rm opencode-mcp-linux-builder:local-check pwsh -NoProfile -Version
-docker image rm opencode-mcp-linux-builder:local-check
-```
-
-Require every exit code to be zero and confirm the local tag is gone. The Dockerfile prints and
-checks the architecture, glibc 2.35, compiler, linker, pinned PowerShell version, Git and curl; any
-failed probe fails the build. The separate container command must return the recipe's PowerShell
-version. This check proves only the local amd64 builder, not arm64 or native product execution.
-
-Dispatch `linux-builder.yml` only from approved source on `master`. Its build
-matrix checks OS/process architecture and `uname -m` before native builds; both legs must succeed
-before index merge. Only the build and merge jobs have `packages: write`, alongside `contents: read`;
-the workflow default is `contents: read`. Build jobs are bounded to 30 minutes and merge to 5 minutes.
-Intermediate digest artifacts and one consolidated run-evidence artifact have seven-day retention.
-The latter and the step summary contain the index digest, both runtime platform digests, source
-commit and `docker buildx imagetools inspect` output. Upload failures block success. Review that
-evidence, then confirm anonymous access to the public index and both platform images before using
-the index digest in native verification. A local build is not hosted arm64 or publication evidence.
-This dispatch is separate from `CI result` and does not change that check's dependencies.
 
 ### Focused executable checks
 
@@ -415,15 +356,19 @@ This is the decided CI contract; `../ROADMAP.md` records whether it is in place.
 - **Triggers.** Pull requests and merge-queue entries (`merge_group`) always start the workflow,
   with no path filter, so the required check reports on every change. Pushes to the default branch
   ignore Markdown and `LICENSE`. A commit never carries `[skip ci]`.
-- **Changes job.** A `changes` job classifies the diff. A change limited to Markdown and `LICENSE`
-  skips the lint and build/test jobs inside the run instead of skipping the run, which would leave
+- **Changes job.** A `changes` job classifies the diff. A change limited to Markdown
+  skips the lint, build/test and packages jobs inside the run instead of skipping the run, which would leave
   the required check missing. Pull requests compare their synthetic merge ref with its first
   parent; merge groups compare with their declared base, including preceding queue entries.
   Git supplies NUL-separated paths with rename detection disabled, so a source-to-Markdown rename
-  still selects code. Only an ordinal `.md` suffix or the exact root `LICENSE` path is exempt.
+  still selects code. Only an ordinal `.md` suffix is exempt, and not for `THIRD-PARTY-NOTICES.md` and
+  `packaging/README.md`: they go into the packages, so a change of them can break the pack.
 - **Lint job.** One Linux job restores the local tools, runs Slopwatch, the clone check, the
-  Release build with the analyzer wall, both format passes, and the "Verify native tool entry"
-  step (the separate file-app build and empty-receipt smoke).
+  Release build with the analyzer wall, both format passes, the "Verify native tool entry"
+  step (the separate file-app build and empty-receipt smoke), and the linters of the install scripts.
+- **Packages job.** A pull request with code runs [`packages.yml`](#publication-pass). The merge queue and `master` do not:
+  the release builds everything again. It gets no permission but `contents: read`; that is why it is a file of its own and not
+  a call of `release.yml`.
 - **Aspire home input.** Lint and build/test supply an owned `ASPIRE_HOME` under each job's temporary
   directory before building or testing the solution, and retain it through that job's tests. Dashboard
   data stays beneath that home. The AppHost SDK's normal build acquires its paired CLI bundle
@@ -479,21 +424,18 @@ This lists tests without executing them again. Both steps disable TUnit artifact
 
 `CI result` first requires `Changes` to succeed. The check accepts only the passing combinations below.
 
-| Changes result | Code output | Lint result | Build/test result | Verdict |
-|---|---|---|---|---|
-| `success` | `true` | `success` | `success` | Pass |
-| `success` | `false` | `skipped` | `skipped` | Pass |
-| Any other combination | | | | Fail |
+| Event | Changes result | Code output | Lint result | Build/test result | Packages result | Verdict |
+|---|---|---|---|---|---|---|
+| `pull_request` | `success` | `true` | `success` | `success` | `success` | Pass |
+| Any other | `success` | `true` | `success` | `success` | `skipped` | Pass |
+| Any | `success` | `false` | `skipped` | `skipped` | `skipped` | Pass |
+| Any other combination | | | | | | Fail |
 
 Review workflow syntax before submission and require hosted parse validation; a local build does
 not parse workflow YAML.
 
 A prerequisite that is missing or coverage that is unavailable is a visible blocker, never a silent
-skip and never a green support claim. Native and package lanes are a separate manifest-driven
-workflow over the six approved RIDs; `../architecture/hosting-and-packaging.md` owns it.
-Its release-asset acceptance and event-dependent retention follow the
-[native staging and package-pass rules](#native-verification-and-staging) above; managed CI's
-triggers, permissions and retention are unchanged.
+skip and never a green support claim.
 
 ### Session timeout and hang dump
 
