@@ -12,8 +12,8 @@ executable that needs no installed .NET runtime.
 
 The server's contract is to:
 
-- run over standard input and output by default, or as a loopback-only Streamable HTTP endpoint on
-  request;
+- run over standard input and output by default, or on request as a loopback-only Streamable HTTP
+  endpoint that needs a token;
 - speak MCP revision `2026-07-28`, and over standard input and output also answer clients that start with the
   older handshake;
 - offer, for now, one MCP tool, `bootstrap_ping`, a connectivity probe that returns
@@ -180,23 +180,36 @@ connectivity only; it does not contact OpenCode or a model provider.
 
 ### Local Streamable HTTP
 
+HTTP needs a token, because other accounts on the same machine can reach a loopback address too. Choose a random value
+and set it in the shell that starts the server:
+
+```sh
+export OPENCODE_MCP_HTTP_TOKEN="$(openssl rand -hex 32)"
+```
+
+```powershell
+$env:OPENCODE_MCP_HTTP_TOKEN = [guid]::NewGuid().ToString('N')
+```
+
+Then start the server, and let the client send the header `Authorization: Bearer <token>` with the same value:
+
 ```text
 dotnet ./src/OpenCode.Mcp/bin/Release/net10.0/OpenCode.Mcp.dll --transport http --urls http://127.0.0.1:0 --environment Development
 ```
 
 Port `0` requests an available port. Read the actual address from the `Now listening on:` lifetime
 log on standard error and append `/mcp` for the client's Streamable HTTP endpoint. The endpoint is
-stateless and uses the same protocol and tool as stdio. `/health` and `/alive` are available only in
-Development; without that environment they return 404. Ctrl+C stops the host.
+stateless and uses the same protocol and tool as stdio. `/health` and `/alive` exist only in
+Development and need no token there. Ctrl+C stops the host.
 
-HTTP is loopback-only, without authentication or a CORS policy. Host and Origin checks apply to
-every request; a missing Origin is allowed. Do not expose the endpoint through a public proxy or
-tunnel. See [local HTTP exposure](docs/architecture/server-and-transports.md#local-http-exposure)
+A request without the right token gets HTTP 401. The server does not log the token. HTTP is loopback-only and has no
+CORS policy. Host and Origin checks apply to every request; a missing Origin is allowed. Do not expose the endpoint
+through a public proxy or tunnel. See [local HTTP exposure](docs/architecture/server-and-transports.md#local-http-exposure)
 for accepted listening addresses and headers, defaults, and refusal responses.
 
-An invalid transport selector writes a diagnostic naming `stdio` and `http` to standard error and
-exits with code 2 before creating a host. Values are case-sensitive; use the separate-token
-`--transport http` spelling, not `--transport=http`. Other startup failures are not selector refusals.
+An invalid transport selector, or HTTP without a usable token, writes one line that says what to change to standard
+error and exits with code 2 before creating a host. Selector values are case-sensitive; write `--transport http` as two
+arguments, not `--transport=http`. Other startup failures are not refusals of this kind.
 
 ## Build and run a local native executable
 
@@ -214,7 +227,7 @@ another. The folder then has the server, `OpenCode.Mcp` or `OpenCode.Mcp.exe`, a
 Launch the server directly with `--transport stdio`, or with
 `--transport http --urls http://127.0.0.1:0 --environment Development` for HTTP. For a local MCP client, set the command
 to the absolute path of the server and the arguments to `--transport`, `stdio`. The server needs no .NET runtime. The
-transports, protocol and HTTP restrictions are the same as above. A local build is not an official release.
+transports, protocol, token and HTTP restrictions are the same as above. A local build is not an official release.
 
 ## Developing
 
@@ -231,8 +244,10 @@ dotnet tool run aspire wait mcp --apphost src/OpenCode.Mcp.AppHost/OpenCode.Mcp.
 dotnet tool run aspire describe mcp --apphost src/OpenCode.Mcp.AppHost/OpenCode.Mcp.AppHost.csproj --format Json --non-interactive
 ```
 
-Use the discovered `http` authority plus `/mcp`; no port is fixed. This starts only the MCP product,
-not OpenCode or a model provider. Stop the run you started when finished:
+Use the discovered `http` authority plus `/mcp`; no port is fixed. The AppHost makes a new token for each run, and the
+Aspire CLI does not show it. To connect a client, set your own value in the environment variable
+`Parameters__mcp_http_token` before `aspire start`. This starts only the MCP product, not OpenCode or a model provider.
+Stop the run you started when finished:
 
 ```text
 dotnet tool run aspire stop --apphost src/OpenCode.Mcp.AppHost/OpenCode.Mcp.AppHost.csproj --non-interactive

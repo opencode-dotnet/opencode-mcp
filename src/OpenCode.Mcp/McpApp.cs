@@ -15,10 +15,14 @@ public static class McpApp
     /// <param name="overrideServices">Optional replacements applied after production registrations.</param>
     /// <returns>The launcher, ready to validate arguments and run the selected host.</returns>
     /// <exception cref="ArgumentNullException">The error writer is null.</exception>
-    public static McpApplication CreateApplication(TextWriter errors, Action<IServiceCollection>? overrideServices = null)
+    public static McpApplication CreateApplication(TextWriter errors, Action<IServiceCollection>? overrideServices = null) =>
+        CreateApplication(errors, overrideServices, Environment.GetEnvironmentVariable);
+
+    internal static McpApplication CreateApplication(
+        TextWriter errors, Action<IServiceCollection>? overrideServices, Func<string, string?> environment)
     {
         ArgumentNullException.ThrowIfNull(errors);
-        return new McpApplication(new McpHostFactory(overrideServices), errors);
+        return new McpApplication(new McpHostFactory(overrideServices), errors, environment);
     }
 
     /// <summary>Configures the selected MCP transport and shared services, applying caller overrides last.</summary>

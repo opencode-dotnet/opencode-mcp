@@ -17,7 +17,8 @@ its command-line arguments before it composes any host.
   no selector the server runs in stdio mode, so a package launch never opens an HTTP listener by
   accident.
 - `--transport http` runs the MCP server as a local Streamable HTTP endpoint. The AppHost selects
-  this mode (`hosting-and-packaging.md`).
+  this mode (`hosting-and-packaging.md`). It needs a token in `OPENCODE_MCP_HTTP_TOKEN`. Stdio does not read that
+  variable.
 
 The selector is the token `--transport` followed by exactly one value, `stdio` or `http`, both
 matched ordinally. The selector refuses an unknown value (including a different casing such as
@@ -26,10 +27,10 @@ matched ordinally. The selector refuses an unknown value (including a different 
 configuration. Every other argument passes to the host unchanged, as a read-only snapshot with the
 transport pair removed.
 
-A refused selection fails before any listener starts or any protocol input is read: the process
-writes a diagnostic that names the permitted values to standard error, writes nothing to standard
-output, and exits with code 2. Selection is a stateless policy (`TransportSelector`), a static class
-that is not registered in the container (`../engineering/coding-style.md`).
+A refused selection, and HTTP without a usable token, fail before any listener starts or any protocol input is read: the
+process writes one line that says what to change to standard error, writes nothing to standard output, and exits with
+code 2. That line names the variable and never repeats its value. Both are stateless policies (`TransportSelector`,
+`HttpAuthorizationPolicy`), static classes that are not registered in the container (`../engineering/coding-style.md`).
 
 ## Host composition
 
@@ -45,9 +46,9 @@ product ships no `appsettings.json`; configuration comes only from environment v
 command-line arguments.
 
 The entry point hands `Console.Error` to `McpApp.CreateApplication`, which constructs the launcher
-directly from `McpHostFactory` (carrying the optional host override) and the error writer. There is
-no launcher container. `McpApplication.RunAsync` parses before calling `IMcpHostFactory.Create`;
-its `ArgumentException` catch covers only the selector, not factory creation or host execution.
+directly from `McpHostFactory` (carrying the optional host override), the error writer and the reader of environment
+variables. There is no launcher container. `McpApplication.RunAsync` checks the selector and the token before it calls
+`IMcpHostFactory.Create`; its catch covers only these two checks, not factory creation or host execution.
 Those failures propagate. The generic-host `RunAsync` extension owns shutdown and host disposal,
 awaiting asynchronous disposal where supported; the launcher returns zero after it completes.
 
@@ -98,8 +99,14 @@ The HTTP mode is a local development and integration endpoint. It is never a pub
   non-origin URI values are refused with an empty HTTP 403. The check covers every request,
   including MCP path variants and the Development health endpoints.
   Accepting an Origin or its absence is not authentication.
+- **Token.** After the Host and Origin checks, every request needs the header `Authorization: Bearer <token>` with the
+  value of `OPENCODE_MCP_HTTP_TOKEN`, on every path and with every method. Without it the answer is an empty HTTP 401
+  with `WWW-Authenticate: Bearer`, and with a wrong token `Bearer error="invalid_token"`, before the MCP handler reads
+  the body. The server keeps only the SHA-256 digest of the token, compares in constant time, and never logs or traces
+  the value. The only exceptions are the exact paths `/health` and `/alive` in Development.
+  This is not the authorization of the MCP specification, which is OAuth with an authorization server and optional;
+  the server does not claim it (`../adr/0001-local-http-authentication.md`).
 - **No CORS.** The server registers no CORS policy and sends no permissive CORS header.
-- **No production authentication** is part of the HTTP mode.
 - **Health endpoints.** `/health` and `/alive` come from the standard ServiceDefaults and exist only
   in the Development environment; outside it they are absent.
 
@@ -117,7 +124,7 @@ The MCP server is built for MCP revision `2026-07-28`, through the MCP C# SDK.
 - Discovery is optional in the specification. This product's test contract requires it, and
   requires discovery to report the server identity, version, and capabilities.
 - Out of scope: legacy SSE, stateful compatibility sessions, the Apps and Tasks extensions,
-  sampling, roots, subscriptions, and production authentication.
+  sampling, roots, subscriptions, and OAuth.
 - Protocol JSON uses the MCP C# SDK's generated serialization metadata. A product type that crosses
   the protocol later brings its own source-generated metadata through the effective serializer
   options; there is no reflection fallback.

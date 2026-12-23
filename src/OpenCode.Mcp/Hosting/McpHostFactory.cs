@@ -17,6 +17,7 @@ public sealed class McpHostFactory : IMcpHostFactory
     /// <param name="options">The validated transport and remaining host arguments.</param>
     /// <returns>An unstarted host whose caller owns execution and disposal.</returns>
     /// <exception cref="ArgumentNullException">The options are null.</exception>
+    /// <exception cref="ArgumentException">HTTP launch options have no credential.</exception>
     /// <exception cref="InvalidOperationException">HTTP configuration violates the local endpoint boundary.</exception>
     public IHost Create(LaunchOptions options)
     {
@@ -32,6 +33,7 @@ public sealed class McpHostFactory : IMcpHostFactory
             return host.Build();
         }
 
+        var token = options.HttpToken ?? throw new ArgumentException("HTTP launch options need a Bearer token.", nameof(options));
         var builder = WebApplication.CreateSlimBuilder(new WebApplicationOptions
         {
             Args = [.. options.HostArguments],
@@ -52,6 +54,19 @@ public sealed class McpHostFactory : IMcpHostFactory
             if (!HttpEndpointPolicy.IsAllowedOrigin(context.Request.Headers.TryGetValue("Origin", out var origin) ? origin.ToString() : null))
             {
                 context.Response.StatusCode = StatusCodes.Status403Forbidden;
+                return Task.CompletedTask;
+            }
+
+            return next(context);
+        });
+        var development = app.Environment.IsDevelopment();
+        app.Use((context, next) =>
+        {
+            if (HttpAuthorizationPolicy.RequiresAuthorization(context.Request.Path, development)
+                && !HttpAuthorizationPolicy.IsAuthorized(context.Request.Headers.Authorization, token))
+            {
+                context.Response.StatusCode = StatusCodes.Status401Unauthorized;
+                context.Response.Headers.WWWAuthenticate = HttpAuthorizationPolicy.Challenge(context.Request.Headers.Authorization);
                 return Task.CompletedTask;
             }
 

@@ -343,7 +343,7 @@ restore it. A proof counts only when:
 5. a test run that prints no total, or a total of 0, is not a result.
 
 This product's critical rules are the transport-selector refusals, the loopback-only HTTP
-endpoints, and protocol-only standard output in stdio mode.
+endpoints, the token that every HTTP request needs, and protocol-only standard output in stdio mode.
 
 Mutation-tool scores are advisory. A tool that compiles mutants without the analyzer wall reports
 kills that the real build would reject, so its results are replayed through the full build before

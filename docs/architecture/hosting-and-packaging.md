@@ -106,6 +106,8 @@ authority therefore reaches the product's Host and Origin checks directly, witho
 rewriting or a test-only Host override. Forwarded-header injection is disabled; that annotation
 governs publishing, not Origin validation. Aspire also adds the hidden, explicit-start
 `mcp-rebuilder` infrastructure resource; the tests require it never to start.
+The secret parameter `mcp-http-token` gives the server its token (`OPENCODE_MCP_HTTP_TOKEN`). Aspire makes a new value
+for each run, unless `Parameters:mcp-http-token` is configured.
 The AppHost starts no OpenCode server process, model provider, database, cache, container, or cloud
 service. Endpoints are discovered, not hardcoded.
 

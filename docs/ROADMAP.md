@@ -20,10 +20,7 @@ You can install the server on six platforms, start it over stdio or HTTP, and ch
 
 ## Next, in order
 
-1. **A smaller repository.** One release workflow builds, tests and publishes the same files. The machinery that it
-   replaces goes. Every way to get the server stays, and a package for the .NET runtime comes for platforms without a
-   native build.
-2. **The tools for OpenCode.** They use the published OpenCode .NET SDK.
+1. **The tools for OpenCode.** They use the published OpenCode .NET SDK.
    - `delegate` gives OpenCode a task, in a new or an existing session. It can work in a Git worktree of its own, or
      read only.
    - `wait` returns when the work is finished, background jobs included.
@@ -31,7 +28,7 @@ You can install the server on six platforms, start it over stdio or HTTP, and ch
    - `cancel` stops a session with its subagents and jobs.
    - `reply` answers a permission request or a question, if you allow the agent to do that.
    - `sessions` and `catalog` list sessions, agents and models.
-3. **The first preview with these tools.** Before it, real models try the tool descriptions.
+2. **The first preview with these tools.** Before it, real models try the tool descriptions.
 
 ## Later
 

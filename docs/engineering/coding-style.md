@@ -67,8 +67,8 @@ for a pile of static steps.
 - **DI-first composition.** Every executable has exactly one composition root. The MCP server's is
   `McpApp`: `Configure` composes each host's container and applies caller overrides last;
   `CreateApplication` constructs the launcher directly from the host factory, carrying the optional
-  override, and the error writer. No DI container exists outside the hosts: the launcher has two
-  collaborators, and a second container would duplicate the hosts' registrations; ASP0000 flags
+  override, the error writer and the reader of environment variables. No DI container exists outside the hosts: the
+  launcher has three collaborators, and a second container would duplicate the hosts' registrations; ASP0000 flags
   building one in a web project. Commands, hosts
   and services receive dependencies through constructors — no service locators, no static mutable
   state, and no behavior on static classes beyond the stateless policies above. The static
@@ -87,7 +87,7 @@ for a pile of static steps.
 - **The command line is read in one place.** The transport selector consumes the transport pair
   and hands every other token to the generic host's own configuration unchanged; no tool or service
   reads raw arguments. The composition root registers one refusal handler: `McpApplication` catches
-  the selector's refusal before any host exists, writes it to the injected error writer and maps it
+  a refused selector or HTTP token before any host exists, writes the refusal to the injected error writer and maps it
   to exit code 2. No other code catches a refusal, and an unexpected startup error fails rather than
   being swallowed. The generic host's lifetime owns Ctrl+C and SIGTERM for the server run: the entry
   point passes `CancellationToken.None` with that reason beside it, and the host's own stop path ends

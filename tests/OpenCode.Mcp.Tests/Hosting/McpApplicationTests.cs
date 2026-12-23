@@ -5,6 +5,7 @@ using NSubstitute.Extensions;
 using OpenCode.Mcp.Hosting;
 using OpenCode.Mcp.Hosting.Abstractions;
 using OpenCode.Mcp.Hosting.Models;
+using OpenCode.Mcp.Tests.Support;
 using TUnit.Assertions.Enums;
 
 namespace OpenCode.Mcp.Tests.Hosting;
@@ -23,17 +24,17 @@ public sealed class McpApplicationTests
     [Arguments((object)new[] { "--transport=http" })]
     public async Task RunAsync_Should_Return_Two_Without_Creating_A_Host_When_Selection_Is_Invalid(string[] arguments)
     {
-        using var errors = new StringWriter(CultureInfo.InvariantCulture);
-        var factory = Substitute.For<IMcpHostFactory>();
-        var context = await Assert.That(TestContext.Current).IsNotNull();
-        var result = await new McpApplication(factory, errors).RunAsync(arguments, context.Execution.CancellationToken);
-
-        await Assert.That(result).IsEqualTo(2);
-        await Assert.That(errors.ToString()).IsEqualTo(InvalidSelector + Environment.NewLine);
-        factory.DidNotReceive().Create(Arg.Any<LaunchOptions>());
+        await AssertRefusalAsync(arguments, BootstrapAssertions.HttpToken, InvalidSelector);
     }
 
-    /// <summary>Valid selection preserves transport and the exact remaining argument order.</summary>
+    /// <summary>HTTP without a usable token stops with one line and no host.</summary>
+    [Test]
+    [Arguments(null, HttpAuthorizationPolicyTests.MissingToken)]
+    [Arguments("not a token", HttpAuthorizationPolicyTests.InvalidToken)]
+    public async Task RunAsync_Should_Return_Two_Without_Creating_A_Host_When_The_Http_Token_Is_Unusable(string? token, string expected) =>
+        await AssertRefusalAsync(["--transport", "http"], token, expected);
+
+    /// <summary>Valid selection preserves transport and the exact remaining argument order; only HTTP uses the token.</summary>
     [Test]
     [Arguments(new[] { "--alpha", "two", "--beta", "one" }, McpTransport.Stdio)]
     [Arguments(new[] { "--alpha", "two", "--transport", "stdio", "--beta", "one" }, McpTransport.Stdio)]
@@ -52,10 +53,13 @@ public sealed class McpApplicationTests
         });
 
         var context = await Assert.That(TestContext.Current).IsNotNull();
-        var result = await new McpApplication(factory, errors).RunAsync(arguments, context.Execution.CancellationToken);
+        var token = expected == McpTransport.Http ? BootstrapAssertions.HttpToken : "not a token";
+        var result = await new McpApplication(factory, errors, name => name == "OPENCODE_MCP_HTTP_TOKEN" ? token : null)
+            .RunAsync(arguments, context.Execution.CancellationToken);
 
         var options = await Assert.That(observed).IsNotNull();
         await Assert.That(options.Transport).IsEqualTo(expected);
+        await Assert.That(options.HttpToken?.Matches(BootstrapAssertions.HttpToken)).IsEqualTo(expected == McpTransport.Http ? true : null);
         await Assert.That(options.HostArguments).IsEquivalentTo(["--alpha", "two", "--beta", "one"], CollectionOrdering.Matching);
         factory.Received(1).Create(Arg.Any<LaunchOptions>());
         await Assert.That(result).IsEqualTo(0);
@@ -164,6 +168,18 @@ public sealed class McpApplicationTests
         // Deliberately violate the constructor precondition selected by this row.
         await Assert.That(() => new McpApplication(parameter == "factory" ? null! : factory, parameter == "errors" ? null! : errors))
             .ThrowsExactly<ArgumentNullException>().WithParameterName(parameter);
+    }
+
+    private static async Task AssertRefusalAsync(string[] arguments, string? token, string expected)
+    {
+        using var errors = new StringWriter(CultureInfo.InvariantCulture);
+        var factory = Substitute.For<IMcpHostFactory>();
+        var context = await Assert.That(TestContext.Current).IsNotNull();
+        var result = await new McpApplication(factory, errors, _ => token).RunAsync(arguments, context.Execution.CancellationToken);
+
+        await Assert.That(result).IsEqualTo(2);
+        await Assert.That(errors.ToString()).IsEqualTo(expected + Environment.NewLine);
+        factory.DidNotReceive().Create(Arg.Any<LaunchOptions>());
     }
 
     private static IHost CreateHost(CancellationTokenSource stopping, List<string> events)

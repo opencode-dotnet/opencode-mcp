@@ -9,11 +9,14 @@ public static class AppHostComposition
     public static void Configure(IDistributedApplicationBuilder builder)
     {
         ArgumentNullException.ThrowIfNull(builder);
+        var token = builder.AddParameter("mcp-http-token",
+            new GenerateParameterDefault { MinLength = 32, Special = false }, secret: true);
         var server = builder.AddProject<Projects.OpenCode_Mcp>("mcp", launchProfileName: null)
             .WithArgs("--transport", "http")
             .WithHttpEndpoint(name: "http", isProxied: false)
             .WithEndpoint("http", static endpoint => endpoint.TargetHost = "127.0.0.1")
             .WithEnvironment("ASPNETCORE_ENVIRONMENT", "Development")
+            .WithEnvironment("OPENCODE_MCP_HTTP_TOKEN", token)
             .DisableForwardedHeaders()
             .WithHttpHealthCheck("/health", endpointName: "http");
 

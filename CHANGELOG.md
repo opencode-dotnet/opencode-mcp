@@ -2,14 +2,13 @@
 
 ## [Unreleased]
 
-### Added
-
-- `OpenCodeDotNet.Mcp.any`, a package that runs on the .NET 10 runtime. The SDK selects it on a machine without a native package.
-- Native packages for Alpine Linux, `OpenCodeDotNet.Mcp.linux-musl-x64` and `OpenCodeDotNet.Mcp.linux-musl-arm64`. The SDK selects them there. Before, it installed the package for other Linux systems, and the command did not start.
-- Over standard input and output, the server also answers clients that start with the older MCP handshake, `initialize`, such as Zed. Before, it refused them. Local HTTP still needs a client of MCP `2026-07-28`.
-
 ### Changed
 
+- **Local HTTP now needs a token.** With `--transport http` the server no longer starts until it has one. Add it at both ends; `<token>` is a random value that you choose:
+  - for the server, an environment variable: `OPENCODE_MCP_HTTP_TOKEN=<token>`
+  - for the client, a header: `Authorization: Bearer <token>`
+
+  Without the variable the server says the same and exits with code 2. A request without the token gets HTTP 401. The Aspire AppHost makes a token by itself. Standard input and output work as before.
 - The install scripts are smaller. An upgrade or a removal replaces or deletes the private folder of the installation as a whole, also a file that you changed or put there; before, they refused. A run that was stopped halfway needs only a second run, on every system.
 - The install scripts change PATH as the last step. If that fails, the server stays installed and the script says so; before, the installation was undone.
 - On Windows, the install script waits up to 10 seconds for a file in use, before 30. It needs that time also to refuse an upgrade or a removal while the server runs, and then says that the server is in use; before, it refused at once.
@@ -19,6 +18,12 @@
   - `OTEL_EVENT_ATTRIBUTE_COUNT_LIMIT` and `OTEL_LINK_ATTRIBUTE_COUNT_LIMIT` fall back to `OTEL_ATTRIBUTE_COUNT_LIMIT` when they are not set, no longer to `OTEL_SPAN_ATTRIBUTE_COUNT_LIMIT`. `OTEL_ATTRIBUTE_VALUE_LENGTH_LIMIT` now also cuts byte arrays.
   - The exporter no longer logs its own HTTP requests at the information level.
   - A 5xx answer without an exception has `error.type` in traces and metrics.
+
+### Added
+
+- `OpenCodeDotNet.Mcp.any`, a package that runs on the .NET 10 runtime. The SDK selects it on a machine without a native package.
+- Native packages for Alpine Linux, `OpenCodeDotNet.Mcp.linux-musl-x64` and `OpenCodeDotNet.Mcp.linux-musl-arm64`. The SDK selects them there. Before, it installed the package for other Linux systems, and the command did not start.
+- Over standard input and output, the server also answers clients that start with the older MCP handshake, `initialize`, such as Zed. Before, it refused them. Local HTTP still needs a client of MCP `2026-07-28`.
 
 ### Security
 
