@@ -32,7 +32,7 @@ internal sealed class UserDialog(McpServer server, string directory)
         choices.Add(new() { Const = PermissionReply.Values.Reject, Title = "Reject" });
         schema.Properties[Decision] = new ElicitRequestParams.TitledSingleSelectEnumSchema { Title = "Decision", OneOf = choices };
         schema.Properties[Message] = new ElicitRequestParams.StringSchema { Title = "Message for OpenCode", Description = "Optional. Why, or what to do instead." };
-        var result = await ShowAsync($"OpenCode asks for a permission in {directory}\n\n{DialogText.Show(request.Action, request.Resources)}", schema, cancellationToken).ConfigureAwait(false);
+        var result = await ShowAsync($"OpenCode asks for a permission in {DialogText.Show(directory, 200)}\n\n{DialogText.Show(request.Action, request.Resources)}", schema, cancellationToken).ConfigureAwait(false);
         var decision = result.IsAccepted && FormDialog.ReadText(result.Content, Decision) is { } chosen ? choices.Find(choice => choice.Const == chosen)?.Const : null;
         if (decision is null && result.Action != "decline")
         {
@@ -56,10 +56,10 @@ internal sealed class UserDialog(McpServer server, string directory)
     public async Task<IReadOnlyDictionary<string, FormValue>?> AskAsync(FormInfo form, ElicitRequestParams.RequestSchema schema, string? reason, CancellationToken cancellationToken)
     {
         var again = reason is null ? "" : $"\n\nOpenCode did not accept the last answer: {DialogText.Show(reason, 200)}";
-        var result = await ShowAsync($"OpenCode asks a question in {directory}{again}\n\n{DialogText.Show(form.Title)}", schema, cancellationToken).ConfigureAwait(false);
+        var result = await ShowAsync($"OpenCode asks a question in {DialogText.Show(directory, 200)}{again}\n\n{DialogText.Show(form.Title)}", schema, cancellationToken).ConfigureAwait(false);
         return result.Action switch
         {
-            "accept" => FormDialog.ReadAnswer(form, result.Content),
+            "accept" when FormDialog.ReadAnswer(form, result.Content) is { Count: > 0 } answer => answer,
             "decline" => FormDialog.ReadAnswer(form, content: null),
             _ => null,
         };

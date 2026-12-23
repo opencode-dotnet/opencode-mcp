@@ -21,23 +21,23 @@ internal static partial class FormDialog
         foreach (var field in form.Fields)
         {
             var (definition, isRequired, canType) = Convert(field);
-            if (definition is null || field.Key is not { } key || schema.Properties.Count >= 10)
+            if (definition is null || field.Key is not { } key || schema.Properties.Count >= 10 || !schema.Properties.TryAdd(key, definition))
             {
                 return null;
             }
 
             definition.Title = DialogText.Show(field.Title ?? key, 150);
             definition.Description = field.Description is { } text ? DialogText.Show(text) : null;
-            schema.Properties[key] = definition;
             // The dialog cannot say "a choice or an own answer". OpenCode checks that one of the two is there.
             if (isRequired && !canType)
             {
                 schema.Required.Add(key);
             }
 
-            if (canType)
+            // Another field can have this name, and then one answer would count for both.
+            if (canType && !schema.Properties.TryAdd(key + Other, new ElicitRequestParams.StringSchema { Title = definition.Title + " (other)", Description = "Type your own answer" }))
             {
-                schema.Properties[key + Other] = new ElicitRequestParams.StringSchema { Title = definition.Title + " (other)", Description = "Type your own answer" };
+                return null;
             }
         }
 
@@ -80,7 +80,7 @@ internal static partial class FormDialog
             (new ElicitRequestParams.TitledMultiSelectEnumSchema { Items = new() { AnyOf = Convert(options) } }, choice.Required is true, choice.Custom is true && !IsSecret(field, options)),
         FormBooleanField { Hidden: not true, When: null or [] } flag => (new ElicitRequestParams.BooleanSchema { Default = flag.Default }, flag.Required is true, false),
         _ when IsSecret(field, []) => default,
-        FormStringField { Hidden: not true, When: null or [], Options: null or [] } text => (new ElicitRequestParams.StringSchema { Default = text.Default }, text.Required is true, false),
+        FormStringField { Hidden: not true, When: null or [], Options: null or [] } text => (new ElicitRequestParams.StringSchema(), text.Required is true, false),
         FormNumberField { Hidden: not true, When: null or [] } number => (new ElicitRequestParams.NumberSchema { Default = number.Default }, number.Required is true, false),
         FormIntegerField { Hidden: not true, When: null or [] } number => (new ElicitRequestParams.NumberSchema { Type = "integer", Default = number.Default }, number.Required is true, false),
         _ => default,

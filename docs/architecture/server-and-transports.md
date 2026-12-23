@@ -175,12 +175,12 @@ SDK's source or internals. The code is in `src/OpenCode.Mcp/Delegation/`. These 
   start like a wrong transport; `orchestrator` is refused too until it exists. `result` and `cancel` answer nothing.
   - **`ask-user`:** `delegate` and `wait` ask in a dialog of the MCP client (`ElicitAsync`), one after the other. The call waits as long as the dialog is open, also longer than
     `wait_seconds`. Only "accept" together with an offered decision allows something. A closed dialog, or a client without dialogs, refuses with a message in a session that `delegate`
-    has started. In a session of the user it sends nothing, because `claude -p` closes each dialog by itself. When the client gives up on the call, nothing is sent, and
+    has started. In a session of the user, also a copy that the user has made of one of ours, it sends nothing, because `claude -p` closes each dialog by itself. When the client gives up on the call, nothing is sent, and
     the next `wait` asks again.
   - **`auto`:** as OpenCode's own `run --auto`, in sessions that `delegate` has started: `once` for each request, a refusal for one that is marked as `required`. `notes` names each.
     One difference: OpenCode ends its run at a question that is not from its question tool. Here the question is cancelled with a message and the task goes on, because the calling
     agent can do something with a finished task and the note.
-  - **Text from OpenCode's model in a dialog** (`DialogText`) is one line for each part, below our own words. Line breaks and invisible characters become visible, and a cut says how much
+  - **Text from OpenCode's model in a dialog** (`DialogText`) is one line for each part, below our own words. Line breaks and characters that nobody can see become visible, and a cut says how much
     is missing. "Always" is offered only when the dialog can show in full what OpenCode would save.
   - **A question** that has too many fields, a field that depends on another, or one that is worded like a secret is cancelled with a note. One of an MCP server belongs to no
     session in OpenCode, so it is not seen here, and the task waits for it.

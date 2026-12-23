@@ -140,7 +140,8 @@ internal sealed class DelegationTools(OpenCodeConnection connection, ProductIden
                 return await UseAsync(client, sessionId, async () =>
                 {
                     var root = await client.Sessions.GetSessionClient(sessionId).GetAsync(cancellationToken: cancellationToken).ConfigureAwait(false);
-                    var isOurs = root.Session.Metadata?.ContainsKey(Mark) is true;
+                    // OpenCode copies our mark into a copy that the user makes of a session, and into its subagents.
+                    var isOurs = root.Session is { Fork: null, ParentId: null, Metadata: { } metadata } && metadata.ContainsKey(Mark);
                     if (stops && !isOurs)
                     {
                         notes.Add("The session is the user's own, not one that `delegate` has started.");

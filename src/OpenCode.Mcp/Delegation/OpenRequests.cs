@@ -39,9 +39,22 @@ internal sealed class OpenRequests(OpenCodeClient client, bool isOurs, Interacti
     {
         var session = client.Sessions.GetSessionClient(sessionId);
         // The list is read again after each answer, because a dialog takes its time, and a refusal settles the other requests of the same step too.
-        while ((await session.ListRequestsAsync(cancellationToken: cancellationToken).ConfigureAwait(false)).Requests is var requests && TakeNew(requests, static item => item.Id) is { } request)
+        IReadOnlyList<PermissionRequest> before = [];
+        while (true)
         {
-            await HandleAsync(request.Id, $"`{request.Action}` for {DialogText.Show(string.Join(", ", request.Resources), 200)}", () => SettleAsync(session, request, cancellationToken)).ConfigureAwait(false);
+            var requests = (await session.ListRequestsAsync(cancellationToken: cancellationToken).ConfigureAwait(false)).Requests;
+            foreach (var gone in before.Where(item => requests.All(left => left.Id != item.Id) && _handled.TryAdd(item.Id, null)))
+            {
+                notes.Add($"Settled together with the request before it, without asking: {Describe(gone)}");
+            }
+
+            before = requests;
+            if (TakeNew(requests, static item => item.Id) is not { } request)
+            {
+                break;
+            }
+
+            await HandleAsync(request.Id, Describe(request), () => SettleAsync(session, request, cancellationToken)).ConfigureAwait(false);
         }
 
         while ((await session.ListFormsAsync(cancellationToken: cancellationToken).ConfigureAwait(false)).Forms is var forms && TakeNew(forms, static item => item.Id) is { } form)
@@ -49,6 +62,8 @@ internal sealed class OpenRequests(OpenCodeClient client, bool isOurs, Interacti
             await HandleAsync(form.Id, DialogText.Show(form.Title, 200), () => SettleAsync(session, form, cancellationToken)).ConfigureAwait(false);
         }
     }
+
+    private static string Describe(PermissionRequest request) => $"`{request.Action}` for {DialogText.Show(string.Join(", ", request.Resources), 200)}";
 
     /// <summary>Returns the first one that this call has not handled, and names those that it has left open.</summary>
     private T? TakeNew<T>(IReadOnlyList<T> items, Func<T, string> id)
@@ -117,7 +132,9 @@ internal sealed class OpenRequests(OpenCodeClient client, bool isOurs, Interacti
         }
 
         string? reason = null;
-        while (!IsAuto && dialog.CanAsk && FormDialog.Create(form) is { } schema && await dialog.AskAsync(form, schema, reason, cancellationToken).ConfigureAwait(false) is { } answer)
+        var given = new List<string>();
+        // A client can answer by itself, and then the same wrong answer would come for ever.
+        while (!IsAuto && given.Count < 3 && given.Distinct(StringComparer.Ordinal).Count() == given.Count && dialog.CanAsk && FormDialog.Create(form) is { } schema && await dialog.AskAsync(form, schema, reason, cancellationToken).ConfigureAwait(false) is { } answer)
         {
             if (answer.Count == 0)
             {
@@ -133,6 +150,7 @@ internal sealed class OpenRequests(OpenCodeClient client, bool isOurs, Interacti
             catch (OpenCodeApiException error) when (error.Error is FormInvalidAnswerError refused)
             {
                 reason = refused.Message;
+                given.Add(string.Join('\n', answer.Select(static pair => $"{pair.Key}={pair.Value}")));
             }
         }
 

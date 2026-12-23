@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text;
 using System.Text.RegularExpressions;
 
 namespace OpenCode.Mcp.Delegation;
@@ -14,7 +15,7 @@ internal static partial class DialogText
     /// <summary>Makes one line of the text. A line break and a character that nobody can see become visible, and a cut says how much is missing.</summary>
     public static string Show(string text, int longest = 600)
     {
-        var line = Hidden().Replace(LineBreak().Replace(text, " \u23CE "), "\uFFFD");
+        var line = string.Concat(LineBreak().Replace(text, " \u23CE ").EnumerateRunes().Select(static rune => IsHidden(rune) ? Rune.ReplacementChar : rune));
         if (line.Length <= longest)
         {
             return line;
@@ -43,6 +44,9 @@ internal static partial class DialogText
     [GeneratedRegex(@"\r\n|[\n\r\u0085\u2028\u2029]", RegexOptions.CultureInvariant, matchTimeoutMilliseconds: 1000)]
     private static partial Regex LineBreak();
 
-    [GeneratedRegex(@"[\p{Cc}\p{Cf}]", RegexOptions.CultureInvariant, matchTimeoutMilliseconds: 1000)]
-    private static partial Regex Hidden();
+    /// <summary>
+    /// Says whether nobody can see a character. Letters can be empty too, and variation selectors can carry a hidden text. Only U+FE0F stays, because it stands after many emoji.
+    /// </summary>
+    private static bool IsHidden(Rune rune) => rune.Value is 0x034F or 0x115F or 0x1160 or 0x17B4 or 0x17B5 or 0x2800 or 0x3164 or 0xFFA0 or (>= 0xFE00 and < 0xFE0F) or (>= 0xE0100 and <= 0xE01EF)
+        || Rune.GetUnicodeCategory(rune) is UnicodeCategory.Control or UnicodeCategory.Format or UnicodeCategory.OtherNotAssigned or UnicodeCategory.PrivateUse;
 }
