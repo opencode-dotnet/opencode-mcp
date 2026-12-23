@@ -9,7 +9,7 @@ The MCP tools that make this product complete (`../VISION.md`). This file owns t
 | `delegate` | Sends work to a new or an existing OpenCode session and waits up to a limit; returns the result, or `running` with the session ID | Partly: a new session with a prompt, over stdio | |
 | `wait` | Keeps waiting for a session, and asks the user the requests that are routed to them | Partly: it waits, over stdio. It refuses the requests, because nobody can answer them yet, and says so | |
 | `result` | Reads a snapshot of the latest turn, without waiting or answering requests | Partly: status, last answer, background jobs and open requests, over stdio | |
-| `cancel` | Interrupts the work of a session | Planned | |
+| `cancel` | Interrupts the work of a session | Partly: the turn, the subagents and the background jobs, over stdio. Queued prompts come with follow-ups | |
 | `requests` | Lists the pending permission requests and questions of a session and its child sessions, and who can answer each | Planned | |
 | `reply` | Answers a request that is routed to the calling agent; registered only when the configuration can route one there | Planned | |
 | `sessions` | Lists OpenCode sessions, by default the root sessions created through this server | Planned | |

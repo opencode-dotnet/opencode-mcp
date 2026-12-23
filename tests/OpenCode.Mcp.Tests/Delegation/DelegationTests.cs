@@ -171,7 +171,34 @@ public sealed class DelegationTests : IAsyncDisposable
         report = await waiting;
         await Assert.That((string?)report["answer"]).IsEqualTo("done");
         await Assert.That(report["notes"]).IsNull().Because("the user has answered during the wait");
+        report = await ReadAsync(await CallToolAsync("cancel", "session_id", created.Session.Id));
+        await Assert.That(Notes(report)).Contains("the user's own").Because("the calling model has stopped something that it did not start");
         await EndAsync(service);
+    }
+
+    /// <summary>The user says "stop", so nothing of the task may work on or cost money, also not a subagent or the turn that its end would start.</summary>
+    [Test]
+    public async Task Cancel_Should_Stop_The_Turn_Its_Subagents_And_Its_Jobs()
+    {
+        const string shell = """CALL shell {"command":"node -e \"setTimeout(()=>0,60000)\"","description":"build","background":true}""";
+        var subagent = new JsonObject { ["agent"] = "general", ["description"] = "part", ["prompt"] = "HOLD\nSAY part done" };
+        var report = await DelegateAsync($"CALL subagent {subagent.ToJsonString()}\n{shell}\nHOLD\nSAY late", waitSeconds: 0);
+        do
+        {
+            report = await ReadUntilAsync(report, "background");
+        }
+        while (report["background"]!.AsArray().Count < 2);
+
+        report = await ReadAsync(await CallToolAsync("cancel", "session_id", (string?)report["session_id"]));
+        await Assert.That((string?)report["status"]).IsEqualTo("idle");
+        await Assert.That((string?)report["outcome"]).IsEqualTo("interrupted");
+        await Assert.That(report["background"]).IsNull();
+        await Assert.That(Notes(report)).Contains("subagent \"part\"").And.Contains("shell ");
+        var requests = Model.Requests.Count;
+        Model.Release();
+        report = await WaitAsync(report, waitSeconds: 3);
+        await Assert.That((string?)report["status"]).IsEqualTo("idle");
+        await Assert.That(Model.Requests.Count).IsEqualTo(requests).Because("a stopped task must not ask the model again");
     }
 
     /// <summary>A long answer costs the calling model its context, and half a character would break the text.</summary>

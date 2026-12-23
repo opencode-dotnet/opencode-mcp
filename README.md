@@ -167,8 +167,8 @@ answer. A longer task returns `running` after a minute, and the agent goes on wi
 
 - **OpenCode works with your OpenCode permissions, not with those of your agent.** Where OpenCode would ask you, the request is
   refused, and the report names it. Allow what the task needs in OpenCode's configuration.
-- **You cannot stop a task from your agent yet.** Stop it in OpenCode. A task in an OpenCode that this server started
-  ends when your agent closes the server.
+- **Say "stop", and your agent calls `cancel`.** It stops the task with its subagents and background jobs. Files that OpenCode has
+  changed stay changed. A task in an OpenCode that this server started also ends when your agent closes the server.
 - **A single call can last long in Claude Code.** One of 20 minutes came back (`claude -p`, version 2.1.347). For Codex we have not
   measured it.
 

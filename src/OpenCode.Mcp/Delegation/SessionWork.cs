@@ -34,6 +34,9 @@ internal sealed class SessionWork(OpenCodeClient client, string sessionId, OpenR
     /// <summary>Gets how many messages wait in an inbox.</summary>
     public int Waiting { get; private set; }
 
+    /// <summary>Gets the sessions in which a turn runs.</summary>
+    public IReadOnlyCollection<string> Active { get; private set; } = [];
+
     /// <summary>Gets whether a turn runs or is about to start. Without one only the background jobs are left.</summary>
     public bool HasTurn { get; private set; }
 
@@ -42,8 +45,14 @@ internal sealed class SessionWork(OpenCodeClient client, string sessionId, OpenR
 
     private bool IsWorking => HasTurn || Jobs.Any(static job => !IsPersistent(job));
 
+    /// <summary>The agent marks a shell as persistent when it is meant to outlive the task.</summary>
+    public static bool IsPersistent(IJobInfo job) => job is JobShell { Persistent: true };
+
     /// <summary>Waits until the work has ended, and says whether it has.</summary>
-    public async Task<bool> WaitAsync(TimeSpan limit, CancellationToken cancellationToken)
+    /// <param name="limit">How long to wait.</param>
+    /// <param name="cancellationToken">Ends the waiting, not the work.</param>
+    /// <param name="step">What to do after each look. The looks then come quickly.</param>
+    public async Task<bool> WaitAsync(TimeSpan limit, CancellationToken cancellationToken, Func<Task>? step = null)
     {
         var start = time.GetTimestamp();
         var pause = ShortestPause;
@@ -52,6 +61,7 @@ internal sealed class SessionWork(OpenCodeClient client, string sessionId, OpenR
         {
             // A turn can start a job and end between two reads of one look, so only a second look that finds nothing is an answer.
             await LookAsync(cancellationToken).ConfigureAwait(false);
+            await (step?.Invoke() ?? Task.CompletedTask).ConfigureAwait(false);
             quietLooks = IsWorking ? 0 : quietLooks + 1;
             if (quietLooks == 2)
             {
@@ -64,13 +74,10 @@ internal sealed class SessionWork(OpenCodeClient client, string sessionId, OpenR
                 return false;
             }
 
-            await Task.Delay(quietLooks > 0 ? ShortestPause : TimeSpan.FromTicks(Math.Min(pause.Ticks, left.Ticks)), time, cancellationToken).ConfigureAwait(false);
+            await Task.Delay(quietLooks > 0 || step is not null ? ShortestPause : TimeSpan.FromTicks(Math.Min(pause.Ticks, left.Ticks)), time, cancellationToken).ConfigureAwait(false);
             pause = pause < LongestPause ? pause * 1.5 : LongestPause;
         }
     }
-
-    /// <summary>The agent marks a shell as persistent when it is meant to outlive the task.</summary>
-    private static bool IsPersistent(IJobInfo job) => job is JobShell { Persistent: true };
 
     /// <summary>Reads in the order in which work moves: from a job into an inbox, and from there into a turn.</summary>
     private async Task LookAsync(CancellationToken cancellationToken)
@@ -101,6 +108,7 @@ internal sealed class SessionWork(OpenCodeClient client, string sessionId, OpenR
         var dead = await FindDeadAsync(running, active, cancellationToken).ConfigureAwait(false);
         DeadJobs = [.. running.Where(dead.Contains)];
         Jobs = [.. running.Where(job => !dead.Contains(job))];
+        Active = active;
         HasTurn = active.Count > 0;
         _onlyInboxSince = Waiting > 0 && !IsWorking ? _onlyInboxSince ?? time.GetTimestamp() : null;
         HasTurn |= _onlyInboxSince is { } since && time.GetElapsedTime(since) < InboxLimit;

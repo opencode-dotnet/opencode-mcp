@@ -109,7 +109,7 @@
     },
     {
       "name": "cancel",
-      "description": "Stop an OpenCode session: its turn, its subagents, its background jobs and the prompts you queued. Changed files stay as they are. `delegate` can continue the session later.",
+      "description": "Stop an OpenCode session: its turn, its subagents, its background jobs and the prompts you queued. Files that it has changed stay changed. `delegate` can continue the session later.",
       "inputSchema": {
         "type": "object",
         "properties": {
