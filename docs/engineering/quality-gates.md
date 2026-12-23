@@ -97,7 +97,6 @@ bundle into the shared `%USERPROFILE%/.aspire` directory. Set it before the firs
 it until all tests finish because generated metadata retains its bundle paths. Set `ASPIRE_HOME`
 to an owned directory named `opencode-mcp-aspire-home` under the system temp folder.
 
-The process-snapshot test requires PowerShell 7 (`pwsh`) on `PATH` on every operating system.
 Before a pull request opens, run the local check from the repository root. It catches failures
 before they cost a CI run. A current handoff may add scope-specific checks but cannot weaken it.
 The local check builds with the analyzer wall on and runs every test module of the solution:
@@ -237,13 +236,10 @@ phase result directories. Every job owns `DOTNET_INSTALL_DIR` under `runner.temp
 and executes downloaded binaries only from the verified extracted tar.
 
 Every `native-*` artifact has 90-day retention on `workflow_dispatch` runs and seven-day retention
-otherwise. This includes evidence, symbols, test results, release assets and process
-snapshots; upload failures remain blocking. Artifact names are unique per job/per RID.
+otherwise. This includes evidence, symbols, test results and release assets; upload failures remain blocking. Artifact names are unique per job/per RID.
 Completed receipts are uploaded only after successful proof; validation downloads each RID's evidence
 into its own directory, has no `always()` override and starts only when all needed jobs succeed.
-Both workflows prebuild the file-based entry in a normal step before tests. Process snapshots run
-with `always()` and `--no-build` through the shared `snapshot` subcommand in CI and Native,
-with five-minute bounds on every process-snapshot step. Upload errors remain blocking.
+The Native workflow prebuilds the file-based entry in a normal step before tests.
 The validation success and its log establish the complete-set result; no preparation file, index
 file or separate job-result input stands in for that dependency graph. The native workflow must be
 green at the pull request's head before queue entry, including hosted parsing and all six RIDs.
@@ -258,7 +254,7 @@ dotnet run tools/native.cs -- pack-root --receipts artifacts/native-receipts --f
 
 It packs the root and refuses a feed that is incomplete or does not match the evidence; see the
 [complete feed](../architecture/hosting-and-packaging.md#root-package-and-complete-local-feed). The `packages`
-job does the same with its own run's six completed artifacts and records a process snapshot. Native
+job does the same with its own run's six completed artifacts. Native
 validation, `packages` and the release-asset assembly must succeed at the pull request's head before queue
 entry. `CI result` remains the only required check.
 
@@ -425,21 +421,6 @@ This is the decided CI contract; `../ROADMAP.md` records whether it is in place.
   parent; merge groups compare with their declared base, including preceding queue entries.
   Git supplies NUL-separated paths with rename detection disabled, so a source-to-Markdown rename
   still selects code. Only an ordinal `.md` suffix or the exact root `LICENSE` path is exempt.
-  On pull requests, `Changes` uploads `tested-tree-<run_attempt>` with seven-day retention.
-  Its two lines record the synthetic merge commit's tree and its first parent's tree, in that order.
-- **Reuse job.** The `reuse` job runs on `merge_group` with a 10-minute bound and read-only
-  `contents: read`, `actions: read`, and `pull-requests: read` permissions. It reuses the pull
-  request's green CI only when that CI tested exactly the tree and base that the group would merge
-  into `master`, and the pull request leaves the guarded paths untouched: everything under `.github/`
-  and `tools/`, and the shared build configuration. `MergeGroupReuseDecision` owns the conditions and
-  the paths. The group commit's second parent supplies the pull request's head. Before
-  .NET setup or repository tooling runs, the shell checks these paths and verifies that `base_sha` and
-  the first parent match `origin/master`, so a stacked entry cannot run unmerged tooling from an
-  earlier queue entry.
-
-  Missing, invalid, or uncertain evidence uses the usual CI job selection. “Re-run failed jobs”
-  leaves a successful `Changes` job in its old attempt, so the new attempt has no tested-tree
-  artifact and runs full CI. The job summary records the decision and links the selected run attempt.
 - **Lint job.** One Linux job restores the local tools, runs Slopwatch, the clone check, the
   Release build with the analyzer wall, both format passes, and the "Verify native tool entry"
   step (the separate file-app build and empty-receipt smoke).
@@ -459,12 +440,12 @@ This is the decided CI contract; `../ROADMAP.md` records whether it is in place.
 - **Merge queue.** Everything lands on the default branch through the merge queue, which requires
   the `CI result` check (`workflow.md`).
 - **Least privilege and bounds.** The workflow has `contents: read`; each build/test leg adds
-  `checks: write` for its test report. The reuse job's additional read permissions are listed above.
+  `checks: write` for its test report.
   CI cancels a superseded pull request run. Each default-branch push has a per-commit concurrency
   group so a newer commit cannot cancel its pending or running workflow. Every job has a bounded
   timeout. Jobs that use the SDK set it up from `global.json` and log the resolved version.
   Steps run in `pwsh` and check every command's exit code. Job bounds are 5 minutes for
-  classification, 10 for reuse, 30 for lint, 55 for each build/test leg and 5 for the aggregate check.
+  classification, 30 for lint, 55 for each build/test leg and 5 for the aggregate check.
 - **Artifacts.** Each build/test leg uploads `artifacts/test-results/**` with `if: always()`, an
   OS-specific artifact name and seven-day retention. This directory holds the test platform's TRX
   files, TUnit HTML and JSON reports and, on a hang, hang-dump files; all are uploaded. No redaction
@@ -496,15 +477,13 @@ After a failed test step, if the build succeeded and the run was not cancelled, 
 step runs `dotnet test --solution OpenCode.Mcp.slnx --configuration Release --no-build --list-tests`.
 This lists tests without executing them again. Both steps disable TUnit artifact upload.
 
-`CI result` first requires `Changes` to succeed. A reuse claim means the reuse job succeeded
-and returned `true`. The check accepts only the passing combinations below.
+`CI result` first requires `Changes` to succeed. The check accepts only the passing combinations below.
 
-| Changes result | Reuse claim | Event | Code output | Lint result | Build/test result | Verdict |
-|---|---|---|---|---|---|---|
-| `success` | Yes | `merge_group` | `true` or `false` | `skipped` | `skipped` | Pass |
-| `success` | No | Any | `true` | `success` | `success` | Pass |
-| `success` | No | Any | `false` | `skipped` | `skipped` | Pass |
-| Any other combination | | | | | | Fail |
+| Changes result | Code output | Lint result | Build/test result | Verdict |
+|---|---|---|---|---|
+| `success` | `true` | `success` | `success` | Pass |
+| `success` | `false` | `skipped` | `skipped` | Pass |
+| Any other combination | | | | Fail |
 
 Review workflow syntax before submission and require hosted parse validation; a local build does
 not parse workflow YAML.

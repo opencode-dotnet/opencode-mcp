@@ -2,13 +2,12 @@ using System.ComponentModel;
 using System.IO.Abstractions;
 using System.Text.Json;
 using System.Xml;
-using OpenCode.Mcp.Tools.Ci;
 using OpenCode.Mcp.Tools.Native.Abstractions;
 using OpenCode.Mcp.Tools.Packaging;
 
 namespace OpenCode.Mcp.Tools.Native;
 
-internal sealed class NativeApplication(IFileSystem files, INativeProcessRunner runner, INativeHostReader hosts, IUnixFileModes modes, TextWriter output, TextWriter errors, TimeProvider? clock = null)
+internal sealed class NativeApplication(IFileSystem files, INativeProcessRunner runner, INativeHostReader hosts, IUnixFileModes modes, TextWriter output, TextWriter errors)
 {
     public async Task<int> RunAsync(IReadOnlyList<string> arguments, CancellationToken token)
     {
@@ -17,19 +16,6 @@ internal sealed class NativeApplication(IFileSystem files, INativeProcessRunner 
             var command = NativeArguments.Parse(arguments);
             var host = hosts.Read();
             var root = host.WorkingDirectory;
-            if (command.Operation == "snapshot")
-            {
-                await new NativeProcessSnapshot(files, runner, root, output).RecordAsync(
-                    files.Path.GetFullPath(command.Output ?? throw new InvalidOperationException("Missing snapshot output."), root), (clock ?? TimeProvider.System).GetUtcNow, token).ConfigureAwait(false);
-                return 0;
-            }
-            if (command.Operation == "merge-group-reuse")
-            {
-                var facts = files.Path.GetFullPath(command.Facts ?? throw new InvalidOperationException("Missing reuse facts directory."), root);
-                var outputFile = files.Path.GetFullPath(command.Output ?? throw new InvalidOperationException("Missing reuse output."), root);
-                await new MergeGroupReuseRunner(files, output).RunAsync(facts, outputFile, token).ConfigureAwait(false);
-                return 0;
-            }
             var manifest = await new NativeManifestStore(files).ReadAsync(files.Path.GetFullPath(command.Manifest, root), token).ConfigureAwait(false);
             if (command.Operation == "matrix")
             {

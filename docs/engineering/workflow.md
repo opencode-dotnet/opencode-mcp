@@ -163,7 +163,7 @@ operational state in `../ROADMAP.md`; the rules below are the contract they impl
   requires the queue and the `CI result` check, for administrators too.
 - A pull request joins the queue on the maintainer's approval, once the `CI result` check of its
   own head is green. The queue tests it again on top of current `master` and the entries ahead of
-  it, except when [CI proves the same trees can reuse the pull request's result](quality-gates.md#continuous-integration).
+  it.
   The queue merges only on a green queue result. After the merge, the work is done when the CI
   the merge commit triggers on `master` is green. A merge of only Markdown or `LICENSE` triggers
   none, and its queue result stands.

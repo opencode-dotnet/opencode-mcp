@@ -279,8 +279,6 @@ the tests in `tests/OpenCode.Mcp.Tools.Tests` hold the other details.
   only after successful tests and owned cleanup. The caller builds the product-test runner in
   Release and pulls the manifest runtime image before this command; neither preparation runs inside
   the test step's budget.
-- `snapshot --output <directory>` records the running processes in `processes.txt` and logs the 25
-  that used the most CPU time.
 - `validate --receipts <dir> [--manifest <path>]` checks the complete receipt set, the successful
   publish and three test runs of each receipt, the payloads and archives it names, and the
   runtime-independence proofs. It checks recorded evidence and does not rerun native inspection. The

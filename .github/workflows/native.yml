@@ -121,21 +121,6 @@ jobs:
           $ErrorActionPreference = 'Stop'
           dotnet test --project tests/OpenCode.Mcp.Tests/OpenCode.Mcp.Tests.csproj -c Release --no-build --treenode-filter "/*/*/ExecutableTests/*" --list-tests
           exit $LASTEXITCODE
-      - name: Record processes after tests
-        if: always()
-        timeout-minutes: 5
-        run: |
-          $ErrorActionPreference = 'Stop'
-          dotnet run --no-build tools/native.cs -- snapshot --output (Join-Path $env:RUNNER_TEMP 'process-snapshot')
-          exit $LASTEXITCODE
-      - name: Upload process snapshot
-        if: always()
-        uses: actions/upload-artifact@v7
-        with:
-          name: native-process-snapshot-build-linux-${{ matrix.rid }}
-          path: ${{ runner.temp }}/process-snapshot/processes.txt
-          retention-days: ${{ env.NATIVE_ARTIFACT_RETENTION_DAYS }}
-          if-no-files-found: error
       - name: Upload test results
         if: always()
         uses: actions/upload-artifact@v7
@@ -227,21 +212,6 @@ jobs:
           $ErrorActionPreference = 'Stop'
           dotnet test --project tests/OpenCode.Mcp.Tests/OpenCode.Mcp.Tests.csproj -c Release --no-build --treenode-filter "/*/*/ExecutableTests/*" --list-tests
           exit $LASTEXITCODE
-      - name: Record processes after tests
-        if: always()
-        timeout-minutes: 5
-        run: |
-          $ErrorActionPreference = 'Stop'
-          dotnet run --no-build tools/native.cs -- snapshot --output (Join-Path $env:RUNNER_TEMP 'process-snapshot')
-          exit $LASTEXITCODE
-      - name: Upload process snapshot
-        if: always()
-        uses: actions/upload-artifact@v7
-        with:
-          name: native-process-snapshot-build-native-${{ matrix.rid }}
-          path: ${{ runner.temp }}/process-snapshot/processes.txt
-          retention-days: ${{ env.NATIVE_ARTIFACT_RETENTION_DAYS }}
-          if-no-files-found: error
       - name: Upload test results
         if: always()
         uses: actions/upload-artifact@v7
@@ -337,21 +307,6 @@ jobs:
           $ErrorActionPreference = 'Stop'
           dotnet test --project tests/OpenCode.Mcp.Tests/OpenCode.Mcp.Tests.csproj -c Release --no-build --treenode-filter "/*/*/ExecutableTests/*" --list-tests
           exit $LASTEXITCODE
-      - name: Record processes after tests
-        if: always()
-        timeout-minutes: 5
-        run: |
-          $ErrorActionPreference = 'Stop'
-          dotnet run --no-build tools/native.cs -- snapshot --output (Join-Path $env:RUNNER_TEMP 'process-snapshot')
-          exit $LASTEXITCODE
-      - name: Upload process snapshot
-        if: always()
-        uses: actions/upload-artifact@v7
-        with:
-          name: native-process-snapshot-prove-linux-${{ matrix.rid }}
-          path: ${{ runner.temp }}/process-snapshot/processes.txt
-          retention-days: ${{ env.NATIVE_ARTIFACT_RETENTION_DAYS }}
-          if-no-files-found: error
       - name: Upload test results
         if: always()
         uses: actions/upload-artifact@v7
@@ -448,21 +403,6 @@ jobs:
           $ErrorActionPreference = 'Stop'
           dotnet run --no-build tools/native.cs -- pack-root --receipts artifacts/native-receipts --feed artifacts/feed
           exit $LASTEXITCODE
-      - name: Record processes after tests
-        if: always()
-        timeout-minutes: 5
-        run: |
-          $ErrorActionPreference = 'Stop'
-          dotnet run --no-build tools/native.cs -- snapshot --output (Join-Path $env:RUNNER_TEMP 'process-snapshot')
-          exit $LASTEXITCODE
-      - name: Upload process snapshot
-        if: always()
-        uses: actions/upload-artifact@v7
-        with:
-          name: native-process-snapshot-packages
-          path: ${{ runner.temp }}/process-snapshot/processes.txt
-          retention-days: ${{ env.NATIVE_ARTIFACT_RETENTION_DAYS }}
-          if-no-files-found: error
 
   release-assets:
     name: Assemble release assets
@@ -506,21 +446,6 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           dotnet run --no-build tools/native.cs -- assets --receipts artifacts/native-receipts --evidence artifacts/native-receipts --output artifacts/release-assets --version "$version"
           exit $LASTEXITCODE
-      - name: Record processes after assembly
-        if: always()
-        timeout-minutes: 5
-        run: |
-          $ErrorActionPreference = 'Stop'
-          dotnet run --no-build tools/native.cs -- snapshot --output (Join-Path $env:RUNNER_TEMP 'process-snapshot')
-          exit $LASTEXITCODE
-      - name: Upload process snapshot
-        if: always()
-        uses: actions/upload-artifact@v7
-        with:
-          name: native-process-snapshot-release-assets
-          path: ${{ runner.temp }}/process-snapshot/processes.txt
-          retention-days: ${{ env.NATIVE_ARTIFACT_RETENTION_DAYS }}
-          if-no-files-found: error
       - name: Upload release assets
         if: success()
         uses: actions/upload-artifact@v7
