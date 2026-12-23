@@ -7,7 +7,7 @@ namespace OpenCode.Mcp.Tests.Support;
 internal sealed class McpHostBuilder
 {
     private const string OtlpEndpointKey = "OTEL_EXPORTER_OTLP_ENDPOINT";
-    private readonly Dictionary<string, string?> _settings = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, string?> _settings = [with(StringComparer.Ordinal)];
 
     public McpHostBuilder WithConfiguration(string key, string? value)
     {

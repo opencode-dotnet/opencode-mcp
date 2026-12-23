@@ -294,7 +294,9 @@ jobs:
       - name: Setup .NET SDK
         uses: actions/setup-dotnet@v6
         with:
+          # SDK 11 brings only the .NET 11 runtime; the native tool runs on .NET 10.
           global-json-file: global.json
+          dotnet-version: 10.0.x
 
       - name: Log resolved SDK
         run: |
@@ -396,7 +398,9 @@ jobs:
       - name: Setup .NET SDK
         uses: actions/setup-dotnet@v6
         with:
+          # SDK 11 brings only the .NET 11 runtime; the tests and the server run on .NET 10.
           global-json-file: global.json
+          dotnet-version: 10.0.x
 
       - name: Log resolved SDK
         run: |
@@ -445,7 +449,8 @@ jobs:
         continue-on-error: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository }}
         with:
           name: "Test Results (${{ matrix.badge }})"
-          path: "artifacts/test-results/**/*.trx"
+          # The files in merged/ repeat the results of each project and would double the count on the badge.
+          path: "artifacts/test-results/*.trx"
           reporter: dotnet-trx
           path-replace-backslashes: true
           fail-on-error: true
