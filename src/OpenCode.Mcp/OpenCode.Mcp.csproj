@@ -17,6 +17,8 @@
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
     <PublishAot>true</PublishAot>
     <InvariantGlobalization>true</InvariantGlobalization>
+    <!-- On Windows x64 this makes the native server 43.5 MB instead of 62.6 MB. It starts 18 ms later, and a task takes as long as before. -->
+    <OptimizationPreference>Size</OptimizationPreference>
     <!-- The native server ships no XML documentation. -->
     <PublishDocumentationFiles>false</PublishDocumentationFiles>
     <!-- Symbols are several times as large as the server. -->
