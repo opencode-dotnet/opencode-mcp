@@ -13,7 +13,6 @@ namespace OpenCode.Mcp.Tests.Models;
 [Explicit]
 public sealed class ToolTextTests
 {
-    private const int Samples = 3;
     private const int MaxOutputTokens = 4_000;
     private const string System = "You are a coding agent. You work in the directory C:/repos/shop on Windows.";
     private static readonly JsonSerializerOptions Json = new() { PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower };
@@ -30,20 +29,22 @@ public sealed class ToolTextTests
     [Test]
     public async Task FindMistakes_Should_Accept_The_Right_Answer_And_Refuse_Each_Wrong_One()
     {
+        var all = new HashSet<string>(StringComparer.Ordinal);
         foreach (var item in await ReadCasesAsync())
         {
             var tools = await ReadToolsAsync(item);
-            await Assert.That(item.Expect.FindMistakes(ModelCase.ToContent(item.Right))).IsEmpty().Because(item.Name + ": the right answer");
+            await Assert.That(item.FindMistakes(ModelCase.ToContent(item.Right))).IsEmpty().Because(item.Name + ": the right answer");
             var found = new HashSet<string>(StringComparer.Ordinal);
             foreach (var wrong in item.Wrong.Select(static wrong => wrong?.AsArray() ?? []))
             {
-                var mistakes = item.Expect.FindMistakes(ModelCase.ToContent(wrong));
+                var mistakes = item.FindMistakes(ModelCase.ToContent(wrong));
                 await Assert.That(mistakes).IsNotEmpty().Because(item.Name + ": " + wrong.ToJsonString());
                 found.UnionWith(mistakes.Select(static mistake => mistake.Split(':')[0]));
             }
 
             await Assert.That(item.Expect.Parts.Except(found, StringComparer.Ordinal)).IsEmpty()
                 .Because(item.Name + ": no wrong answer for this part");
+            all.UnionWith(found);
             foreach (var call in item.Calls)
             {
                 var tool = tools.SingleOrDefault(tool => (string?)tool?["name"] == (string?)call["call"]);
@@ -53,6 +54,8 @@ public sealed class ToolTextTests
                     .Because($"{item.Name}: {call["call"]} does not have these inputs");
             }
         }
+
+        await Assert.That(all).Contains("session");
     }
 
     /// <summary>
@@ -64,6 +67,10 @@ public sealed class ToolTextTests
     {
         var model = ReadVariable("OPENCODE_MCP_TEST_MODEL");
         var (inputPrice, outputPrice) = Prices[model];
+        var samples = int.Parse(Environment.GetEnvironmentVariable("OPENCODE_MCP_TEST_SAMPLES") ?? "3", CultureInfo.InvariantCulture);
+        var all = await ReadCasesAsync();
+        var names = Environment.GetEnvironmentVariable("OPENCODE_MCP_TEST_CASES")?.Split(',') ?? [.. all.Select(static item => item.Name)];
+        var cases = names.Select(name => all.Single(item => item.Name == name)).ToArray();
         using var http = new HttpClient { BaseAddress = new Uri("https://api.anthropic.com"), Timeout = TimeSpan.FromMinutes(5) };
         http.DefaultRequestHeaders.Add("x-api-key", ReadVariable("ANTHROPIC_API_KEY"));
         http.DefaultRequestHeaders.Add("anthropic-version", "2026-10-21");
@@ -71,11 +78,11 @@ public sealed class ToolTextTests
         var (answers, failures, cost) = (new StringBuilder(), new List<string>(), 0.0);
         try
         {
-            foreach (var item in await ReadCasesAsync())
+            foreach (var item in cases)
             {
                 var mistakes = new List<string>();
                 var (right, answered) = (0, 0);
-                for (var sample = 0; sample < Samples; sample++)
+                for (var sample = 0; sample < samples; sample++)
                 {
                     var answer = await AskAsync(http, model, item, token);
                     cost += ReadTokens(answer, "input_tokens") * inputPrice / 1_000_000;
@@ -88,7 +95,7 @@ public sealed class ToolTextTests
                         continue;
                     }
 
-                    var found = item.Expect.FindMistakes(answer["content"]?.AsArray() ?? []);
+                    var found = item.FindMistakes(answer["content"]?.AsArray() ?? []);
                     answered++;
                     right += found.Count == 0 ? 1 : 0;
                     mistakes.AddRange(found);
