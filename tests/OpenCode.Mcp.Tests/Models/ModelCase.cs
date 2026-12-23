@@ -20,6 +20,15 @@ internal sealed record ModelCase(string Name, string Mistake, JsonArray Talk, Ex
     internal IEnumerable<JsonObject> Calls => Talk.Concat(Right).Concat(Wrong.SelectMany(static wrong => wrong?.AsArray() ?? []))
         .OfType<JsonObject>().Where(static step => step.ContainsKey("call"));
 
+    /// <summary>Names every mistake in an answer of the Claude API. A session that never appeared in the talk is one in every case.</summary>
+    internal IReadOnlyList<string> FindMistakes(JsonArray content)
+    {
+        var talk = Talk.ToJsonString();
+        return [.. Expect.FindMistakes(content), .. content.Select(static block => (string?)block?["input"]?["session_id"])
+            .Where(session => session is not null && !talk.Contains($"\"{session}\"", StringComparison.Ordinal))
+            .Select(static session => $"session: '{session}' never appeared")];
+    }
+
     /// <summary>Writes the talk as messages of the Claude API.</summary>
     internal JsonArray ToMessages()
     {
