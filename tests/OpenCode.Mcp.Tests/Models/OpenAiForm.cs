@@ -29,9 +29,21 @@ internal static class OpenAiForm
         ["model"] = Copy(answer, "model"),
         ["stop_reason"] = (string?)answer["status"] == "completed" ? "end_turn" : answer.ToJsonString(),
         ["usage"] = Copy(answer, "usage"),
-        ["content"] = new JsonArray([.. (answer["output"]?.AsArray() ?? []).Select(static item => (string?)item!["type"] == "function_call"
-            ? new JsonObject { ["type"] = "tool_use", ["name"] = Copy(item, "name"), ["input"] = JsonNode.Parse((string)item["arguments"]!) }
-            : new JsonObject { ["type"] = "text", ["text"] = (string?)(item["content"] as JsonArray)?[0]?["text"] ?? "" })]),
+        ["content"] = new JsonArray([.. (answer["output"]?.AsArray() ?? []).Select(static item => (string?)item!["type"] switch
+        {
+            "function_call" => new JsonObject
+            {
+                ["type"] = "tool_use",
+                ["name"] = Copy(item, "name"),
+                ["input"] = JsonNode.Parse((string)item["arguments"]!),
+            },
+            "message" => new JsonObject
+            {
+                ["type"] = "text",
+                ["text"] = string.Concat(item["content"]!.AsArray().Select(static part => (string?)part?["text"])),
+            },
+            _ => new JsonObject { ["type"] = "thinking" },
+        })]),
     };
 
     private static IEnumerable<JsonNode?> ToItems(JsonNode? message) => message!["content"] is not JsonArray blocks
