@@ -34,6 +34,9 @@ internal sealed class SessionWork(OpenCodeClient client, string sessionId, OpenR
     /// <summary>Gets how many messages wait in an inbox.</summary>
     public int Waiting { get; private set; }
 
+    /// <summary>Gets what the subagents have cost so far in USD. OpenCode does not count it for the session itself.</summary>
+    public double SubagentCost { get; private set; }
+
     /// <summary>Gets the sessions in which a turn runs.</summary>
     public IReadOnlyCollection<string> Active { get; private set; } = [];
 
@@ -158,6 +161,7 @@ internal sealed class SessionWork(OpenCodeClient client, string sessionId, OpenR
     private async Task<int> CountInboxesAsync(CancellationToken cancellationToken)
     {
         var count = 0;
+        var cost = 0.0;
         var tree = new List<string> { sessionId };
         for (var next = 0; next < tree.Count; next++)
         {
@@ -167,10 +171,12 @@ internal sealed class SessionWork(OpenCodeClient client, string sessionId, OpenR
             await foreach (var child in children.ConfigureAwait(false))
             {
                 _sessions[child.Id] = child;
+                cost += child.Cost;
                 tree.Add(child.Id);
             }
         }
 
+        SubagentCost = cost;
         return count;
     }
 

@@ -22,6 +22,8 @@
 ### Added
 
 - **`delegate` gives a task to OpenCode and returns its answer,** `wait` goes on waiting for a longer one, `result` shows how far it is, and `cancel` stops it with its subagents and background jobs. The task counts as finished only when its subagents and background jobs have ended too. The server uses the background service of the user, or starts an OpenCode of its own, which ends with the server. For now these tools work over standard input and output only.
+- `delegate` continues a session with `session_id`, takes an `agent` and a `model`, and starts a session that can only read with `read_only`. `catalog` lists the agents and models of a directory.
+- The report has the changed files, the cost with the subagents, and the rest of a long answer. `result` goes back to earlier turns.
 - OpenCode's permission requests and questions are refused, because nobody can answer them here yet. OpenCode goes on without, and the report says what was refused and how to allow it.
 - `OpenCodeDotNet.Mcp.any`, a package that runs on the .NET 10 runtime. The SDK selects it on a machine without a native package.
 - Native packages for Alpine Linux, `OpenCodeDotNet.Mcp.linux-musl-x64` and `OpenCodeDotNet.Mcp.linux-musl-arm64`. The SDK selects them there. Before, it installed the package for other Linux systems, and the command did not start.

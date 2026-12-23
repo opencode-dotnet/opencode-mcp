@@ -11,14 +11,19 @@ namespace OpenCode.Mcp.Delegation;
 /// <param name="Outcome">How the last turn ended.</param>
 /// <param name="Error">Why the last turn failed.</param>
 /// <param name="Answer">The last answer. It is missing while a turn runs, so that nobody takes an old answer for the new one.</param>
+/// <param name="NextOffset">Where the answer goes on when it was cut.</param>
+/// <param name="Changes">The files that the turn has changed.</param>
+/// <param name="Cost">What the session has cost so far in USD, its subagents included, when OpenCode knows it.</param>
 /// <param name="Background">What still works in the background.</param>
+/// <param name="NextCursor">The way to the turn before.</param>
 /// <param name="Next">Which tool to call now, or that nothing is left to do.</param>
 /// <param name="Notes">What was refused, left out or changed.</param>
 internal sealed record SessionReport(string SessionId, string Directory, string Status, string? Outcome, string? Error, string? Answer,
-    IReadOnlyList<BackgroundJob>? Background, string Next, IReadOnlyList<string>? Notes)
+    int? NextOffset, SessionChanges? Changes, double? Cost, IReadOnlyList<BackgroundJob>? Background, string? NextCursor, string Next, IReadOnlyList<string>? Notes)
 {
     private const int LongestAnswer = 8000;
     private const int LongestList = 10;
+    private const int MostFiles = 50;
 
     /// <summary>Reads the session as it is now.</summary>
     /// <param name="client">The client of the session's OpenCode.</param>
@@ -27,9 +32,10 @@ internal sealed record SessionReport(string SessionId, string Directory, string 
     /// <param name="ended">Whether the work has ended.</param>
     /// <param name="notes">What the caller has to say already.</param>
     /// <param name="now">The time, for the age of the jobs.</param>
+    /// <param name="page">Which part <c>result</c> shows, or null for the other tools.</param>
     /// <param name="cancellationToken">Stops the reading.</param>
     public static async Task<SessionReport> ReadAsync(OpenCodeClient client, string sessionId, SessionWork work, bool ended, IEnumerable<string> notes, DateTimeOffset now,
-        CancellationToken cancellationToken)
+        ResultPage? page, CancellationToken cancellationToken)
     {
         var session = client.Sessions.GetSessionClient(sessionId);
         var info = (await session.GetAsync(cancellationToken: cancellationToken).ConfigureAwait(false)).Session;
@@ -39,48 +45,89 @@ internal sealed record SessionReport(string SessionId, string Directory, string 
             all.Add(string.Create(CultureInfo.InvariantCulture, $"Messages that wait in OpenCode and start nothing: {work.Waiting}."));
         }
 
-        var report = new SessionReport(sessionId, info.Location.Directory, ended ? "idle" : "running", Outcome: null, Error: null, Answer: null,
-            work.Jobs.Count == 0 ? null : [.. work.Jobs.Take(LongestList).Select(job => new BackgroundJob(job.Kind, job.Title, AgeInSeconds(job, now)))],
-            "Call `wait` to get the answer, or go on with other work.", Notes: null);
+        var report = new SessionReport(sessionId, info.Location.Directory, ended ? "idle" : "running", Outcome: null, Error: null, Answer: null, NextOffset: null, Changes: null,
+            info.Cost + work.SubagentCost is > 0 and var cost ? Math.Round(cost, 4) : null, work.Jobs.Count == 0 ? null : [.. work.Jobs.Take(LongestList).Select(job => new BackgroundJob(job.Kind, job.Title, AgeInSeconds(job, now)))],
+            NextCursor: null, "Call `wait` to get the answer, or go on with other work.", Notes: null);
         if (work.Jobs.Count > LongestList)
         {
             all.Add(string.Create(CultureInfo.InvariantCulture, $"{work.Jobs.Count - LongestList} more background jobs work."));
         }
 
-        if (!work.HasTurn)
+        string? promptId = null;
+        if (!work.HasTurn || page?.Cursor is not null)
         {
-            report = await AddTurnAsync(report, session, info, all, cancellationToken).ConfigureAwait(false);
+            (report, promptId) = await AddTurnAsync(report, session, info, all, page, cancellationToken).ConfigureAwait(false);
         }
+
+        report = report with { Changes = await ReadChangesAsync(session, promptId, all, cancellationToken).ConfigureAwait(false) };
 
         // The same request can come again and again, and its sentence helps only once.
         var distinct = all.Distinct(StringComparer.Ordinal).ToList();
         return report with { Notes = distinct.Count == 0 ? null : distinct };
     }
 
-    private static async Task<SessionReport> AddTurnAsync(SessionReport report, SessionClient session, SessionInfo info, List<string> notes, CancellationToken cancellationToken)
+    private static async Task<(SessionReport Report, string? PromptId)> AddTurnAsync(SessionReport report, SessionClient session, SessionInfo info, List<string> notes,
+        ResultPage? page, CancellationToken cancellationToken)
     {
-        // The newest message comes first, and an answer before the last prompt belongs to an earlier task.
-        var messages = await session.ListMessagesAsync(new SessionMessageListRequest { Limit = 50 }, cancellationToken: cancellationToken).ConfigureAwait(false);
-        var turn = messages.Messages.TakeWhile(static message => message is not SessionMessageUser).ToArray();
-        var answer = turn.OfType<SessionMessageAssistant>()
-            .Select(static message => string.Concat(message.Content.OfType<SessionMessageAssistantText>().Select(static part => part.Text)))
-            .FirstOrDefault(static text => text.Length > 0);
-        if (answer?.Length > LongestAnswer)
+        var turn = await SessionTurn.ReadAsync(session, page?.Cursor, cancellationToken).ConfigureAwait(false);
+        var steps = turn.Messages.OfType<SessionMessageAssistant>().ToArray();
+        var (answer, nextOffset) = CutAnswer(steps, page?.Offset ?? 0, notes);
+        // OpenCode takes them only in a Git repository, and not when the user has switched them off.
+        if (!TaskStart.IsReadOnly(info) && steps.All(static step => step.Snapshot?.Start is null) && steps.Any(static step => step.Content.OfType<SessionMessageAssistantTool>().Any()))
         {
-            notes.Add(string.Create(CultureInfo.InvariantCulture, $"The answer has {answer.Length} characters, and only the first {LongestAnswer} are here. The user can read all of it in OpenCode."));
-            answer = answer[..(char.IsHighSurrogate(answer[LongestAnswer - 1]) ? LongestAnswer - 1 : LongestAnswer)];
+            notes.Add("OpenCode did not record which files it changed, because the directory is in no Git repository or its snapshots are off.");
         }
 
-        var error = turn.OfType<SessionMessageIdle>().FirstOrDefault()?.Error ?? turn.OfType<SessionMessageAssistant>().FirstOrDefault()?.Error;
+        var idle = turn.Messages.OfType<SessionMessageIdle>().FirstOrDefault();
+        var error = idle?.Error ?? steps.FirstOrDefault()?.Error;
         // OpenCode writes no outcome when it was stopped during the turn.
-        var outcome = info.Outcome?.Value ?? SessionInfoOutcome.Values.Interrupted;
+        var outcome = (page?.Cursor is null ? info.Outcome?.Value : idle?.Outcome.Value) ?? SessionInfoOutcome.Values.Interrupted;
         var next = (report.Status, outcome) switch
         {
+            _ when page?.Cursor is not null => "This is an earlier turn. `result` without `cursor` shows the last one.",
             ("running", _) => "The answer is there, and only the jobs in `background` still work. Call `wait` to wait for them too, or go on with other work.",
             (_, SessionInfoOutcome.Values.Succeeded) => "Nothing is left to do.",
-            _ => "OpenCode did not finish the task. It can have changed files already, and nobody takes that back. `delegate` can start it again.",
+            _ => "OpenCode did not finish the task. It can have changed files already, and nobody takes that back. `delegate` can continue the session.",
         };
-        return report with { Outcome = outcome, Error = outcome == SessionInfoOutcome.Values.Failed ? error?.Message : null, Answer = answer, Next = next };
+        return (report with
+        {
+            Outcome = outcome,
+            Error = outcome == SessionInfoOutcome.Values.Failed ? error?.Message : null,
+            Answer = answer,
+            NextOffset = nextOffset,
+            NextCursor = page is not null && turn.HasEarlier ? turn.PromptId : null,
+            Next = next,
+        }, turn.PromptId);
+    }
+
+    private static (string? Answer, int? NextOffset) CutAnswer(IEnumerable<SessionMessageAssistant> steps, int offset, List<string> notes)
+    {
+        var answer = steps.Select(static step => string.Concat(step.Content.OfType<SessionMessageAssistantText>().Select(static part => part.Text))).FirstOrDefault(static text => text.Length > 0);
+        var start = Math.Clamp(offset, 0, answer?.Length ?? 0);
+        if (answer is null || answer.Length - start <= LongestAnswer)
+        {
+            return (answer?[start..], null);
+        }
+
+        // Never between the two halves of one character.
+        var end = start + LongestAnswer - (char.IsHighSurrogate(answer[start + LongestAnswer - 1]) ? 1 : 0);
+        notes.Add(string.Create(CultureInfo.InvariantCulture, $"The answer is cut, {answer.Length - end} characters are left. `result` with `offset` {end} continues it."));
+        return (answer[start..end], end);
+    }
+
+    private static async Task<SessionChanges?> ReadChangesAsync(SessionClient session, string? promptId, List<string> notes, CancellationToken cancellationToken)
+    {
+        try
+        {
+            var diffs = (await session.GetDiffAsync(new SessionDiffRequest { From = promptId, Context = 0 }, cancellationToken: cancellationToken).ConfigureAwait(false)).Diffs;
+            return diffs.Count == 0 ? null : new SessionChanges([.. diffs.Take(MostFiles).Select(static file => new ChangedFile(file.File, file.Additions, file.Deletions))],
+                diffs.Count, diffs.Sum(static file => file.Additions), diffs.Sum(static file => file.Deletions));
+        }
+        catch (OpenCodeApiException error) when (error.Error is not SessionNotFoundError)
+        {
+            notes.Add("OpenCode cannot say which files were changed: " + error.Message);
+            return null;
+        }
     }
 
     private static string Describe(IJobInfo job, DateTimeOffset now) =>
