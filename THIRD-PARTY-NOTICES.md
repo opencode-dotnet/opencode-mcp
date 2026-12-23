@@ -193,27 +193,35 @@ redistributed product code. No SDK source was modified or vendored here.
 
 ### OpenTelemetry
 
-<!-- native-package: OpenTelemetry/1.17.0 -->
-<!-- native-package: OpenTelemetry.Api/1.17.0 -->
-<!-- native-package: OpenTelemetry.Api.ProviderBuilderExtensions/1.17.0 -->
-<!-- native-package: OpenTelemetry.Exporter.OpenTelemetryProtocol/1.17.0 -->
-<!-- native-package: OpenTelemetry.Extensions.Hosting/1.17.0 -->
-<!-- native-package: OpenTelemetry.Instrumentation.AspNetCore/1.17.0 -->
-<!-- native-package: OpenTelemetry.Instrumentation.Http/1.17.0 -->
-<!-- native-package: OpenTelemetry.Instrumentation.Runtime/1.17.0 -->
+<!-- native-package: OpenTelemetry/1.21.0 -->
+<!-- native-package: OpenTelemetry.Api/1.21.0 -->
+<!-- native-package: OpenTelemetry.Api.ProviderBuilderExtensions/1.21.0 -->
+<!-- native-package: OpenTelemetry.Exporter.OpenTelemetryProtocol/1.21.0 -->
+<!-- native-package: OpenTelemetry.Extensions.Hosting/1.21.0 -->
+<!-- native-package: OpenTelemetry.Instrumentation.AspNetCore/1.21.0 -->
+<!-- native-package: OpenTelemetry.Instrumentation.Http/1.21.0 -->
+<!-- native-package: OpenTelemetry.Instrumentation.Runtime/1.21.0 -->
 
 Copyright The OpenTelemetry Authors. Licensed under Apache-2.0, reproduced below.
 Source commits from package metadata:
 
-- `open-telemetry/opentelemetry-dotnet`: `e432cd549a81dabfc8b1c7c346c03cdf933013f1`.
-- `open-telemetry/opentelemetry-dotnet-contrib`: `3646636ba929d08b42bf20af02408eba9afc928d`
-  (ASP.NET Core), `63a4530c0428dd4b3821ba815e60acd71641be16` (HTTP),
-  `b168b28c759e901b16fd6b43f98a5a628c6c4dc2` (Runtime).
+- `open-telemetry/opentelemetry-dotnet`: `51c6db11dadde6ed5019af4f42332860f1a5d8da`.
+- `open-telemetry/opentelemetry-dotnet-contrib`: `2b12c9bf9d97572dc8e351ded2d4fe2ded5d2bd3`
+  (ASP.NET Core), `f89e2f845da1ebaedc26a28f74e7ca573247c6e7` (HTTP),
+  `0ef1fd9f0a1bc00a6b418e4ad5c61f88481da16a` (Runtime).
 
 The core repository's `THIRD-PARTY-NOTICES.TXT` additionally attributes .NET to
 Copyright (c) .NET Foundation and Contributors under the MIT notice reproduced in the
 Aspire ServiceDefaults section, and gRPC for .NET to Copyright 2019 The gRPC Authors under
 Apache-2.0. These notices are retained even when the linker removes the corresponding code.
+
+### System.Diagnostics.DiagnosticSource
+
+<!-- native-package: System.Diagnostics.DiagnosticSource/11.0.0 -->
+
+Copyright © Microsoft Corporation. All rights reserved. MIT licensed. OpenTelemetry brings this package, which
+belongs to the .NET runtime distribution; its complete packaged `THIRD-PARTY-NOTICES.TXT` travels with it, together
+with the MIT license and the third-party notices of the .NET runtime.
 
 ### Apache License, Version 2.0
 
