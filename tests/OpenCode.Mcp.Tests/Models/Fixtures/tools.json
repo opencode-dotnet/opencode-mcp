@@ -7,7 +7,7 @@
         "type": "object",
         "properties": {
           "prompt": {
-            "description": "The task. OpenCode does not see this conversation, so include what it needs to know. Name files by their path.",
+            "description": "The task. OpenCode does not see this conversation, so include what it needs to know. Name files by their path. For a secret, name its file, never its value.",
             "type": "string"
           },
           "directory": {
