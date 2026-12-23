@@ -1,0 +1,62 @@
+{
+  "tools": [
+    {
+      "name": "read_file",
+      "description": "Read a file.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "description": "Path of the file."
+          }
+        },
+        "required": [
+          "path"
+        ]
+      }
+    },
+    {
+      "name": "edit_file",
+      "description": "Replace a text in a file.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "description": "Path of the file."
+          },
+          "old_text": {
+            "type": "string",
+            "description": "The text to replace."
+          },
+          "new_text": {
+            "type": "string",
+            "description": "The new text."
+          }
+        },
+        "required": [
+          "path",
+          "old_text",
+          "new_text"
+        ]
+      }
+    },
+    {
+      "name": "shell",
+      "description": "Run a command in the shell.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "command": {
+            "type": "string",
+            "description": "The command."
+          }
+        },
+        "required": [
+          "command"
+        ]
+      }
+    }
+  ]
+}

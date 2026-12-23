@@ -254,6 +254,22 @@ Native AOT; `packages.yml` does. Both variables are removed from the server's en
 tests resolve the built Release DLL from the test executable's location. Focused runs do not replace
 the local check.
 
+### Tests with real models
+
+`ToolTextTests` shows whether models understand the texts of the tools: a talk with prepared tool results, and a check of the
+model's next step. The cases are in `tests/OpenCode.Mcp.Tests/Models/Fixtures/cases.json`. Until the server has the tools,
+`tools.json` beside it holds their approved texts. No OpenCode and no shell run. The tests start only when a filter names
+them, so never in CI. Run them before the first release of a tool and for each change of a text.
+
+The first command needs no model and no key. It shows that each check accepts its right answer and that each part of it can
+fail. The second one costs money: it asks one model 39 times, with at most 4,000 output tokens each. It needs
+`ANTHROPIC_API_KEY` and `OPENCODE_MCP_TEST_MODEL`, and it writes `tool-texts-<model>.md` beside the test program.
+
+```text
+dotnet test --project tests/OpenCode.Mcp.Tests/OpenCode.Mcp.Tests.csproj -c Release --treenode-filter "/*/*/ToolTextTests/FindMistakes*" --minimum-expected-tests 1
+dotnet test --project tests/OpenCode.Mcp.Tests/OpenCode.Mcp.Tests.csproj -c Release --treenode-filter "/*/*/ToolTextTests/Model*" --minimum-expected-tests 1
+```
+
 ### Focused AppHost checks
 
 Set an owned `ASPIRE_HOME` before building or testing the AppHost, not only before the CLI check.
