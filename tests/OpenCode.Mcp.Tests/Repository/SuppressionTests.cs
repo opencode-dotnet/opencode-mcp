@@ -18,6 +18,8 @@ public sealed partial class SuppressionTests
         ".editorconfig [*.{g.cs,generated.cs,designer.cs}] generated_code | true",
         ".editorconfig [tests/**/*.cs] none | CA1707 CA1716 CA2007 CS1591 MA0004 MA0042 VSTHRD111",
         ".github/workflows/ci.yml RunAnalyzers | false", // The Lint job runs them on the same sources.
+        "src/OpenCode.Mcp/Delegation/DelegationTools.cs pragma warning disable | MEAI001 // Microsoft marks the attribute as experimental. It gives an input the approved name, which our C# naming rules do not allow.",
+        "src/OpenCode.Mcp/Delegation/SessionWork.cs pragma warning disable | OPENCODE001 // The SDK marks the list of background jobs as experimental, and nothing else has them.",
     ];
 
     /// <summary>

@@ -74,6 +74,9 @@ runtime, so jobs that run .NET 10 code install the .NET 10 SDK beside it; `globa
   package is added for a capability no scheduled work consumes.
 - The MCP C# SDK is referenced only through the packages the source consumes
   (`ModelContextProtocol.Core`, `ModelContextProtocol`, `ModelContextProtocol.AspNetCore`).
+- The OpenCode .NET SDK (`OpenCodeDotNet.Sdk`) is the only way to OpenCode. The product takes its newest published
+  version. `tools/opencode/` pins the OpenCode program for the tests, in the version for which that SDK is made; both
+  move together. `Microsoft.Extensions.AI.Abstractions` comes with the MCP C# SDK and gives the inputs of a tool their names.
 - The Aspire AppHost SDK, `Aspire.Hosting.Testing`, and the Aspire CLI move together on one Aspire
   release. The AppHost MSBuild SDK is pinned in the AppHost project's SDK reference, not through a
   central version; the `Aspire.Hosting.AppHost` package that SDK adds implicitly gets neither an

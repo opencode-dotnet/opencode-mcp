@@ -241,6 +241,14 @@ jobs:
           dotnet build OpenCode.Mcp.slnx --configuration Release -p:RunAnalyzers=false
           exit $LASTEXITCODE
 
+      # The tests give tasks to a real OpenCode. The lock file has the checksum of its program.
+      - name: Install OpenCode
+        working-directory: tools/opencode
+        run: |
+          $ErrorActionPreference = 'Stop'
+          npm ci --ignore-scripts
+          exit $LASTEXITCODE
+
       - name: Test
         id: test
         timeout-minutes: 35

@@ -21,6 +21,7 @@
 
 ### Added
 
+- **`delegate` gives a task to OpenCode and returns its answer,** and `wait` goes on waiting for a longer one. The task counts as finished only when its subagents and background jobs have ended too. The server uses the background service of the user, or starts an OpenCode of its own, which ends with the server. For now the two tools work over standard input and output only.
 - `OpenCodeDotNet.Mcp.any`, a package that runs on the .NET 10 runtime. The SDK selects it on a machine without a native package.
 - Native packages for Alpine Linux, `OpenCodeDotNet.Mcp.linux-musl-x64` and `OpenCodeDotNet.Mcp.linux-musl-arm64`. The SDK selects them there. Before, it installed the package for other Linux systems, and the command did not start.
 - Over standard input and output, the server also answers clients that start with the older MCP handshake, `initialize`, such as Zed. Before, it refused them. Local HTTP still needs a client of MCP `2026-07-28`.

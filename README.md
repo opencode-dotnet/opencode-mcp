@@ -16,9 +16,11 @@ The server's contract is to:
   endpoint that needs a token;
 - speak MCP revision `2026-07-28`, and over standard input and output also answer clients that start with the
   older handshake;
-- offer, for now, one MCP tool, `bootstrap_ping`, a connectivity probe that returns
+- give a task to OpenCode with `delegate` and bring its answer back, with `wait` for longer ones, over standard input and
+  output. It uses the OpenCode background service of the user, or starts an OpenCode of its own;
+- offer `bootstrap_ping`, a connectivity probe that returns
   `pong opencode-mcp <version>` and checks only the connection between the MCP client and this server,
-  not OpenCode or a model provider; the tools that delegate work to OpenCode are [planned](docs/architecture/tool-surface.md);
+  not OpenCode or a model provider; more tools are [planned](docs/architecture/tool-surface.md);
 - ship as a NuGet MCP tool package and as native executables for Windows, Linux, and macOS on x64
   and Arm64.
 

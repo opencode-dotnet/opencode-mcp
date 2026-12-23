@@ -1,0 +1,220 @@
+using System.Diagnostics;
+using System.Runtime.InteropServices;
+using System.Text.Json.Nodes;
+using ModelContextProtocol.Client;
+using ModelContextProtocol.Protocol;
+using OpenCode.Mcp.Tests.Delegation.Support;
+using OpenCode.Mcp.Tests.Support;
+using OpenCode.Sdk;
+using Testably.Abstractions;
+
+namespace OpenCode.Mcp.Tests.Delegation;
+
+/// <summary>The real server gives tasks to a real OpenCode, whose model does what the prompt says.</summary>
+[NotInParallel("processes")]
+public sealed class DelegationTests : IAsyncDisposable
+{
+    private readonly RealFileSystem _files = new();
+    private readonly OwnedMcpProcess _server;
+    /// <summary>Two starts of OpenCode and a few short turns.</summary>
+    private readonly CancellationTokenSource _guard = new(TimeSpan.FromMinutes(2));
+    private ScriptedModel? _model;
+    private ProcessLaunch? _launch;
+    private McpClient? _client;
+
+    /// <summary>Creates the owner of the server and of every process that it starts.</summary>
+    public DelegationTests() => _server = new OwnedMcpProcess(_files);
+
+    private ScriptedModel Model => _model ?? throw new InvalidOperationException("The test has not started.");
+
+    private ProcessLaunch Launch => _launch ?? throw new InvalidOperationException("The test has not started.");
+
+    /// <summary>Starts the model, and prepares a server that finds the pinned OpenCode in an empty home.</summary>
+    [Before(Test)]
+    public async Task PrepareAsync()
+    {
+        _model = await ScriptedModel.StartAsync(_guard.Token);
+        var path = _files.Path.GetDirectoryName(OpenCodeProgram()) + _files.Path.PathSeparator + Environment.GetEnvironmentVariable("PATH");
+        _launch = new ProductExecutable(_files).Resolve(new Dictionary<string, string?>(StringComparer.Ordinal)
+        {
+            ["PATH"] = path,
+            ["OPENCODE_CONFIG_CONTENT"] = _model.Configuration,
+            ["OPENCODE_DISABLE_AUTOUPDATE"] = "1",
+            ["OPENCODE_DISABLE_MODELS_FETCH"] = "1",
+            ["OPENCODE_MCP_HTTP_TOKEN"] = BootstrapAssertions.HttpToken,
+        });
+    }
+
+    /// <summary>A client gives a task and gets the answer.</summary>
+    [Test]
+    public async Task Delegate_Should_Return_The_Answer_Of_The_Task()
+    {
+        var report = await DelegateAsync("SAY The test reads the clock twice.");
+
+        await Assert.That((string?)report["status"]).IsEqualTo("idle");
+        await Assert.That((string?)report["outcome"]).IsEqualTo("succeeded");
+        await Assert.That((string?)report["answer"]).IsEqualTo("The test reads the clock twice.");
+    }
+
+    /// <summary>
+    /// The first turn ends at once, but its subagent works on. When the subagent works again after its report, OpenCode lists no job for it any more.
+    /// </summary>
+    [Test]
+    public async Task Delegate_Should_Call_A_Task_Running_Until_Its_Subagents_Have_Ended()
+    {
+        const string slow = """CALL shell {"command":"node -e \"setTimeout(()=>console.log('la'+'te'),3000)\"","description":"slow","background":true}""";
+        var subagent = new JsonObject { ["agent"] = "general", ["description"] = "part", ["prompt"] = slow + "\nHOLD late\nSAY part done" };
+        var report = await DelegateAsync($"CALL subagent {subagent.ToJsonString()}\nSAY started", waitSeconds: 1);
+        await Assert.That((string?)report["status"]).IsEqualTo("running");
+        await Assert.That(report["answer"]).IsNull().Because("the first turn has an answer, but not the task");
+
+        await Model.WaitUntilHeldAsync(_guard.Token);
+        report = await WaitAsync(report, waitSeconds: 2);
+        await Assert.That((string?)report["status"]).IsEqualTo("running");
+
+        Model.Release();
+        report = await WaitAsync(report);
+        await Assert.That((string?)report["status"]).IsEqualTo("idle");
+        var requests = Model.Requests.Count;
+        report = await WaitAsync(report, waitSeconds: 0);
+        await Assert.That((string?)report["status"]).IsEqualTo("idle");
+        await Assert.That(Model.Requests.Count).IsEqualTo(requests).Because("nothing may still work after `idle`");
+    }
+
+    /// <summary>A model that gets a wrong directory must know what to change.</summary>
+    [Test]
+    [Arguments("../shop", "[invalid_arguments]")]
+    [Arguments("missing", "[directory_not_found]")]
+    public async Task Delegate_Should_Name_The_Directory_When_It_Is_Wrong(string directory, string code)
+    {
+        using var service = await StartServiceAsync();
+        var path = directory == "missing" ? _files.Path.Combine(Launch.WorkingDirectory, directory) : directory;
+        var result = await CallToolAsync("delegate", "prompt", "SAY no", "directory", path);
+
+        await Assert.That(result.IsError).IsTrue();
+        await Assert.That(Text(result)).Contains(code).And.Contains(path);
+        var registration = _files.Path.Combine(Launch.OwnedRoot, "cache", "opencode", "service.json");
+        await using var found = await Assert.That(await OpenCodeServer.DiscoverAsync(new OpenCodeServerDiscoverOptions { RegistrationFilePath = registration }, _guard.Token)).IsNotNull();
+        using var client = found.CreateClient();
+        var sessions = await client.Sessions.ListSessionsAsync(cancellationToken: _guard.Token);
+        await Assert.That(sessions.Sessions).IsEmpty().Because("a task that never started must not stay in the user's list");
+        await EndAsync(service);
+    }
+
+    /// <summary>OpenCode's model can run a shell, so the token of this server must not be in its environment.</summary>
+    [Test]
+    public async Task Delegate_Should_Not_Give_The_Http_Token_To_OpenCode()
+    {
+        await DelegateAsync("CALL shell {\"command\":\"node -e \\\"console.log('token=['+process.env.OPENCODE_MCP_HTTP_TOKEN+']')\\\"\",\"description\":\"look\"}\nSAY done");
+
+        await Assert.That(Model.Requests.Last()).Contains("token=[]");
+    }
+
+    /// <summary>The user's background service gets the task. When it dies, the next task finds another OpenCode.</summary>
+    [Test]
+    public async Task Delegate_Should_Use_The_Running_OpenCode_And_Survive_Its_End()
+    {
+        using var service = await StartServiceAsync();
+        var report = await DelegateAsync("HOLD\nSAY late", waitSeconds: 0);
+        await Assert.That((string?)report["status"]).IsEqualTo("running");
+
+        await EndAsync(service);
+        var broken = await CallToolAsync("wait", "session_id", (string?)report["session_id"]);
+        await Assert.That(Text(broken)).Contains("[opencode_unavailable]");
+        await Assert.That((string?)(await DelegateAsync("SAY here again"))["answer"]).IsEqualTo("here again");
+    }
+
+    /// <summary>What the user has started goes on without this server.</summary>
+    [Test]
+    public async Task DisposeAsync_Should_Leave_The_Background_Service_Running()
+    {
+        using var service = await StartServiceAsync();
+        await DelegateAsync("SAY done");
+        await _server.CloseInputAsync();
+        await _server.WaitForExitAsync(_guard.Token);
+
+        await Assert.That(service.HasExited).IsFalse();
+        await EndAsync(service);
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        await _server.DisposeAsync();
+        if (_model is not null)
+        {
+            await _model.DisposeAsync();
+        }
+
+        _guard.Dispose();
+    }
+
+    private async Task<JsonNode> DelegateAsync(string prompt, int waitSeconds = 60) =>
+        await ReadAsync(await CallToolAsync("delegate", "prompt", prompt, "directory", Launch.WorkingDirectory, "wait_seconds", waitSeconds));
+
+    private async Task<JsonNode> WaitAsync(JsonNode report, int waitSeconds = 60) =>
+        await ReadAsync(await CallToolAsync("wait", "session_id", (string?)report["session_id"], "wait_seconds", waitSeconds));
+
+    private static async Task<JsonNode> ReadAsync(CallToolResult result)
+    {
+        await Assert.That(result.IsError).IsNotEqualTo(true).Because(Text(result));
+        return JsonNode.Parse(Text(result)) ?? throw new InvalidOperationException("The report is empty.");
+    }
+
+    private async Task<CallToolResult> CallToolAsync(string tool, params object?[] inputs)
+    {
+        if (_client is null)
+        {
+            await _server.StartAsync(Launch, _guard.Token);
+            _client = await _server.ConnectStdioAsync(_guard.Token);
+        }
+
+        var arguments = inputs.Chunk(2).ToDictionary(static pair => (string)pair[0]!, static pair => pair[1], StringComparer.Ordinal);
+        return await _client.CallToolAsync(tool, arguments, cancellationToken: _guard.Token);
+    }
+
+    private static string Text(CallToolResult result) => string.Concat(result.Content.OfType<TextContentBlock>().Select(static block => block.Text));
+
+    /// <summary>Starts a background service in the home of this test, as a user has it.</summary>
+    private async Task<Process> StartServiceAsync()
+    {
+        var start = new ProcessStartInfo(OpenCodeProgram(), ["serve", "--service", "--port", "0"])
+        {
+            WorkingDirectory = Launch.WorkingDirectory,
+            CreateNoWindow = true,
+            UseShellExecute = false,
+            RedirectStandardOutput = true,
+        };
+        start.Environment.Clear();
+        foreach (var (name, value) in _server.CreateEnvironment(Launch))
+        {
+            start.Environment[name] = value;
+        }
+
+        var service = Process.Start(start) ?? throw new InvalidOperationException("The service did not start.");
+        var line = await service.StandardOutput.ReadLineAsync(_guard.Token);
+        await Assert.That(line).Contains("listening");
+        return service;
+    }
+
+    private async Task EndAsync(Process service)
+    {
+        service.Kill(entireProcessTree: true);
+        await service.WaitForExitAsync(_guard.Token);
+    }
+
+    private string OpenCodeProgram()
+    {
+        var other = OperatingSystem.IsMacOS() ? "darwin" : "linux";
+        var package = $"cli-{(OperatingSystem.IsWindows() ? "windows" : other)}-{RuntimeInformation.OSArchitecture.ToString().ToLowerInvariant()}";
+        for (var folder = _files.DirectoryInfo.New(AppContext.BaseDirectory); folder is not null; folder = folder.Parent)
+        {
+            var program = _files.Path.Combine(folder.FullName, "tools", "opencode", "node_modules", "@opencode", package, "bin", OperatingSystem.IsWindows() ? "opencode.exe" : "opencode");
+            if (_files.File.Exists(program))
+            {
+                return program;
+            }
+        }
+
+        throw new InvalidOperationException("OpenCode is missing. Run: npm ci --prefix tools/opencode --ignore-scripts");
+    }
+}

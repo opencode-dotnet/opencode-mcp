@@ -15,7 +15,8 @@ internal sealed class BootstrapAssertions
     public string ExpectedVersion { get; } = typeof(McpApp).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()
         ?.InformationalVersion.Split('+')[0] ?? throw new InvalidOperationException("Product informational version is missing.");
 
-    public async Task AssertBootstrapAsync(McpClient client, CancellationToken token, string protocolVersion = ProtocolData.Revision)
+    /// <summary>Checks the connectivity probe over a connected client, and returns the names of all tools that the client was offered.</summary>
+    public async Task<string[]> AssertBootstrapAsync(McpClient client, CancellationToken token, string protocolVersion = ProtocolData.Revision)
     {
         await Assert.That(client.NegotiatedProtocolVersion).IsEqualTo(protocolVersion);
         var identity = await Assert.That(client.ServerInfo).IsNotNull();
@@ -24,8 +25,7 @@ internal sealed class BootstrapAssertions
         var capabilities = await Assert.That(client.ServerCapabilities).IsNotNull();
         await Assert.That(capabilities.Tools).IsNotNull();
         var tools = await client.ListToolsAsync(cancellationToken: token);
-        await Assert.That(tools.Select(static tool => tool.Name)).IsEquivalentTo([ProtocolData.PingTool], CollectionOrdering.Matching);
-        var tool = tools.Single().ProtocolTool;
+        var tool = tools.Single(static tool => tool.Name == ProtocolData.PingTool).ProtocolTool;
         await Assert.That(tool.Description).IsEqualTo("Returns pong with this server's name and version to verify connectivity; performs no external work.");
         var hints = await Assert.That(tool.Annotations).IsNotNull();
         await Assert.That(hints.ReadOnlyHint).IsTrue();
@@ -39,6 +39,7 @@ internal sealed class BootstrapAssertions
         await Assert.That(result.Content.Select(static content => content.Type)).IsEquivalentTo(["text"], CollectionOrdering.Matching);
         await Assert.That(result.Content.OfType<TextContentBlock>().Select(static content => content.Text))
             .IsEquivalentTo([$"pong opencode-mcp {ExpectedVersion}"], CollectionOrdering.Matching);
+        return [.. tools.Select(static tool => tool.Name)];
     }
 
     public async Task AssertResultsAsync(IReadOnlyList<JsonElement> results)
