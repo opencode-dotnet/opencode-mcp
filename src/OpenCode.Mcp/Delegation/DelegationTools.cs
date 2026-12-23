@@ -17,6 +17,7 @@ namespace OpenCode.Mcp.Delegation;
 internal sealed partial class DelegationTools(OpenCodeConnection connection, ProductIdentity identity, TimeProvider time)
 {
     private const int LongestWait = 3600;
+    private const int LongestStop = 10;
     private const string Mark = "opencode_mcp";
 
 #pragma warning disable MEAI001 // Microsoft marks the attribute as experimental. It gives an input the approved name, which our C# naming rules do not allow.
@@ -48,6 +49,14 @@ internal sealed partial class DelegationTools(OpenCodeConnection connection, Pro
         [AIParameterName("session_id"), Description("The session to read.")] string sessionId,
         CancellationToken cancellationToken = default) =>
         ReportAsync(sessionId, waitSeconds: 0, settles: false, cancellationToken);
+
+    /// <summary>Stops a session with everything that works for it.</summary>
+    [McpServerTool(Name = "cancel", Title = "OpenCode: stop a session", ReadOnly = false, Destructive = true, Idempotent = true, OpenWorld = false)]
+    [Description("Stop an OpenCode session: its turn, its subagents and its background jobs. Files that it has changed stay changed.")]
+    public Task<SessionReport> CancelAsync(
+        [AIParameterName("session_id"), Description("The session to stop.")] string sessionId,
+        CancellationToken cancellationToken = default) =>
+        ReportAsync(sessionId, LongestStop, settles: false, cancellationToken, stops: true);
 
 #pragma warning restore MEAI001
 
@@ -83,7 +92,7 @@ internal sealed partial class DelegationTools(OpenCodeConnection connection, Pro
         return await ReportAsync(id, waitSeconds, settles: true, cancellationToken).ConfigureAwait(false);
     }
 
-    private async Task<SessionReport> ReportAsync(string sessionId, int waitSeconds, bool settles, CancellationToken cancellationToken)
+    private async Task<SessionReport> ReportAsync(string sessionId, int waitSeconds, bool settles, CancellationToken cancellationToken, bool stops = false)
     {
         var limit = TimeSpan.FromSeconds(Math.Clamp(waitSeconds, 0, LongestWait));
         var notes = new List<string>();
@@ -107,10 +116,20 @@ internal sealed partial class DelegationTools(OpenCodeConnection connection, Pro
                 return await UseAsync(client, sessionId, async () =>
                 {
                     var root = await client.Sessions.GetSessionClient(sessionId).GetAsync(cancellationToken: cancellationToken).ConfigureAwait(false);
-                    var requests = new OpenRequests(client, root.Session.Metadata?.ContainsKey(Mark) is true, settles, notes);
+                    var isOurs = root.Session.Metadata?.ContainsKey(Mark) is true;
+                    if (stops && !isOurs)
+                    {
+                        notes.Add("The session is the user's own, not one that `delegate` has started.");
+                    }
+
+                    var requests = new OpenRequests(client, isOurs, settles, notes);
                     var work = new SessionWork(client, sessionId, requests, time);
-                    var ended = await work.WaitAsync(limit - time.GetElapsedTime(start), cancellationToken).ConfigureAwait(false);
-                    return await SessionReport.ReadAsync(client, sessionId, work, ended, notes, time.GetUtcNow(), cancellationToken).ConfigureAwait(false);
+                    var left = limit - time.GetElapsedTime(start);
+                    var ended = stops
+                        ? await new SessionCancellation(client, work, notes).StopAsync(sessionId, left, cancellationToken).ConfigureAwait(false)
+                        : await work.WaitAsync(left, cancellationToken).ConfigureAwait(false);
+                    var report = await SessionReport.ReadAsync(client, sessionId, work, ended, notes, time.GetUtcNow(), cancellationToken).ConfigureAwait(false);
+                    return stops && !ended ? report with { Next = "Something still works. Call `cancel` again, or tell the user to stop it in OpenCode." } : report;
                 }).ConfigureAwait(false);
             }
             catch (McpException error) when (first is null && error.InnerException is OpenCodeTransportException or ObjectDisposedException)

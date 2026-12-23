@@ -5,7 +5,8 @@ Date: 2026-12-23
 Operational state: what exists today, what is queued next, what is still open, and what is known to
 be incomplete. This file is a summary and shrinks as work lands. `../AGENTS.md` routes to the
 current architecture and engineering canon; decision records live in `adr/`. Work items are tracked
-as GitHub Issues in this repository; there is no project board. No date is promised for any item.
+as GitHub Issues in this repository, with their state on the [project board](https://github.com/orgs/opencode-dotnet/projects/1)
+of the family. No date is promised for any item.
 
 ## Status
 
@@ -15,8 +16,8 @@ You can install the server on six platforms, start it over stdio or HTTP, and ch
 `bootstrap_ping`. It cannot give work to OpenCode yet.
 
 **On `master`, not published:** over stdio, an agent gives OpenCode a task in a new session with `delegate`, waits with `wait` until
-the task and its background jobs have ended, and looks at it with `result`. Permission requests and questions are refused,
-and the report says so. Tried with Claude Code 2.1.347 and OpenCode 2.6.7. Not tried yet with Codex.
+the task and its background jobs have ended, looks at it with `result`, and stops it with `cancel`. Permission requests and questions are refused,
+and the report says so. Tried with Claude Code 2.1.347 and OpenCode 2.6.7, except `cancel`. Not tried yet with Codex.
 
 ## Goal
 
