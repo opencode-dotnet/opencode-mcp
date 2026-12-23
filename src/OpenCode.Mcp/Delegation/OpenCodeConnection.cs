@@ -5,11 +5,19 @@ using OpenCode.Sdk;
 namespace OpenCode.Mcp.Delegation;
 
 /// <summary>Holds the one connection to OpenCode that all calls share.</summary>
-internal sealed class OpenCodeConnection : IAsyncDisposable
+/// <param name="time">Measures the waiting.</param>
+internal class OpenCodeConnection(TimeProvider time) : IAsyncDisposable
 {
+    /// <summary>The user's background service is away for a moment when OpenCode restarts it, for example after an update.</summary>
+    private static readonly TimeSpan RestartLimit = TimeSpan.FromSeconds(5);
+
+    /// <summary>A request to a process that ends can fail before the end of the process is known.</summary>
+    private static readonly TimeSpan ExitLimit = TimeSpan.FromSeconds(1);
+
     private readonly SemaphoreSlim _gate = new(1, 1);
     private OpenCodeServer? _server;
     private OpenCodeClient? _client;
+    private volatile bool _isDoubtful;
 
     /// <summary>Returns the client of a running OpenCode: the user's background service, or an own server that ends with this one.</summary>
     /// <exception cref="McpException">No OpenCode is running and none could be started.</exception>
@@ -18,15 +26,22 @@ internal sealed class OpenCodeConnection : IAsyncDisposable
         await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            if (_client is { } current && _server is not { OwnsProcess: true, Exited.IsCompleted: true })
+            if (_client is { } current && _server is { } server && await IsUsableAsync(server, cancellationToken).ConfigureAwait(false))
             {
+                _isDoubtful = false;
                 return current;
             }
 
+            var next = await ConnectAsync(_server is { OwnsProcess: false } ? RestartLimit : TimeSpan.Zero, cancellationToken).ConfigureAwait(false);
+            _isDoubtful = false;
+            if (_client is { } same && next.Endpoint == _server?.Endpoint && next.Password == _server.Password)
+            {
+                return same;
+            }
+
             await EndServerAsync().ConfigureAwait(false);
-            _server = await OpenCodeServer.DiscoverAsync(cancellationToken: cancellationToken).ConfigureAwait(false)
-                ?? await StartAsync(cancellationToken).ConfigureAwait(false);
-            _client = _server.CreateClient();
+            _server = next;
+            _client = next.CreateClient();
             return _client;
         }
         catch (OpenCodeServerException error)
@@ -40,13 +55,31 @@ internal sealed class OpenCodeConnection : IAsyncDisposable
         }
     }
 
-    /// <summary>Makes the next call connect again, because this client's OpenCode does not answer any more.</summary>
-    public void Forget(OpenCodeClient client) => Interlocked.CompareExchange(ref _client, null, client);
+    /// <summary>Makes the next call check whether this client's OpenCode is still there, because a request to it has failed.</summary>
+    public void Doubt(OpenCodeClient client) => _isDoubtful |= client == _client;
 
     public async ValueTask DisposeAsync()
     {
         await EndServerAsync().ConfigureAwait(false);
         _gate.Dispose();
+    }
+
+    /// <summary>Finds the background service, or starts an own OpenCode, which would not see the turns that the service runs.</summary>
+    /// <param name="limit">How long the service may be away.</param>
+    /// <param name="cancellationToken">Stops the search and the start.</param>
+    protected virtual async Task<OpenCodeServer> ConnectAsync(TimeSpan limit, CancellationToken cancellationToken)
+    {
+        var start = time.GetTimestamp();
+        while (true)
+        {
+            var found = await OpenCodeServer.DiscoverAsync(cancellationToken: cancellationToken).ConfigureAwait(false);
+            if (found is not null || time.GetElapsedTime(start) >= limit)
+            {
+                return found ?? await StartAsync(cancellationToken).ConfigureAwait(false);
+            }
+
+            await Task.Delay(TimeSpan.FromSeconds(0.25), time, cancellationToken).ConfigureAwait(false);
+        }
     }
 
     private static Task<OpenCodeServer> StartAsync(CancellationToken cancellationToken) => OpenCodeServer.StartAsync(new OpenCodeServerOptions
@@ -55,6 +88,22 @@ internal sealed class OpenCodeConnection : IAsyncDisposable
         // OpenCode's model could read the token of this server and call it.
         Environment = new Dictionary<string, string>(StringComparer.Ordinal) { [HttpAuthorizationPolicy.TokenVariable] = "" },
     }, cancellationToken);
+
+    /// <summary>An own OpenCode stays as long as its process lives. Other tasks can work in it, so one failed request must not end it.</summary>
+    private async Task<bool> IsUsableAsync(OpenCodeServer server, CancellationToken cancellationToken)
+    {
+        if (!server.OwnsProcess)
+        {
+            return !_isDoubtful;
+        }
+
+        if (_isDoubtful)
+        {
+            await Task.Delay(ExitLimit, time, cancellationToken).ConfigureAwait(false);
+        }
+
+        return !server.Exited.IsCompleted;
+    }
 
     private async ValueTask EndServerAsync()
     {

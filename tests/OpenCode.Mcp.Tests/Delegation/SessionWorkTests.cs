@@ -4,36 +4,55 @@ using OpenCode.Sdk;
 
 namespace OpenCode.Mcp.Tests.Delegation;
 
-/// <summary>Checks the one case of the rule that nobody can force from outside of the program.</summary>
+/// <summary>Checks the cases of the rule that nobody can force from outside of the program.</summary>
 public sealed class SessionWorkTests
 {
     /// <summary>A look reads the jobs, then the turn starts one and ends, and then the look reads the rest and finds nothing.</summary>
     [Test]
     public async Task WaitAsync_Should_Look_Twice_Before_It_Calls_The_Work_Ended()
     {
-        using var handler = new LateJob();
+        using var handler = new QuietOpenCode { HasLateJob = true };
         using var client = new OpenCodeClient(new OpenCodeClientOptions { Endpoint = new Uri("http://127.0.0.1:1"), HttpHandler = handler });
 
-        var ended = await new SessionWork(client, "ses_task", TimeProvider.System).WaitAsync(TimeSpan.Zero, CancellationToken.None);
+        var ended = await new SessionWork(client, "ses_task", new OpenRequests(client, isOurs: true, settles: true, []), TimeProvider.System).WaitAsync(TimeSpan.Zero, CancellationToken.None);
 
         await Assert.That(ended).IsFalse();
     }
 
-    /// <summary>An OpenCode in which nothing works, except for a job that is there from the second look on.</summary>
-    private sealed class LateJob : HttpMessageHandler
+    /// <summary>Another client can leave a message that starts no turn, and the task must not wait for it.</summary>
+    [Test]
+    public async Task WaitAsync_Should_End_When_A_Message_Waits_And_Starts_Nothing()
+    {
+        using var handler = new QuietOpenCode();
+        using var client = new OpenCodeClient(new OpenCodeClientOptions { Endpoint = new Uri("http://127.0.0.1:1"), HttpHandler = handler });
+        var work = new SessionWork(client, "ses_task", new OpenRequests(client, isOurs: true, settles: true, []), TimeProvider.System);
+
+        await Assert.That(await work.WaitAsync(TimeSpan.FromSeconds(30), CancellationToken.None)).IsTrue();
+        await Assert.That(work.Waiting).IsEqualTo(1);
+    }
+
+    /// <summary>
+    /// An OpenCode in which no turn of the task runs and a message waits. The session of somebody else is active and already deleted. A job can be there from the
+    /// second look on.
+    /// </summary>
+    private sealed class QuietOpenCode : HttpMessageHandler
     {
         private int _looks;
+
+        public bool HasLateJob { get; init; }
 
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             var body = request.RequestUri!.AbsolutePath switch
             {
-                "/api/experimental/job" when _looks++ > 0 => """{"data":[{"kind":"shell","id":"job","sessionID":"ses_task","status":"running","time":{"started":1},"shellID":"sh_1","command":"build"}]}""",
-                "/api/session/active" => """{"data":{}}""",
+                "/api/experimental/job" when HasLateJob && _looks++ > 0 => """{"data":[{"kind":"codemode","id":"job","sessionID":"ses_task","status":"running","time":{"started":1}}]}""",
+                "/api/session/active" => """{"data":{"ses_gone":{"type":"running"}}}""",
+                "/api/session/ses_gone" => """{"_tag":"SessionNotFoundError","sessionID":"ses_gone","message":"gone"}""",
+                "/api/session/ses_task/inbox" when !HasLateJob => """{"data":[{"type":"left","id":"msg_left"}]}""",
                 "/api/session" => """{"data":[],"cursor":{}}""",
                 _ => """{"data":[]}""",
             };
-            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(body, null, "application/json"), RequestMessage = request });
+            return Task.FromResult(new HttpResponseMessage(body.Contains("_tag", StringComparison.Ordinal) ? HttpStatusCode.NotFound : HttpStatusCode.OK) { Content = new StringContent(body, null, "application/json"), RequestMessage = request });
         }
     }
 }

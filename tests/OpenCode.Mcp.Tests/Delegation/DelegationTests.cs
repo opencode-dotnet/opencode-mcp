@@ -6,6 +6,7 @@ using ModelContextProtocol.Protocol;
 using OpenCode.Mcp.Tests.Delegation.Support;
 using OpenCode.Mcp.Tests.Support;
 using OpenCode.Sdk;
+using OpenCode.Sdk.Models;
 using Testably.Abstractions;
 
 namespace OpenCode.Mcp.Tests.Delegation;
@@ -66,11 +67,11 @@ public sealed class DelegationTests : IAsyncDisposable
         var subagent = new JsonObject { ["agent"] = "general", ["description"] = "part", ["prompt"] = slow + "\nHOLD late\nSAY part done" };
         var report = await DelegateAsync($"CALL subagent {subagent.ToJsonString()}\nSAY started", waitSeconds: 1);
         await Assert.That((string?)report["status"]).IsEqualTo("running");
-        await Assert.That(report["answer"]).IsNull().Because("the first turn has an answer, but not the task");
 
         await Model.WaitUntilHeldAsync(_guard.Token);
         report = await WaitAsync(report, waitSeconds: 2);
         await Assert.That((string?)report["status"]).IsEqualTo("running");
+        await Assert.That(report["answer"]).IsNull().Because("the first turn has an answer, but not the task");
 
         Model.Release();
         report = await WaitAsync(report);
@@ -93,9 +94,7 @@ public sealed class DelegationTests : IAsyncDisposable
 
         await Assert.That(result.IsError).IsTrue();
         await Assert.That(Text(result)).Contains(code).And.Contains(path);
-        var registration = _files.Path.Combine(Launch.OwnedRoot, "cache", "opencode", "service.json");
-        await using var found = await Assert.That(await OpenCodeServer.DiscoverAsync(new OpenCodeServerDiscoverOptions { RegistrationFilePath = registration }, _guard.Token)).IsNotNull();
-        using var client = found.CreateClient();
+        using var client = await ConnectUserAsync();
         var sessions = await client.Sessions.ListSessionsAsync(cancellationToken: _guard.Token);
         await Assert.That(sessions.Sessions).IsEmpty().Because("a task that never started must not stay in the user's list");
         await EndAsync(service);
@@ -110,18 +109,113 @@ public sealed class DelegationTests : IAsyncDisposable
         await Assert.That(Model.Requests.Last()).Contains("token=[]");
     }
 
-    /// <summary>The user's background service gets the task. When it dies, the next task finds another OpenCode.</summary>
+    /// <summary>A development server never ends, and the user must still get the answer.</summary>
     [Test]
-    public async Task Delegate_Should_Use_The_Running_OpenCode_And_Survive_Its_End()
+    public async Task Result_Should_Return_The_Answer_When_Only_A_Background_Job_Is_Left()
+    {
+        var report = await DelegateAsync("""
+            CALL shell {"command":"node -e \"setTimeout(()=>0,60000)\"","description":"server","background":true}
+            SAY The server runs.
+            """, waitSeconds: 0);
+        report = await ReadUntilAsync(report, "answer");
+
+        await Assert.That((string?)report["status"]).IsEqualTo("running");
+        await Assert.That((string?)report["answer"]).IsEqualTo("The server runs.");
+        await Assert.That((string?)report["background"]?[0]?["kind"]).IsEqualTo("shell");
+    }
+
+    /// <summary>Nobody can answer here, so OpenCode must go on without, and the calling model must know it. Only <c>wait</c> refuses; <c>result</c> just reads.</summary>
+    [Test]
+    public async Task Wait_Should_Refuse_What_Nobody_Can_Answer_And_Say_So()
+    {
+        await _files.File.WriteAllTextAsync(_files.Path.Combine(Launch.WorkingDirectory, ".env"), "KEY=in-the-file", _guard.Token);
+        var report = await DelegateAsync("""
+            CALL shell {"command":"node -e \"setTimeout(()=>0,2000)\"","description":"a moment"}
+            CALL read {"path":".env"}
+            CALL question {"questions":[{"question":"Which one?","header":"Choice","options":[{"label":"A","description":"a"}]}]}
+            CALL websearch {"query":"clock"}
+            SAY done
+            """, waitSeconds: 0);
+        report = await ReadUntilAsync(report, "notes");
+        await Assert.That(Notes(report)).Contains("waits for a permission").And.Contains(".env");
+
+        report = await WaitAsync(report);
+        await Assert.That((string?)report["outcome"]).IsEqualTo("succeeded");
+        await Assert.That((string?)report["answer"]).IsEqualTo("done");
+        await Assert.That(Notes(report)).Contains("`read` for .env").And.Contains("asked a question").And.Contains("search the web");
+        await Assert.That(string.Concat(Model.Requests)).DoesNotContain("in-the-file");
+    }
+
+    /// <summary>In a session of the user, the user answers. Nobody may refuse a permission over their head.</summary>
+    [Test]
+    public async Task Wait_Should_Leave_The_Requests_Of_The_Users_Own_Session_To_The_User()
     {
         using var service = await StartServiceAsync();
-        var report = await DelegateAsync("HOLD\nSAY late", waitSeconds: 0);
-        await Assert.That((string?)report["status"]).IsEqualTo("running");
+        using var user = await ConnectUserAsync();
+        await _files.File.WriteAllTextAsync(_files.Path.Combine(Launch.WorkingDirectory, ".env"), "KEY=in-the-file", _guard.Token);
+        var created = await user.Sessions.CreateSessionAsync(new SessionCreateRequest { Location = new LocationPublicRef { Directory = Launch.WorkingDirectory } }, cancellationToken: _guard.Token);
+        var session = user.Sessions.GetSessionClient(created.Session.Id);
+        await session.PromptAsync(new SessionPromptRequest { Text = "CALL read {\"path\":\".env\"}\nSAY done" }, cancellationToken: _guard.Token);
+        JsonNode report = new JsonObject { ["session_id"] = created.Session.Id };
+        do
+        {
+            report = await WaitAsync(report, waitSeconds: 0);
+        }
+        while (report["notes"] is null);
+
+        await Assert.That(Notes(report)).Contains("tell the user to answer it in OpenCode");
+        var waiting = WaitAsync(report);
+        await WaitAsync(report, waitSeconds: 1);
+        var open = await Assert.That((await session.ListRequestsAsync(cancellationToken: _guard.Token)).Requests).HasSingleItem();
+        await session.ReplyToPermissionAsync(open.Id, new SessionPermissionReplyRequest { Decision = PermissionReply.Once }, cancellationToken: _guard.Token);
+        report = await waiting;
+        await Assert.That((string?)report["answer"]).IsEqualTo("done");
+        await Assert.That(report["notes"]).IsNull().Because("the user has answered during the wait");
+        await EndAsync(service);
+    }
+
+    /// <summary>A long answer costs the calling model its context, and half a character would break the text.</summary>
+    [Test]
+    public async Task Delegate_Should_Cut_A_Long_Answer_And_Say_So()
+    {
+        var report = await DelegateAsync("SAY " + new string('a', 7999) + "\U0001F600 the end");
+
+        await Assert.That((string?)report["answer"]).IsEqualTo(new string('a', 7999));
+        await Assert.That(Notes(report)).Contains("8009 characters");
+    }
+
+    /// <summary>
+    /// The user's background service gets the task and dies. The own OpenCode that follows lists the job of the dead one as running for ever, and the turn has no end.
+    /// </summary>
+    [Test]
+    public async Task Wait_Should_Report_An_Interrupted_Task_When_OpenCode_Has_Died()
+    {
+        using var service = await StartServiceAsync();
+        var report = await DelegateAsync("CALL shell {\"command\":\"node -e \\\"setTimeout(()=>0,60000)\\\"\",\"description\":\"build\",\"background\":true}\nHOLD\nSAY late", waitSeconds: 0);
+        await Model.WaitUntilHeldAsync(_guard.Token);
 
         await EndAsync(service);
-        var broken = await CallToolAsync("wait", "session_id", (string?)report["session_id"]);
-        await Assert.That(Text(broken)).Contains("[opencode_unavailable]");
+        report = await WaitAsync(report);
+        await Assert.That((string?)report["status"]).IsEqualTo("idle");
+        await Assert.That((string?)report["outcome"]).IsEqualTo("interrupted");
+        await Assert.That(Notes(report)).Contains("OpenCode stopped").And.Contains("nothing runs any more");
         await Assert.That((string?)(await DelegateAsync("SAY here again"))["answer"]).IsEqualTo("here again");
+    }
+
+    /// <summary>OpenCode restarts its background service after an update, and the service goes on with its turns.</summary>
+    [Test]
+    public async Task Wait_Should_Bring_The_Answer_When_The_Background_Service_Restarts()
+    {
+        using var service = await StartServiceAsync();
+        var report = await DelegateAsync("HOLD\nSAY after the restart", waitSeconds: 0);
+        await Model.WaitUntilHeldAsync(_guard.Token);
+        await EndAsync(service);
+
+        var waiting = WaitAsync(report);
+        using var restarted = await StartServiceAsync();
+        Model.Release();
+        await Assert.That((string?)(await waiting)["answer"]).IsEqualTo("after the restart");
+        await EndAsync(restarted);
     }
 
     /// <summary>What the user has started goes on without this server.</summary>
@@ -153,6 +247,20 @@ public sealed class DelegationTests : IAsyncDisposable
 
     private async Task<JsonNode> WaitAsync(JsonNode report, int waitSeconds = 60) =>
         await ReadAsync(await CallToolAsync("wait", "session_id", (string?)report["session_id"], "wait_seconds", waitSeconds));
+
+    /// <summary>Reads the session again and again until its report has a field.</summary>
+    private async Task<JsonNode> ReadUntilAsync(JsonNode report, string field)
+    {
+        do
+        {
+            report = await ReadAsync(await CallToolAsync("result", "session_id", (string?)report["session_id"]));
+        }
+        while (report[field] is null);
+
+        return report;
+    }
+
+    private static string Notes(JsonNode report) => string.Join('\n', report["notes"]?.AsArray().Select(static note => (string?)note) ?? []);
 
     private static async Task<JsonNode> ReadAsync(CallToolResult result)
     {
@@ -194,6 +302,14 @@ public sealed class DelegationTests : IAsyncDisposable
         var line = await service.StandardOutput.ReadLineAsync(_guard.Token);
         await Assert.That(line).Contains("listening");
         return service;
+    }
+
+    /// <summary>Connects to the background service as the user's own OpenCode does.</summary>
+    private async Task<OpenCodeClient> ConnectUserAsync()
+    {
+        var registration = _files.Path.Combine(Launch.OwnedRoot, "cache", "opencode", "service.json");
+        await using var found = await Assert.That(await OpenCodeServer.DiscoverAsync(new OpenCodeServerDiscoverOptions { RegistrationFilePath = registration }, _guard.Token)).IsNotNull();
+        return found.CreateClient();
     }
 
     private async Task EndAsync(Process service)
