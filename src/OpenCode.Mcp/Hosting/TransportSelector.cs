@@ -2,51 +2,57 @@ using OpenCode.Mcp.Hosting.Models;
 
 namespace OpenCode.Mcp.Hosting;
 
-/// <summary>Selects the protocol channel before any host is composed.</summary>
+/// <summary>Selects the protocol channel and who answers OpenCode, before any host is composed.</summary>
 public static class TransportSelector
 {
-    /// <summary>Consumes one optional transport selector and preserves the remaining host arguments.</summary>
+    /// <summary>Consumes the options of this server and preserves the remaining host arguments.</summary>
     /// <param name="arguments">Command-line tokens to validate and separate.</param>
-    /// <returns>The selected transport and a defensive read-only snapshot of the host arguments.</returns>
+    /// <returns>The selection and a defensive read-only snapshot of the host arguments.</returns>
     /// <exception cref="ArgumentNullException">The argument list is null.</exception>
-    /// <exception cref="ArgumentException">A token is null or the transport selection is invalid.</exception>
+    /// <exception cref="ArgumentException">A token is null or a selection is invalid.</exception>
     public static LaunchOptions Parse(IReadOnlyList<string> arguments)
     {
         ArgumentNullException.ThrowIfNull(arguments);
-        const string invalidSelection = "Select 'stdio' or 'http' once using '--transport <value>'.";
-        var transport = McpTransport.Stdio;
-        var selectorSeen = false;
-        var hostArguments = new List<string>(arguments.Count);
-
-        var index = 0;
-        while (index < arguments.Count)
+        const string invalidTransport = "Select 'stdio' or 'http' once using '--transport <value>'.";
+        const string invalidMode = "Select 'ask-user' or 'auto' once using '--interaction-mode <value>'.";
+        if (arguments.Any(static argument => argument is null))
         {
-            var argument = arguments[index++];
-            if (argument is null || argument.StartsWith("--transport=", StringComparison.Ordinal))
-            {
-                throw new ArgumentException(invalidSelection, nameof(arguments));
-            }
-
-            if (!string.Equals(argument, "--transport", StringComparison.Ordinal))
-            {
-                hostArguments.Add(argument);
-                continue;
-            }
-
-            if (selectorSeen || index == arguments.Count)
-            {
-                throw new ArgumentException(invalidSelection, nameof(arguments));
-            }
-
-            selectorSeen = true;
-            transport = arguments[index++] switch
-            {
-                "stdio" => McpTransport.Stdio,
-                "http" => McpTransport.Http,
-                _ => throw new ArgumentException(invalidSelection, nameof(arguments)),
-            };
+            throw new ArgumentException(invalidTransport, nameof(arguments));
         }
 
-        return new LaunchOptions(transport, Array.AsReadOnly(hostArguments.ToArray()));
+        var rest = arguments.ToList();
+        var transport = Take(rest, "--transport", invalidTransport) switch
+        {
+            null or "stdio" => McpTransport.Stdio,
+            "http" => McpTransport.Http,
+            _ => throw new ArgumentException(invalidTransport, nameof(arguments)),
+        };
+        var mode = Take(rest, "--interaction-mode", invalidMode) switch
+        {
+            null or "ask-user" => InteractionMode.AskUser,
+            "auto" => InteractionMode.Auto,
+            "orchestrator" => throw new ArgumentException("The interaction mode 'orchestrator' does not exist yet. " + invalidMode, nameof(arguments)),
+            _ => throw new ArgumentException(invalidMode, nameof(arguments)),
+        };
+        return new LaunchOptions(transport, rest.AsReadOnly()) { InteractionMode = mode };
+    }
+
+    /// <summary>Removes an option with its value, and returns the value. The host would read the option in more forms than this server allows.</summary>
+    private static string? Take(List<string> arguments, string name, string refusal)
+    {
+        var index = arguments.IndexOf(name);
+        if (index < 0 && !arguments.Exists(argument => argument.StartsWith(name + "=", StringComparison.Ordinal)))
+        {
+            return null;
+        }
+
+        if (index < 0 || index + 1 == arguments.Count || arguments.LastIndexOf(name) != index || arguments.Exists(argument => argument.StartsWith(name + "=", StringComparison.Ordinal)))
+        {
+            throw new ArgumentException(refusal, nameof(arguments));
+        }
+
+        var value = arguments[index + 1];
+        arguments.RemoveRange(index, 2);
+        return value;
     }
 }

@@ -171,10 +171,19 @@ SDK's source or internals. The code is in `src/OpenCode.Mcp/Delegation/`. These 
   both with each new OpenCode version). A shell that runs is in the list of shells, and a subagent that runs is active. A
   job without that sign for 15 seconds does not count, and `notes` names it. Code mode, images and videos give no sign,
   so they always count.
-- **What nobody can answer** (`OpenRequests`). `delegate` and `wait` refuse a permission request and cancel a question, each with a message,
-  so that OpenCode's model goes on. `result` only names them. In a session without our
-  mark nothing is refused, because it is the user's own and the user answers it in OpenCode. A question of an MCP server belongs to no session in OpenCode,
-  so it is not seen here, and the task waits for it.
+- **Who answers OpenCode** (`OpenRequests`, `UserDialog`). The user sets `--interaction-mode ask-user`, the default, or `auto`. It is never an input of a tool. A wrong value ends the
+  start like a wrong transport; `orchestrator` is refused too until it exists. `result` and `cancel` answer nothing.
+  - **`ask-user`:** `delegate` and `wait` ask in a dialog of the MCP client (`ElicitAsync`), one after the other. The call waits as long as the dialog is open, also longer than
+    `wait_seconds`. Only "accept" together with an offered decision allows something. A closed dialog, or a client without dialogs, refuses with a message in a session that `delegate`
+    has started. In a session of the user it sends nothing, because `claude -p` closes each dialog by itself. When the client gives up on the call, nothing is sent, and
+    the next `wait` asks again.
+  - **`auto`:** as OpenCode's own `run --auto`, in sessions that `delegate` has started: `once` for each request, a refusal for one that is marked as `required`. `notes` names each.
+    One difference: OpenCode ends its run at a question that is not from its question tool. Here the question is cancelled with a message and the task goes on, because the calling
+    agent can do something with a finished task and the note.
+  - **Text from OpenCode's model in a dialog** (`DialogText`) is one line for each part, below our own words. Line breaks and invisible characters become visible, and a cut says how much
+    is missing. "Always" is offered only when the dialog can show in full what OpenCode would save.
+  - **A question** that has too many fields, a field that depends on another, or one that is worded like a secret is cancelled with a note. One of an MCP server belongs to no
+    session in OpenCode, so it is not seen here, and the task waits for it.
 - **A session that can only read** (`TaskStart`). Its permission rules deny everything and then allow `read`, `glob`, `grep` and `question`. OpenCode enforces
   them: the rules of the session come after those of the agent, the last match wins, and a denied tool is not offered to its model. So there is no
   shell, no code tool and no subagent. The rules of the agent also hold what the user has forbidden. So what they say about these four actions is said again

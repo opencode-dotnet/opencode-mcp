@@ -1,0 +1,80 @@
+using ModelContextProtocol;
+using ModelContextProtocol.Protocol;
+using OpenCode.Sdk.Models;
+using McpServer = ModelContextProtocol.Server.McpServer;
+
+namespace OpenCode.Mcp.Delegation;
+
+/// <summary>Asks the user in a dialog of the MCP client. The MCP SDK holds the call meanwhile, and when the client gives up it is cancelled.</summary>
+/// <param name="server">The server in the call that is running.</param>
+/// <param name="directory">Where the session works, for the user.</param>
+internal sealed class UserDialog(McpServer server, string directory)
+{
+    private const int LongestRule = 200;
+    private const string Decision = "decision";
+    private const string Message = "message";
+
+    /// <summary>Gets whether the client has said that it can show dialogs.</summary>
+    public bool CanAsk => server.ClientCapabilities?.Elicitation?.Form is not null;
+
+    /// <summary>Asks for a permission. Returns null when the user has decided nothing.</summary>
+    public async Task<SessionPermissionReplyRequest?> AskAsync(PermissionRequest request, CancellationToken cancellationToken)
+    {
+        var schema = new ElicitRequestParams.RequestSchema { Required = [Decision] };
+        List<ElicitRequestParams.EnumSchemaOption> choices = [new() { Const = PermissionReply.Values.Once, Title = "Allow once" }];
+        // It can be much wider than this one request, so the user must see all of it.
+        var rule = string.Join(", ", request.Save?.Distinct(StringComparer.Ordinal) ?? []);
+        if (rule.Length > 0 && DialogText.IsShownInFull(rule, LongestRule))
+        {
+            choices.Add(new() { Const = PermissionReply.Values.Always, Title = $"Always allow in this project: `{rule}`" });
+        }
+
+        choices.Add(new() { Const = PermissionReply.Values.Reject, Title = "Reject" });
+        schema.Properties[Decision] = new ElicitRequestParams.TitledSingleSelectEnumSchema { Title = "Decision", OneOf = choices };
+        schema.Properties[Message] = new ElicitRequestParams.StringSchema { Title = "Message for OpenCode", Description = "Optional. Why, or what to do instead." };
+        var result = await ShowAsync($"OpenCode asks for a permission in {directory}\n\n{DialogText.Show(request.Action, request.Resources)}", schema, cancellationToken).ConfigureAwait(false);
+        var decision = result.IsAccepted && FormDialog.ReadText(result.Content, Decision) is { } chosen ? choices.Find(choice => choice.Const == chosen)?.Const : null;
+        if (decision is null && result.Action != "decline")
+        {
+            return null;
+        }
+
+        var message = FormDialog.ReadText(result.Content, Message) is { Length: > 0 } given ? given : null;
+        return new SessionPermissionReplyRequest
+        {
+            Decision = decision ?? PermissionReply.Values.Reject,
+            // With a message OpenCode's model goes on. Without one its turn ends.
+            Message = message ?? (decision is null or PermissionReply.Values.Reject ? "The user did not allow this action. Continue without it." : null),
+        };
+    }
+
+    /// <summary>Asks a question. Returns the answer, an empty one when the user declines, or null when the user has decided nothing.</summary>
+    /// <param name="form">The question.</param>
+    /// <param name="schema">Its fields.</param>
+    /// <param name="reason">Why OpenCode did not take the answer before.</param>
+    /// <param name="cancellationToken">The client has given up.</param>
+    public async Task<IReadOnlyDictionary<string, FormValue>?> AskAsync(FormInfo form, ElicitRequestParams.RequestSchema schema, string? reason, CancellationToken cancellationToken)
+    {
+        var again = reason is null ? "" : $"\n\nOpenCode did not accept the last answer: {DialogText.Show(reason, 200)}";
+        var result = await ShowAsync($"OpenCode asks a question in {directory}{again}\n\n{DialogText.Show(form.Title)}", schema, cancellationToken).ConfigureAwait(false);
+        return result.Action switch
+        {
+            "accept" => FormDialog.ReadAnswer(form, result.Content),
+            "decline" => FormDialog.ReadAnswer(form, content: null),
+            _ => null,
+        };
+    }
+
+    private async Task<ElicitResult> ShowAsync(string message, ElicitRequestParams.RequestSchema schema, CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await server.ElicitAsync(new ElicitRequestParams { Message = message, RequestedSchema = schema }, cancellationToken).ConfigureAwait(false);
+        }
+        catch (McpException)
+        {
+            // A client that fails to show the dialog has not asked the user.
+            return new ElicitResult { Action = "cancel" };
+        }
+    }
+}

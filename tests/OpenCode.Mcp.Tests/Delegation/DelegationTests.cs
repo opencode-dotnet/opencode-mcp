@@ -13,7 +13,7 @@ namespace OpenCode.Mcp.Tests.Delegation;
 
 /// <summary>The real server gives tasks to a real OpenCode, whose model does what the prompt says.</summary>
 [NotInParallel("processes")]
-public sealed class DelegationTests : IAsyncDisposable
+public sealed partial class DelegationTests : IAsyncDisposable
 {
     private readonly RealFileSystem _files = new();
     private readonly OwnedMcpProcess _server;
@@ -23,10 +23,15 @@ public sealed class DelegationTests : IAsyncDisposable
     private ProcessLaunch? _launch;
     private McpClient? _client;
 
+    /// <summary>Answers a dialog. Without it the client cannot show one.</summary>
+    private Func<ElicitRequestParams?, CancellationToken, ValueTask<ElicitResult>>? _user;
+
     /// <summary>Creates the owner of the server and of every process that it starts.</summary>
     public DelegationTests() => _server = new OwnedMcpProcess(_files);
 
     private ScriptedModel Model => _model ?? throw new InvalidOperationException("The test has not started.");
+
+    private McpClient Client => _client ?? throw new InvalidOperationException("The client is not connected.");
 
     private ProcessLaunch Launch => _launch ?? throw new InvalidOperationException("The test has not started.");
 
@@ -139,12 +144,12 @@ public sealed class DelegationTests : IAsyncDisposable
             SAY done
             """, waitSeconds: 0);
         report = await ReadUntilAsync(report, "notes");
-        await Assert.That(Notes(report)).Contains("waits for a permission").And.Contains(".env");
+        await Assert.That(Notes(report)).Contains("waits for an answer: `read`").And.Contains(".env");
 
         report = await WaitAsync(report);
         await Assert.That((string?)report["outcome"]).IsEqualTo("succeeded");
         await Assert.That((string?)report["answer"]).IsEqualTo("done");
-        await Assert.That(Notes(report)).Contains("`read` for .env").And.Contains("asked a question").And.Contains("search the web");
+        await Assert.That(Notes(report)).Contains("Refused, and the user can allow it in OpenCode's configuration: `read` for .env").And.Contains("Nobody could answer a question").And.Contains("searching the web");
         await Assert.That(string.Concat(Model.Requests)).DoesNotContain("in-the-file");
     }
 
@@ -291,6 +296,7 @@ public sealed class DelegationTests : IAsyncDisposable
         var inputs = overview["agents"]!.AsArray().Select(static item => ("agent", $"{item!["agent"]}"))
             .Concat(found["models"]!.AsArray().Select(static item => ("model", $"{item!["model"]}#{item["variants"]![0]}"))).ToArray();
         await Assert.That(inputs).Contains(("agent", "plan")).And.DoesNotContain(("agent", "title")).Because("OpenCode hides the agents that do its own work");
+        await Assert.That(inputs[0]).IsEqualTo(("agent", "build")).Because("a session that only looks takes the first agent of the list as OpenCode's default");
         await Assert.That(inputs).Contains(static item => item.Item2.StartsWith("p/other#", StringComparison.Ordinal));
         foreach (var (input, name) in inputs)
         {
@@ -460,7 +466,7 @@ public sealed class DelegationTests : IAsyncDisposable
         if (_client is null)
         {
             await _server.StartAsync(Launch, _guard.Token);
-            _client = await _server.ConnectStdioAsync(_guard.Token);
+            _client = await _server.ConnectStdioAsync(_guard.Token, answer: _user is null ? null : (dialog, token) => _user(dialog, token));
         }
 
         var arguments = inputs.Chunk(2).ToDictionary(static pair => (string)pair[0]!, static pair => pair[1], StringComparer.Ordinal);

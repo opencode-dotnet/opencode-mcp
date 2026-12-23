@@ -5,6 +5,9 @@ namespace OpenCode.Mcp.Hosting.Models;
 /// <param name="HostArguments">The host arguments in their original order.</param>
 public sealed record LaunchOptions(McpTransport Transport, IReadOnlyList<string> HostArguments)
 {
+    /// <summary>Gets who answers OpenCode.</summary>
+    public InteractionMode InteractionMode { get; init; }
+
     /// <summary>Gets the validated credential for the local HTTP host.</summary>
     public HttpBearerToken? HttpToken { get; init; }
 }

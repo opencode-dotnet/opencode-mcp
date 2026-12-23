@@ -1,5 +1,6 @@
 using System.Net;
 using OpenCode.Mcp.Delegation;
+using OpenCode.Mcp.Hosting.Models;
 using OpenCode.Sdk;
 
 namespace OpenCode.Mcp.Tests.Delegation;
@@ -14,7 +15,7 @@ public sealed class SessionWorkTests
         using var handler = new QuietOpenCode { HasLateJob = true };
         using var client = new OpenCodeClient(new OpenCodeClientOptions { Endpoint = new Uri("http://127.0.0.1:1"), HttpHandler = handler });
 
-        var ended = await new SessionWork(client, "ses_task", new OpenRequests(client, isOurs: true, settles: true, []), TimeProvider.System).WaitAsync(TimeSpan.Zero, CancellationToken.None);
+        var ended = await new SessionWork(client, "ses_task", new OpenRequests(client, isOurs: true, InteractionMode.AskUser, dialog: null, []), TimeProvider.System).WaitAsync(TimeSpan.Zero, CancellationToken.None);
 
         await Assert.That(ended).IsFalse();
     }
@@ -25,7 +26,7 @@ public sealed class SessionWorkTests
     {
         using var handler = new QuietOpenCode();
         using var client = new OpenCodeClient(new OpenCodeClientOptions { Endpoint = new Uri("http://127.0.0.1:1"), HttpHandler = handler });
-        var work = new SessionWork(client, "ses_task", new OpenRequests(client, isOurs: true, settles: true, []), TimeProvider.System);
+        var work = new SessionWork(client, "ses_task", new OpenRequests(client, isOurs: true, InteractionMode.AskUser, dialog: null, []), TimeProvider.System);
 
         await Assert.That(await work.WaitAsync(TimeSpan.FromSeconds(30), CancellationToken.None)).IsTrue();
         await Assert.That(work.Waiting).IsEqualTo(1);
