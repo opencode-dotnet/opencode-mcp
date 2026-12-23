@@ -109,6 +109,7 @@ dotnet tool restore
 dotnet tool run slopwatch analyze --exclude ".scratchpad/**" --fail-on warning
 npm ci --prefix tools/jscpd --ignore-scripts
 npm run check --prefix tools/jscpd
+npm ci --prefix tools/opencode --ignore-scripts
 dotnet build OpenCode.Mcp.slnx --configuration Release
 dotnet format whitespace OpenCode.Mcp.slnx --verify-no-changes --no-restore
 dotnet format style OpenCode.Mcp.slnx --verify-no-changes --no-restore --severity warn

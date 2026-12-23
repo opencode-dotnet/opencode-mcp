@@ -166,6 +166,12 @@ A suppression silences a gate, so it is rare, visible and counted:
 
 - **It names the rule and its reason,** and the reason is true for the code beside it.
 - **It has the maintainer's approval.** A new suppression is called out in the pull request body.
+  One rule has a standing approval, given on 2026-12-23: `OPENCODE001`, with which the OpenCode SDK marks
+  its experimental calls. It holds for a `#pragma warning disable` pair around the single call, with its
+  reason beside it, and the pull request body still lists it. A second one has a narrow approval of the same
+  day: `MEAI001`, only for `AIParameterName`, which gives an input of a tool its approved name, and only in the
+  files of the tools. For any other experimental part of that package it needs a new approval, as every other
+  suppression does.
 - **One channel per rule per file.** The channels are:
   - `[SlopwatchSuppress]` and `slopwatch-ignore`;
   - `#pragma warning disable`;

@@ -1,5 +1,7 @@
 using ModelContextProtocol.AspNetCore;
 using ModelContextProtocol.Protocol;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using OpenCode.Mcp.Delegation;
 using OpenCode.Mcp.Hosting;
 using OpenCode.Mcp.Hosting.Models;
 using OpenCode.Mcp.ServiceDefaults;
@@ -50,7 +52,9 @@ public static class McpApp
 
         if (mode == McpTransport.Stdio)
         {
-            mcp.WithStdioServerTransport();
+            mcp.WithStdioServerTransport().WithTools<DelegationTools>(DelegationJson.CreateToolOptions());
+            builder.Services.AddSingleton<OpenCodeConnection>();
+            builder.Services.TryAddSingleton(TimeProvider.System);
         }
         else
         {

@@ -12,13 +12,16 @@ dependencies and AppHost dependencies are not part of that list.
 
 ## OpenCode .NET SDK
 
+<!-- native-package: OpenCodeDotNet.Sdk/2.2.2 -->
+
 Source project: [opencode-dotnet/opencode-sdk-dotnet](https://github.com/opencode-dotnet/opencode-sdk-dotnet)
 
 Derived content in this repository: the engineering conventions, adapted to this product. That
 covers the agent entry point (`AGENTS.md`), the engineering canon under `docs/engineering/`, the
 ADR policy in `docs/adr/README.md`, and the build and analyzer configuration (`.editorconfig`,
 `BannedSymbols.txt`, `Directory.Build.props`, `Directory.Packages.props`). No SDK
-implementation source is vendored here. Its notice follows.
+implementation source is vendored here. The packages contain the library; what it derives from OpenCode and
+other projects is in its own notices, in `licenses/`. Its notice follows.
 
 ```
 MIT License
