@@ -106,15 +106,16 @@ SDK does all of this:
 ## Publication procedure
 
 One run of `release.yml` builds, tests and publishes the same files. Without `publish` it is a dry run:
-it stops after the tests and needs no approval.
+it stops after the tests.
 
 1. The version change updates `Directory.Build.props`, both places in `server.json` and the version line of
    each install script in one pull request. The run refuses a version that these do not name.
 2. A dry run passes on the commit that will be released.
-3. The maintainer gives his word for the version, the commit and the release notes.
+3. The maintainer gives his word for exactly this version, this commit and these release notes. Nobody has to approve
+   anything on GitHub after that.
 4. The run starts on `master` with `publish` and the notes. It pushes to GitHub Packages, installs from there on
    all six platforms, pushes to NuGet.org, and creates the GitHub release. Each step starts only when the one
-   before succeeded. The maintainer approves the waiting `release` jobs in GitHub.
+   before succeeded.
 
 On both feeds the platform packages go first and the root package last, because an installation fails while the
 root names a package that is not there yet. All packages have the same version.
@@ -127,9 +128,10 @@ root names a package that is not there yet. All packages have the same version.
   same run goes on, because its files are the same bytes, or a new version replaces what was pushed. A second attempt
   skips packages that are there already; a first attempt fails on them. "Re-run all jobs" is refused, because it
   would build other files. Nothing is pushed under the same version from another run.
-- The lane never approves a deployment, creates a release or changes the visibility of a package itself. The
-  `release` environment protects NuGet.org through its Trusted Publishing policy. For GitHub Packages and GitHub
-  Releases the protection is this rule: a branch copy of a workflow can request `packages: write` or
+- The lane never publishes, creates a release or changes the visibility of a package without that word.
+- The `release` environment has no reviewers. It limits publishing to `master`: GitHub gives it to no other branch, and the
+  Trusted Publishing policy of NuGet.org names it. For GitHub Packages and GitHub
+  Releases the protection is the rule above: a branch copy of a workflow can request `packages: write` or
   `contents: write` with `GITHUB_TOKEN`.
 
 ## Documentation sessions
