@@ -17,6 +17,7 @@ namespace OpenCode.Mcp.Delegation;
 internal sealed partial class DelegationTools(OpenCodeConnection connection, ProductIdentity identity, TimeProvider time)
 {
     private const int LongestWait = 3600;
+    private const string Mark = "opencode_mcp";
 
 #pragma warning disable MEAI001 // Microsoft marks the attribute as experimental. It gives an input the approved name, which our C# naming rules do not allow.
     /// <summary>Starts a session with the task and waits for its answer.</summary>
@@ -63,7 +64,7 @@ internal sealed partial class DelegationTools(OpenCodeConnection connection, Pro
             Location = new LocationPublicRef { Directory = directory },
             Metadata = new Dictionary<string, JsonElement>(StringComparer.Ordinal)
             {
-                ["opencode_mcp"] = JsonElement.Parse($$"""{"created_by":"{{identity.Name}}","version":"{{identity.Version}}"}"""),
+                [Mark] = JsonElement.Parse($$"""{"created_by":"{{identity.Name}}","version":"{{identity.Version}}"}"""),
             },
         }, cancellationToken: cancellationToken)).ConfigureAwait(false);
         var id = created.Session.Id;
@@ -105,7 +106,9 @@ internal sealed partial class DelegationTools(OpenCodeConnection connection, Pro
             {
                 return await UseAsync(client, sessionId, async () =>
                 {
-                    var work = new SessionWork(client, sessionId, new OpenRequests(client, settles, notes), time);
+                    var root = await client.Sessions.GetSessionClient(sessionId).GetAsync(cancellationToken: cancellationToken).ConfigureAwait(false);
+                    var requests = new OpenRequests(client, root.Session.Metadata?.ContainsKey(Mark) is true, settles, notes);
+                    var work = new SessionWork(client, sessionId, requests, time);
                     var ended = await work.WaitAsync(limit - time.GetElapsedTime(start), cancellationToken).ConfigureAwait(false);
                     return await SessionReport.ReadAsync(client, sessionId, work, ended, notes, time.GetUtcNow(), cancellationToken).ConfigureAwait(false);
                 }).ConfigureAwait(false);

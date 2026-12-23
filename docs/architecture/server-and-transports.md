@@ -172,7 +172,8 @@ SDK's source or internals. The code is in `src/OpenCode.Mcp/Delegation/`. These 
   job without that sign for 15 seconds does not count, and `notes` names it. Code mode, images and videos give no sign,
   so they always count.
 - **What nobody can answer** (`OpenRequests`). `delegate` and `wait` refuse a permission request and cancel a question, each with a message,
-  so that OpenCode's model goes on. `result` only names them. A question of an MCP server belongs to no session in OpenCode,
+  so that OpenCode's model goes on. `result` only names them. In a session without our
+  mark nothing is refused, because it is the user's own and the user answers it in OpenCode. A question of an MCP server belongs to no session in OpenCode,
   so it is not seen here, and the task waits for it.
 - **A cancelled call does not stop OpenCode,** and neither does the end of a wait. The report says `running`.
 - **Errors** are tool results that start with a code in brackets and say what to do next.

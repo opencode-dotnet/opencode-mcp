@@ -33,7 +33,7 @@ internal sealed record SessionReport(string SessionId, string Directory, string 
     {
         var session = client.Sessions.GetSessionClient(sessionId);
         var info = (await session.GetAsync(cancellationToken: cancellationToken).ConfigureAwait(false)).Session;
-        List<string> all = [.. notes, .. work.DeadJobs.Select(job => $"OpenCode lists a {Describe(job, now)} as running, but nothing runs any more. It does not count.")];
+        List<string> all = [.. notes, .. work.OpenRequests, .. work.DeadJobs.Select(job => $"OpenCode lists a {Describe(job, now)} as running, but nothing runs any more. It does not count.")];
         if (ended && work.Waiting > 0)
         {
             all.Add(string.Create(CultureInfo.InvariantCulture, $"Messages that wait in OpenCode and start nothing: {work.Waiting}."));

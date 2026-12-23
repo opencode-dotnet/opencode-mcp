@@ -37,6 +37,9 @@ internal sealed class SessionWork(OpenCodeClient client, string sessionId, OpenR
     /// <summary>Gets whether a turn runs or is about to start. Without one only the background jobs are left.</summary>
     public bool HasTurn { get; private set; }
 
+    /// <summary>Gets a sentence for each request that waits for the user.</summary>
+    public IEnumerable<string> OpenRequests => requests.Open;
+
     private bool IsWorking => HasTurn || Jobs.Any(static job => !IsPersistent(job));
 
     /// <summary>Waits until the work has ended, and says whether it has.</summary>
@@ -89,6 +92,7 @@ internal sealed class SessionWork(OpenCodeClient client, string sessionId, OpenR
             }
         }
 
+        requests.Open.Clear();
         foreach (var id in active.Union(running.Select(static job => job.SessionId).OfType<string>(), StringComparer.Ordinal))
         {
             await UnlessGoneAsync(id, () => requests.SettleAsync(id, cancellationToken)).ConfigureAwait(false);

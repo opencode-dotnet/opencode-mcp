@@ -6,6 +6,7 @@ using ModelContextProtocol.Protocol;
 using OpenCode.Mcp.Tests.Delegation.Support;
 using OpenCode.Mcp.Tests.Support;
 using OpenCode.Sdk;
+using OpenCode.Sdk.Models;
 using Testably.Abstractions;
 
 namespace OpenCode.Mcp.Tests.Delegation;
@@ -93,9 +94,7 @@ public sealed class DelegationTests : IAsyncDisposable
 
         await Assert.That(result.IsError).IsTrue();
         await Assert.That(Text(result)).Contains(code).And.Contains(path);
-        var registration = _files.Path.Combine(Launch.OwnedRoot, "cache", "opencode", "service.json");
-        await using var found = await Assert.That(await OpenCodeServer.DiscoverAsync(new OpenCodeServerDiscoverOptions { RegistrationFilePath = registration }, _guard.Token)).IsNotNull();
-        using var client = found.CreateClient();
+        using var client = await ConnectUserAsync();
         var sessions = await client.Sessions.ListSessionsAsync(cancellationToken: _guard.Token);
         await Assert.That(sessions.Sessions).IsEmpty().Because("a task that never started must not stay in the user's list");
         await EndAsync(service);
@@ -145,6 +144,34 @@ public sealed class DelegationTests : IAsyncDisposable
         await Assert.That((string?)report["answer"]).IsEqualTo("done");
         await Assert.That(Notes(report)).Contains("`read` for .env").And.Contains("asked a question").And.Contains("search the web");
         await Assert.That(string.Concat(Model.Requests)).DoesNotContain("in-the-file");
+    }
+
+    /// <summary>In a session of the user, the user answers. Nobody may refuse a permission over their head.</summary>
+    [Test]
+    public async Task Wait_Should_Leave_The_Requests_Of_The_Users_Own_Session_To_The_User()
+    {
+        using var service = await StartServiceAsync();
+        using var user = await ConnectUserAsync();
+        await _files.File.WriteAllTextAsync(_files.Path.Combine(Launch.WorkingDirectory, ".env"), "KEY=in-the-file", _guard.Token);
+        var created = await user.Sessions.CreateSessionAsync(new SessionCreateRequest { Location = new LocationPublicRef { Directory = Launch.WorkingDirectory } }, cancellationToken: _guard.Token);
+        var session = user.Sessions.GetSessionClient(created.Session.Id);
+        await session.PromptAsync(new SessionPromptRequest { Text = "CALL read {\"path\":\".env\"}\nSAY done" }, cancellationToken: _guard.Token);
+        JsonNode report = new JsonObject { ["session_id"] = created.Session.Id };
+        do
+        {
+            report = await WaitAsync(report, waitSeconds: 0);
+        }
+        while (report["notes"] is null);
+
+        await Assert.That(Notes(report)).Contains("tell the user to answer it in OpenCode");
+        var waiting = WaitAsync(report);
+        await WaitAsync(report, waitSeconds: 1);
+        var open = await Assert.That((await session.ListRequestsAsync(cancellationToken: _guard.Token)).Requests).HasSingleItem();
+        await session.ReplyToPermissionAsync(open.Id, new SessionPermissionReplyRequest { Decision = PermissionReply.Once }, cancellationToken: _guard.Token);
+        report = await waiting;
+        await Assert.That((string?)report["answer"]).IsEqualTo("done");
+        await Assert.That(report["notes"]).IsNull().Because("the user has answered during the wait");
+        await EndAsync(service);
     }
 
     /// <summary>A long answer costs the calling model its context, and half a character would break the text.</summary>
@@ -275,6 +302,14 @@ public sealed class DelegationTests : IAsyncDisposable
         var line = await service.StandardOutput.ReadLineAsync(_guard.Token);
         await Assert.That(line).Contains("listening");
         return service;
+    }
+
+    /// <summary>Connects to the background service as the user's own OpenCode does.</summary>
+    private async Task<OpenCodeClient> ConnectUserAsync()
+    {
+        var registration = _files.Path.Combine(Launch.OwnedRoot, "cache", "opencode", "service.json");
+        await using var found = await Assert.That(await OpenCodeServer.DiscoverAsync(new OpenCodeServerDiscoverOptions { RegistrationFilePath = registration }, _guard.Token)).IsNotNull();
+        return found.CreateClient();
     }
 
     private async Task EndAsync(Process service)
