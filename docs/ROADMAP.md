@@ -46,6 +46,3 @@ You can install the server on six platforms, start it over stdio or HTTP, and ch
 - **Preview binaries are not signed.** On macOS, Gatekeeper can hold a command extracted from a
   browser download until its quarantine attribute is removed. Windows SmartScreen can warn. The
   README says how to continue after you verify the download.
-- **Clients with an older MCP handshake cannot connect.** The server accepts MCP `2026-07-28`. Claude Code, Codex,
-  OpenCode, Copilot CLI and Antigravity CLI use it. Zed and older clients do not. A coming preview accepts them over
-  stdio.

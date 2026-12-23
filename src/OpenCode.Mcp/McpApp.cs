@@ -40,7 +40,8 @@ public static class McpApp
         var mcp = builder.Services.AddMcpServer(options =>
         {
             options.ServerInfo = new Implementation { Name = identity.Name, Version = identity.Version };
-            options.ProtocolVersion = "2026-07-28";
+            // Without a version, the MCP C# SDK also answers clients that start with the older handshake. HTTP does not.
+            options.ProtocolVersion = mode == McpTransport.Http ? "2026-07-28" : null;
         }).WithTools<BootstrapTools>();
 
         if (mode == McpTransport.Stdio)
