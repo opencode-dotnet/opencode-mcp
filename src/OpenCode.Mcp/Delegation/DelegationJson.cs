@@ -8,6 +8,7 @@ namespace OpenCode.Mcp.Delegation;
 
 /// <summary>Writes the reports without reflection, with the names that the tools' texts use.</summary>
 [JsonSerializable(typeof(SessionReport))]
+[JsonSerializable(typeof(CatalogReport))]
 internal sealed partial class DelegationJson : JsonSerializerContext
 {
     /// <summary>Creates the options for the inputs and results of the tools.</summary>

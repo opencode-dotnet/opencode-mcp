@@ -1,12 +1,14 @@
 using OpenCode.Sdk;
+using OpenCode.Sdk.Models;
 
 namespace OpenCode.Mcp.Delegation;
 
 /// <summary>Stops a session with everything that works for it. OpenCode's interrupt stops only the session's own turn.</summary>
 /// <param name="client">The client of the session's OpenCode.</param>
 /// <param name="work">Finds what still works.</param>
+/// <param name="mark">Marks the prompts that this server has queued.</param>
 /// <param name="notes">Gets what was stopped in the background.</param>
-internal sealed class SessionCancellation(OpenCodeClient client, SessionWork work, ICollection<string> notes)
+internal sealed class SessionCancellation(OpenCodeClient client, SessionWork work, string mark, ICollection<string> notes)
 {
     /// <summary>What has ended by itself cannot be stopped any more, and the next look says whether something is left.</summary>
     private static readonly OpenCodeRequestOptions Lenient = OpenCodeRequestOptions.NoThrow;
@@ -14,6 +16,15 @@ internal sealed class SessionCancellation(OpenCodeClient client, SessionWork wor
     /// <summary>Stops the session, and says whether everything has ended.</summary>
     public async Task<bool> StopAsync(string sessionId, TimeSpan limit, CancellationToken cancellationToken)
     {
+        // OpenCode keeps a queued prompt after an interrupt and runs it with the next one. The prompts of others stay.
+        var session = client.Sessions.GetSessionClient(sessionId);
+        var inbox = await session.ListInboxAsync(cancellationToken: cancellationToken).ConfigureAwait(false);
+        foreach (var queued in inbox.Inbox.OfType<SessionInboxUser>().Where(item => item.Payload.Metadata?.ContainsKey(mark) is true))
+        {
+            await session.CancelInboxAsync(queued.Id, Lenient, cancellationToken).ConfigureAwait(false);
+            notes.Add($"Taken back before it started: \"{(queued.Payload.Text.Length > 80 ? queued.Payload.Text[..80] + "..." : queued.Payload.Text)}\"");
+        }
+
         // The turn first, so that it cannot start another job.
         await InterruptAsync(sessionId, cancellationToken).ConfigureAwait(false);
         return await work.WaitAsync(limit, cancellationToken, () => StopRestAsync(cancellationToken)).ConfigureAwait(false);

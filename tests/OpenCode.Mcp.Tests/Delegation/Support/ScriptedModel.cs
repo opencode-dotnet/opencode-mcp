@@ -25,13 +25,14 @@ internal sealed class ScriptedModel : IAsyncDisposable
     public string Configuration => new JsonObject
     {
         ["model"] = "p/m",
+        ["agents"] = new JsonObject { ["reviewer"] = new JsonObject { ["system"] = "You are the reviewer of the test.", ["mode"] = "primary" } },
         ["providers"] = new JsonObject
         {
             ["p"] = new JsonObject
             {
                 ["package"] = "@opencode/ai/providers/openai-compatible",
                 ["settings"] = new JsonObject { ["baseURL"] = Address + "/v1", ["apiKey"] = "none" },
-                ["models"] = new JsonObject { ["m"] = new JsonObject() },
+                ["models"] = new JsonObject { ["m"] = new JsonObject { ["cost"] = new JsonObject { ["input"] = 1_000_000, ["output"] = 0 } }, ["other"] = new JsonObject() },
             },
         },
     }.ToJsonString();
@@ -105,6 +106,7 @@ internal sealed class ScriptedModel : IAsyncDisposable
         ["object"] = "chat.completion.chunk",
         ["created"] = 1,
         ["model"] = "m",
+        ["usage"] = finish is null ? null : new JsonObject { ["prompt_tokens"] = 1, ["completion_tokens"] = 0 },
         ["choices"] = new JsonArray(new JsonObject { ["index"] = 0, ["delta"] = delta, ["finish_reason"] = finish }),
     }.ToJsonString();
 }

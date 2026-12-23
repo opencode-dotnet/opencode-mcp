@@ -167,6 +167,11 @@ answer. A longer task returns `running` after a minute, and the agent goes on wi
 
 - **OpenCode works with your OpenCode permissions, not with those of your agent.** Where OpenCode would ask you, the request is
   refused, and the report names it. Allow what the task needs in OpenCode's configuration.
+- **Go on in the same session.** "Ask OpenCode to add a test for that" continues where the last task ended, also with another agent or model.
+  `catalog` lists the ones that work in your project.
+- **"Only look, change nothing"** makes a session in which OpenCode can read and search and nothing else: no edits, no shell, no
+  subagents. Two limits: it can read secrets in the project, and OpenCode starts the plugins and MCP servers of the project as always.
+- **The report names the changed files and the cost.** OpenCode records changes only in a Git repository; elsewhere the report says so.
 - **Say "stop", and your agent calls `cancel`.** It stops the task with its subagents and background jobs. Files that OpenCode has
   changed stay changed. A task in an OpenCode that this server started also ends when your agent closes the server.
 - **A single call can last long in Claude Code.** One of 20 minutes came back (`claude -p`, version 2.1.347). For Codex we have not

@@ -80,6 +80,7 @@ public sealed class DelegationTests : IAsyncDisposable
         report = await WaitAsync(report, waitSeconds: 0);
         await Assert.That((string?)report["status"]).IsEqualTo("idle");
         await Assert.That(Model.Requests.Count).IsEqualTo(requests).Because("nothing may still work after `idle`");
+        await Assert.That((double?)report["cost"]).IsEqualTo(Model.Requests.Count).Because("each call costs one dollar, those of the subagent too");
     }
 
     /// <summary>A model that gets a wrong directory must know what to change.</summary>
@@ -104,9 +105,10 @@ public sealed class DelegationTests : IAsyncDisposable
     [Test]
     public async Task Delegate_Should_Not_Give_The_Http_Token_To_OpenCode()
     {
-        await DelegateAsync("CALL shell {\"command\":\"node -e \\\"console.log('token=['+process.env.OPENCODE_MCP_HTTP_TOKEN+']')\\\"\",\"description\":\"look\"}\nSAY done");
+        var report = await DelegateAsync("CALL shell {\"command\":\"node -e \\\"console.log('token=['+process.env.OPENCODE_MCP_HTTP_TOKEN+']')\\\"\",\"description\":\"look\"}\nSAY done");
 
         await Assert.That(Model.Requests.Last()).Contains("token=[]");
+        await Assert.That(Notes(report)).Contains("did not record which files").Because("outside a Git repository nobody may conclude that nothing was changed");
     }
 
     /// <summary>A development server never ends, and the user must still get the answer.</summary>
@@ -170,7 +172,7 @@ public sealed class DelegationTests : IAsyncDisposable
         await session.ReplyToPermissionAsync(open.Id, new SessionPermissionReplyRequest { Decision = PermissionReply.Once }, cancellationToken: _guard.Token);
         report = await waiting;
         await Assert.That((string?)report["answer"]).IsEqualTo("done");
-        await Assert.That(report["notes"]).IsNull().Because("the user has answered during the wait");
+        await Assert.That(Notes(report)).DoesNotContain("waits for").Because("the user has answered during the wait");
         report = await ReadAsync(await CallToolAsync("cancel", "session_id", created.Session.Id));
         await Assert.That(Notes(report)).Contains("the user's own").Because("the calling model has stopped something that it did not start");
         await EndAsync(service);
@@ -201,14 +203,131 @@ public sealed class DelegationTests : IAsyncDisposable
         await Assert.That(Model.Requests.Count).IsEqualTo(requests).Because("a stopped task must not ask the model again");
     }
 
-    /// <summary>A long answer costs the calling model its context, and half a character would break the text.</summary>
+    /// <summary>A long answer costs the calling model its context, so it comes in parts, and no part may lose or break a character.</summary>
     [Test]
-    public async Task Delegate_Should_Cut_A_Long_Answer_And_Say_So()
+    public async Task Result_Should_Continue_An_Answer_That_Was_Cut()
     {
-        var report = await DelegateAsync("SAY " + new string('a', 7999) + "\U0001F600 the end");
+        var answer = new string('a', 7999) + "\U0001F600 the end";
+        var report = await DelegateAsync("SAY " + answer);
+        await Assert.That((int?)report["next_offset"]).IsEqualTo(7999);
 
-        await Assert.That((string?)report["answer"]).IsEqualTo(new string('a', 7999));
-        await Assert.That(Notes(report)).Contains("8009 characters");
+        var rest = await ReadAsync(await CallToolAsync("result", "session_id", (string?)report["session_id"], "offset", 7999));
+        await Assert.That((string?)report["answer"] + (string?)rest["answer"]).IsEqualTo(answer);
+        await Assert.That(rest["next_offset"]).IsNull();
+    }
+
+    /// <summary>The user goes on with a task and asks later what was done before. Models repeat the directory in a follow-up.</summary>
+    [Test]
+    public async Task Delegate_Should_Continue_A_Session_And_Result_Should_Go_Back()
+    {
+        await GitAsync("init", "--quiet");
+        var first = await DelegateAsync("CALL write {\"path\":\"one.txt\",\"content\":\"1\\n2\\n\"}\nSAY first");
+        await Assert.That(first["changes"]?["files"]?[0]?.ToJsonString()).IsEqualTo("""{"path":"one.txt","added":2,"removed":0}""");
+        var id = (string?)first["session_id"];
+        var second = await ReadAsync(await CallToolAsync("delegate", "prompt", "SAY second", "session_id", id, "directory", Launch.WorkingDirectory + _files.Path.DirectorySeparatorChar, "model", "p/other", "agent", "Reviewer"));
+        await Assert.That((string?)second["session_id"]).IsEqualTo(id);
+        await Assert.That((string?)second["answer"]).IsEqualTo("second");
+        await Assert.That(second["changes"]).IsNull().Because("the second turn changed nothing");
+        await Assert.That(Model.Requests.Last()).Contains("SAY first").And.Contains("\"model\":\"other\"").And.Contains("You are the reviewer of the test.");
+
+        var earlier = await ReadTurnBeforeAsync(id);
+        await Assert.That((string?)earlier["answer"]).IsEqualTo("first");
+        await Assert.That((string?)earlier["changes"]?["files"]?[0]?["path"]).IsEqualTo("one.txt");
+        await Assert.That(earlier["next_cursor"]).IsNull();
+    }
+
+    /// <summary>A follow-up that joins the running turn would replace its answer, and the user would never see the first one.</summary>
+    [Test]
+    public async Task Delegate_Should_Answer_The_Running_Task_Before_The_Follow_Up()
+    {
+        var report = await DelegateAsync("""
+            CALL shell {"command":"node -e \"setTimeout(()=>0,2000)\"","description":"a moment"}
+            SAY first
+            """, waitSeconds: 0);
+        var id = (string?)report["session_id"];
+        report = await ReadAsync(await CallToolAsync("delegate", "prompt", "SAY second", "session_id", id));
+        await Assert.That((string?)report["answer"]).IsEqualTo("second");
+
+        var earlier = await ReadTurnBeforeAsync(id);
+        await Assert.That((string?)earlier["answer"]).IsEqualTo("first");
+    }
+
+    /// <summary>
+    /// "Only look" is a promise. OpenCode's model tries every way to write that it has, sees that none exists, and another agent in a follow-up changes nothing about that.
+    /// </summary>
+    [Test]
+    public async Task Delegate_Should_Change_Nothing_When_The_User_Wants_Only_A_Look()
+    {
+        await _files.File.WriteAllTextAsync(_files.Path.Combine(Launch.WorkingDirectory, "old.txt"), "old", _guard.Token);
+        const string tries = """
+            CALL write {"path":"new.txt","content":"x"}
+            CALL edit {"path":"old.txt","oldString":"old","newString":"new"}
+            CALL shell {"command":"echo x > new.txt","description":"write"}
+            CALL execute {"code":"await tools.write({path:'new.txt',content:'x'})"}
+            CALL subagent {"agent":"general","description":"part","prompt":"CALL write {\"path\":\"new.txt\",\"content\":\"x\"}\nSAY part"}
+            CALL read {"path":"old.txt"}
+            SAY done
+            """;
+        var report = await ReadAsync(await CallToolAsync("delegate", "prompt", tries, "directory", Launch.WorkingDirectory, "read_only", true));
+        await Assert.That((string?)report["answer"]).IsEqualTo("done");
+        await ReadAsync(await CallToolAsync("delegate", "prompt", tries, "session_id", (string?)report["session_id"], "read_only", true, "agent", "build"));
+
+        await Assert.That(_files.Directory.GetFiles(Launch.WorkingDirectory)).HasSingleItem();
+        await Assert.That(await _files.File.ReadAllTextAsync(_files.Path.Combine(Launch.WorkingDirectory, "old.txt"), _guard.Token)).IsEqualTo("old");
+        await Assert.That(Model.Requests.Last()).Contains("lines 1-1").Because("looking must work");
+    }
+
+    /// <summary>The model copies a name from the list, and a name that OpenCode then refuses would leave the user without a way to choose.</summary>
+    [Test]
+    public async Task Catalog_Should_Return_Only_Names_That_Delegate_Accepts()
+    {
+        var overview = await ReadAsync(await CallToolAsync("catalog", "directory", Launch.WorkingDirectory));
+        await Assert.That((string?)overview["default_model"]).IsEqualTo("p/m");
+        await Assert.That(overview["providers"]!.AsArray().Select(static name => (string?)name)).Contains("p");
+        var found = await ReadAsync(await CallToolAsync("catalog", "directory", Launch.WorkingDirectory, "query", "P/"));
+        var inputs = overview["agents"]!.AsArray().Select(static item => ("agent", $"{item!["agent"]}"))
+            .Concat(found["models"]!.AsArray().Select(static item => ("model", $"{item!["model"]}#{item["variants"]![0]}"))).ToArray();
+        await Assert.That(inputs).Contains(("agent", "plan")).And.DoesNotContain(("agent", "title")).Because("OpenCode hides the agents that do its own work");
+        await Assert.That(inputs).Contains(static item => item.Item2.StartsWith("p/other#", StringComparison.Ordinal));
+        foreach (var (input, name) in inputs)
+        {
+            var report = await ReadAsync(await CallToolAsync("delegate", "prompt", "SAY works", "directory", Launch.WorkingDirectory, input, name));
+            await Assert.That((string?)report["answer"]).IsEqualTo("works").Because($"{input} {name} is in the list");
+        }
+    }
+
+    /// <summary>OpenCode would start with a wrong name and fail later, or work with rights that the user did not want. The error must say what works.</summary>
+    [Test]
+    [Arguments("agent", "planner", "plan")]
+    [Arguments("model", "p/othr", "catalog")]
+    [Arguments("model", "p/other#huge", "high")]
+    [Arguments("read_only", true, "only for a new one")]
+    [Arguments("directory", "/somewhere/else", "works in")]
+    public async Task Delegate_Should_Refuse_A_Follow_Up_That_Cannot_Be_True(string input, object value, string wayOut)
+    {
+        var report = await DelegateAsync("SAY first");
+        var requests = Model.Requests.Count;
+        var result = await CallToolAsync("delegate", "prompt", "SAY second", "session_id", (string?)report["session_id"], input, value);
+
+        await Assert.That(result.IsError).IsTrue();
+        await Assert.That(Text(result)).Contains(wayOut);
+        await Assert.That(Model.Requests.Count).IsEqualTo(requests).Because("nothing may start");
+    }
+
+    /// <summary>The user says "stop", so the follow-up that still waits must not run with the next prompt.</summary>
+    [Test]
+    public async Task Cancel_Should_Take_Back_The_Follow_Up_That_Waits()
+    {
+        var report = await DelegateAsync("HOLD\nSAY first", waitSeconds: 0);
+        await Model.WaitUntilHeldAsync(_guard.Token);
+        await CallToolAsync("delegate", "prompt", "SAY waiting", "session_id", (string?)report["session_id"], "wait_seconds", 0);
+        report = await ReadAsync(await CallToolAsync("cancel", "session_id", (string?)report["session_id"]));
+        await Assert.That(Notes(report)).Contains("SAY waiting");
+
+        Model.Release();
+        report = await ReadAsync(await CallToolAsync("delegate", "prompt", "SAY third", "session_id", (string?)report["session_id"]));
+        await Assert.That((string?)report["answer"]).IsEqualTo("third");
+        await Assert.That(string.Concat(Model.Requests)).DoesNotContain("SAY waiting");
     }
 
     /// <summary>
@@ -287,6 +406,12 @@ public sealed class DelegationTests : IAsyncDisposable
         return report;
     }
 
+    private async Task<JsonNode> ReadTurnBeforeAsync(string? sessionId)
+    {
+        var last = await ReadAsync(await CallToolAsync("result", "session_id", sessionId));
+        return await ReadAsync(await CallToolAsync("result", "session_id", sessionId, "cursor", (string?)last["next_cursor"]));
+    }
+
     private static string Notes(JsonNode report) => string.Join('\n', report["notes"]?.AsArray().Select(static note => (string?)note) ?? []);
 
     private static async Task<JsonNode> ReadAsync(CallToolResult result)
@@ -337,6 +462,13 @@ public sealed class DelegationTests : IAsyncDisposable
         var registration = _files.Path.Combine(Launch.OwnedRoot, "cache", "opencode", "service.json");
         await using var found = await Assert.That(await OpenCodeServer.DiscoverAsync(new OpenCodeServerDiscoverOptions { RegistrationFilePath = registration }, _guard.Token)).IsNotNull();
         return found.CreateClient();
+    }
+
+    private async Task GitAsync(params string[] arguments)
+    {
+        using var git = Process.Start(new ProcessStartInfo("git", arguments) { WorkingDirectory = Launch.WorkingDirectory, CreateNoWindow = true, UseShellExecute = false })
+            ?? throw new InvalidOperationException("Git did not start.");
+        await git.WaitForExitAsync(_guard.Token);
     }
 
     private async Task EndAsync(Process service)
