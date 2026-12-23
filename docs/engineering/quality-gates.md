@@ -263,7 +263,8 @@ them, so never in CI. Run them before the first release of a tool and for each c
 
 The first command needs no model and no key. It shows that each check accepts its right answer and that each part of it can
 fail. The second one costs money: it asks one model three times for each case, with at most 4,000 output tokens each. It
-needs `ANTHROPIC_API_KEY` and `OPENCODE_MCP_TEST_MODEL`, and it writes `tool-texts-<model>.md` beside the test program.
+needs `OPENCODE_MCP_TEST_MODEL` with `ANTHROPIC_API_KEY`, or with `OPENAI_API_KEY` for a GPT model, and it writes
+`tool-texts-<model>.md` beside the test program.
 `OPENCODE_MCP_TEST_CASES` chooses cases by name, with commas between them, and `OPENCODE_MCP_TEST_SAMPLES` another number of
 answers for each. Three answers do not tell "often" from "sometimes": ask a case with a mistake ten times before a text changes.
 

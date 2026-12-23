@@ -22,6 +22,8 @@ public sealed class ToolTextTests
         ["claude-haiku-5-5"] = (0.10, 0.50),
         ["claude-sonnet-5-6"] = (2.00, 10.00),
         ["claude-opus-5-6"] = (4.00, 20.00),
+        ["gpt-6-luna"] = (0.10, 0.50),
+        ["gpt-6.3-astra"] = (8.00, 40.00),
     };
     private readonly RealFileSystem _files = new();
 
@@ -71,8 +73,13 @@ public sealed class ToolTextTests
         var all = await ReadCasesAsync();
         var names = Environment.GetEnvironmentVariable("OPENCODE_MCP_TEST_CASES")?.Split(',') ?? [.. all.Select(static item => item.Name)];
         var cases = names.Select(name => all.Single(item => item.Name == name)).ToArray();
-        using var http = new HttpClient { BaseAddress = new Uri("https://api.anthropic.com"), Timeout = TimeSpan.FromMinutes(5) };
-        http.DefaultRequestHeaders.Add("x-api-key", ReadVariable("ANTHROPIC_API_KEY"));
+        using var http = new HttpClient
+        {
+            BaseAddress = new Uri(IsOpenAi(model) ? "https://api.openai.com" : "https://api.anthropic.com"),
+            Timeout = TimeSpan.FromMinutes(5),
+        };
+        http.DefaultRequestHeaders.Add(IsOpenAi(model) ? "Authorization" : "x-api-key",
+            IsOpenAi(model) ? "Bearer " + ReadVariable("OPENAI_API_KEY") : ReadVariable("ANTHROPIC_API_KEY"));
         http.DefaultRequestHeaders.Add("anthropic-version", "2026-10-21");
         var table = new StringBuilder("| Case | Right | Mistakes |\n|---|---|---|\n");
         var (answers, failures, cost) = (new StringBuilder(), new List<string>(), 0.0);
@@ -118,7 +125,7 @@ public sealed class ToolTextTests
 
     private static async Task<JsonNode> AskAsync(HttpClient http, string model, ModelCase item, CancellationToken token)
     {
-        using var response = await http.PostAsJsonAsync("/v1/messages", new JsonObject
+        var request = new JsonObject
         {
             ["model"] = model,
             ["max_tokens"] = MaxOutputTokens,
@@ -126,9 +133,16 @@ public sealed class ToolTextTests
             ["system"] = System,
             ["tools"] = await ReadToolsAsync(item),
             ["messages"] = item.ToMessages(),
-        }, token);
-        return await response.Content.ReadFromJsonAsync<JsonNode>(token) ?? throw new InvalidOperationException("The API sent an empty answer.");
+        };
+        using var response = IsOpenAi(model)
+            ? await http.PostAsJsonAsync("/v1/responses", OpenAiForm.ToRequest(request), token)
+            : await http.PostAsJsonAsync("/v1/messages", request, token);
+        var answer = await response.Content.ReadFromJsonAsync<JsonNode>(token)
+            ?? throw new InvalidOperationException("The API sent an empty answer.");
+        return IsOpenAi(model) ? OpenAiForm.ToAnswer(answer) : answer;
     }
+
+    private static bool IsOpenAi(string model) => model.StartsWith("gpt-", StringComparison.Ordinal);
 
     private static string ReadVariable(string name) => Environment.GetEnvironmentVariable(name)
         ?? throw new InvalidOperationException($"Set {name}. This test costs money.");
