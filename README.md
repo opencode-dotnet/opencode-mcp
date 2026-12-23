@@ -139,8 +139,9 @@ sh ./install.sh --uninstall --install-dir '<install-dir>' --data-dir '<data-dir>
 
 On Windows, `-InstallDir` is the parent of `current`, not `current` itself. Upgrades preserve an
 owned PATH entry without repeating `-AddToPath`; PATH changes apply to future sessions, not the
-current terminal. Uninstall removes only owned state and refuses changed files or ambiguous PATH
-ownership. See the [install-script contract](docs/architecture/hosting-and-packaging.md#install-scripts)
+current terminal. Uninstall removes our own folder as a whole, also a file that you changed or put there,
+and our PATH entry. On Linux and macOS it refuses when you changed that entry. See the
+[install-script contract](docs/architecture/hosting-and-packaging.md#install-scripts)
 for supported hosts, prerequisites, options, layout and diagnostics.
 
 ## Run from source
