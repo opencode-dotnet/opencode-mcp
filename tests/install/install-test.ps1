@@ -148,8 +148,8 @@ try {
     if ($windows) {
         $server = Start-Server
         try {
-            Assert-Refused (Invoke-Script @($options.version, $next) $second) 'Installation failed during activation'
-            Assert-Refused (Invoke-Script @($options.remove)) 'Installation failed during uninstall'
+            Assert-Refused (Invoke-Script @($options.version, $next) $second) 'The installed server is in use'
+            Assert-Refused (Invoke-Script @($options.remove)) 'The installed server is in use'
         } finally { Stop-Server $server }
         Assert ((Get-Installed) -ceq $first) 'An upgrade beside a running server changed it.'
     }

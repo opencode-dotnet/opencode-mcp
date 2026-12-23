@@ -170,7 +170,7 @@ OPENCODE_MCP_RELEASE_VERSION='0.1.0-preview.3'
     os=$(uname -s); arch=$(uname -m)
     [ "$(getconf LONG_BIT 2>/dev/null)" = 64 ] || refuse 'A 64-bit operating system and shell process are required.'
     case $os in
-        Linux) case $(getconf GNU_LIBC_VERSION 2>/dev/null) in 'glibc '*) ;; *) refuse 'Linux requires glibc; musl is not supported.' ;; esac
+        Linux) case $(getconf GNU_LIBC_VERSION 2>/dev/null) in 'glibc '*) ;; *) refuse "Linux requires glibc. On Alpine Linux, use the NuGet package: dotnet tool install -g OpenCodeDotNet.Mcp --version $version" ;; esac
             prefix=linux; tools=sha256sum ;;
         Darwin) if [ "$(sysctl -n hw.optional.arm64 2>/dev/null)" = 1 ]; then arch=arm64; fi
             prefix=osx; tools=shasum ;;

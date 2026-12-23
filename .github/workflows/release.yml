@@ -79,7 +79,7 @@ jobs:
           if ($env:PUBLISH -eq 'true' -and $tag) { throw "The tag v$env:VERSION exists already." }
           $login = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes("${env:GITHUB_ACTOR}:$env:KEY"))
           $feeds = @{ 'https://api.nuget.org/v3-flatcontainer' = @{}; 'https://nuget.pkg.github.com/opencode-dotnet/download' = @{ Authorization = "Basic $login" } }
-          foreach ($suffix in '', '.any', '.win-x64', '.win-arm64', '.linux-x64', '.linux-arm64', '.osx-x64', '.osx-arm64') {
+          foreach ($suffix in '', '.any', '.win-x64', '.win-arm64', '.linux-x64', '.linux-arm64', '.linux-musl-x64', '.linux-musl-arm64', '.osx-x64', '.osx-arm64') {
             foreach ($feed in $feeds.Keys) {
               $list = "$feed/opencodedotnet.mcp$suffix/index.json"
               $answer = Invoke-WebRequest $list -Headers $feeds[$feed] -SkipHttpErrorCheck
@@ -170,8 +170,58 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+  # The glibc build cannot run on Alpine Linux, so these two are built and tested in Microsoft's Alpine images.
+  alpine:
+    name: Build (${{ matrix.rid }})
+    needs: check
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { rid: linux-musl-x64, runner: ubuntu-24.04 }
+          - { rid: linux-musl-arm64, runner: ubuntu-24.04-arm }
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - *checkout
+      - *sdk
+      - name: Pack
+        run: |
+          image="mcr.microsoft.com/dotnet/sdk:$(jq -r .sdk.version global.json)-alpine3.24-aot"
+          docker run --rm -v "$PWD:$PWD" -w "$PWD" -e PROJECT -e OPENCODE_MCP_RUNTIME_PACKAGE "$image" sh -euc '
+            dotnet pack "$PROJECT" -c Release -r ${{ matrix.rid }} -o packages
+            dotnet pack "$PROJECT" -c Release -o packages'
+          sudo chown -R "$USER" .
+      - name: Build the tests
+        run: dotnet build tests/OpenCode.Mcp.Tests/OpenCode.Mcp.Tests.csproj -c Release
+      - name: Install the package as a user does, test the installed server, and start it with dnx
+        run: |
+          echo "<configuration><packageSources><clear/><add key=\"packages\" value=\"$PWD/packages\"/></packageSources></configuration>" > local.config
+          docker run --rm -v "$PWD:$PWD" -e SOURCE="$PWD" -e VERSION -e REQUEST -e OPENCODE_MCP_TEST_EXPECT_NATIVE=true -e TUNIT_DISABLE_ARTIFACT_UPLOAD mcr.microsoft.com/dotnet/sdk:10.0-alpine sh -euc '
+            dotnet tool install -g OpenCodeDotNet.Mcp --version "$VERSION" --configfile "$SOURCE/local.config"
+            ask() { answer=$({ echo "$REQUEST"; sleep 30; } | "$@"); case $answer in *"\"bootstrap_ping\""*) ;; *) echo "Unexpected answer: $answer"; exit 1 ;; esac; }
+            ask ~/.dotnet/tools/opencode-mcp
+            ask dotnet dnx -v minimal "OpenCodeDotNet.Mcp@$VERSION" --configfile "$SOURCE/local.config" --yes -- --transport stdio
+            export OPENCODE_MCP_TEST_EXECUTABLE="$(find ~/.dotnet/tools/.store -type f -name OpenCode.Mcp)"
+            dotnet "$SOURCE/tests/OpenCode.Mcp.Tests/bin/Release/net10.0/OpenCode.Mcp.Tests.dll" --treenode-filter "/*/*/ExecutableTests/*" --minimum-expected-tests 1'
+      - name: Upload the package
+        uses: actions/upload-artifact@v7
+        with:
+          name: platform-${{ matrix.rid }}
+          # There is no archive. With one path alone the action would leave out the folder "packages".
+          path: |
+            packages/*.${{ matrix.rid }}.*.nupkg
+            archives/*
+          if-no-files-found: error
+          retention-days: 7
+
   assemble:
-    needs: build
+    needs: [build, alpine]
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:
@@ -179,7 +229,7 @@ jobs:
     steps:
       - *checkout
       - *sdk
-      - name: Download the six platforms
+      - name: Download the platforms
         uses: actions/download-artifact@v8
         with:
           pattern: platform-*
@@ -193,7 +243,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'The root package failed.' }
       - name: Check that the packages belong together
         run: |
-          $ids = 'win-x64', 'win-arm64', 'linux-x64', 'linux-arm64', 'osx-x64', 'osx-arm64', 'any' | ForEach-Object { "OpenCodeDotNet.Mcp.$_" }
+          $ids = 'win-x64', 'win-arm64', 'linux-x64', 'linux-arm64', 'linux-musl-x64', 'linux-musl-arm64', 'osx-x64', 'osx-arm64', 'any' | ForEach-Object { "OpenCodeDotNet.Mcp.$_" }
           $ids += 'OpenCodeDotNet.Mcp'
           $found = (Get-ChildItem release/packages).Name | Sort-Object
           if (Compare-Object $found ($ids | ForEach-Object { "$_.$env:VERSION.nupkg" })) { throw "Unexpected packages: $found" }
@@ -205,8 +255,8 @@ jobs:
           if ("$(unzip -p "release/packages/OpenCodeDotNet.Mcp.$env:VERSION.nupkg" '*.nuspec')" -notmatch 'packageType name="McpServer"') { throw 'The root package is not marked as an MCP server.' }
       - name: Check that every file with libraries carries the license texts
         run: |
-          $files = Get-ChildItem release/packages, release/archives | Where-Object Name -Match '(win|linux|osx)-(x64|arm64)|\.any\.'
-          if ($files.Count -ne 13) { throw "Expected 13 files, found $($files.Count)." }
+          $files = Get-ChildItem release/packages, release/archives | Where-Object Name -Match '(win|linux|linux-musl|osx)-(x64|arm64)|\.any\.'
+          if ($files.Count -ne 15) { throw "Expected 15 files, found $($files.Count)." }
           $without = $files | Where-Object { -not ((($_.Extension -eq '.gz' ? (tar -tzf $_) : (unzip -Z1 $_)) -match '(^|/)licenses/.+/LICENSE')) }
           if ($without) { throw "No license texts: $($without.Name)" }
       - name: Install and start the package for the .NET runtime
@@ -225,11 +275,6 @@ jobs:
           echo '<configuration><packageSources><clear/><add key="packages" value="choice"/></packageSources></configuration>' > choice.config
           dotnet tool install OpenCodeDotNet.Mcp --version "$VERSION" --tool-path chosen --configfile choice.config
           answer=$({ echo "$REQUEST"; sleep 10; } | chosen/opencode-mcp)
-          [[ $answer == *'"bootstrap_ping"'* ]] || { echo "Unexpected answer: $answer"; exit 1; }
-      - name: Start the package for the .NET runtime on Alpine Linux
-        shell: bash
-        run: |
-          answer=$({ echo "$REQUEST"; sleep 30; } | docker run --rm -i -v "$PWD/release/packages:/packages:ro" mcr.microsoft.com/dotnet/sdk:10.0-alpine dotnet dnx -v minimal "OpenCodeDotNet.Mcp.any@$VERSION" --source /packages --yes -- --transport stdio)
           [[ $answer == *'"bootstrap_ping"'* ]] || { echo "Unexpected answer: $answer"; exit 1; }
       - name: Add the install scripts and the checksums
         run: |

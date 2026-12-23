@@ -4,13 +4,14 @@
 
 ### Added
 
-- `OpenCodeDotNet.Mcp.any`, a package that runs on the .NET 10 runtime. The SDK selects it on a machine without a native package. On Alpine Linux, install it by name.
+- `OpenCodeDotNet.Mcp.any`, a package that runs on the .NET 10 runtime. The SDK selects it on a machine without a native package.
+- Native packages for Alpine Linux, `OpenCodeDotNet.Mcp.linux-musl-x64` and `OpenCodeDotNet.Mcp.linux-musl-arm64`. The SDK selects them there. Before, it installed the package for other Linux systems, and the command did not start.
 
 ### Changed
 
 - The install scripts are smaller. An upgrade or a removal replaces or deletes the private folder of the installation as a whole, also a file that you changed or put there; before, they refused. A run that was stopped halfway needs only a second run, on every system.
 - The install scripts change PATH as the last step. If that fails, the server stays installed and the script says so; before, the installation was undone.
-- On Windows, the install script waits up to 10 seconds for a file in use, before 30. It needs that time also to refuse an upgrade or a removal while the server runs; before, it refused at once.
+- On Windows, the install script waits up to 10 seconds for a file in use, before 30. It needs that time also to refuse an upgrade or a removal while the server runs, and then says that the server is in use; before, it refused at once.
 - Each native package has the license files of .NET and of every library that brings one, and `OpenCodeDotNet.Mcp.any` those of the libraries, in `licenses/`, one folder for each package. `THIRD-PARTY-NOTICES.md` still names all of them.
 - The packages no longer name `System.IO.Hashing` or carry its license file. Only a build tool uses it; the server does not contain it.
 - OpenTelemetry is updated from 1.17.0 to 1.21.0. If you configure telemetry, you can notice this:
