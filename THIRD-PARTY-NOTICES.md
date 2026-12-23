@@ -4,12 +4,11 @@ This repository's own code is licensed under the MIT License in [`LICENSE`](LICE
 carries content derived from other projects, reproduced here with each project's notice as its
 license requires.
 
-Native payloads also embed the resolved runtime dependencies listed below. The native tool checks
-these versioned entries against the product's restored runtime graph, records package content
-identities, and appends the license and third-party material supplied by the resolved packages and
-.NET/ASP.NET Core runtime distributions. Every package and archive with libraries in it also carries
-these files, one folder for each package, in `licenses/`. Build-only analyzers, test dependencies and AppHost
-dependencies are not part of that inventory.
+The packages also contain the libraries listed below. The build of each package compares the versioned entries
+with the libraries that go into it, and fails on a missing entry and on one too many. Every package and
+archive with libraries in it also carries their own license files, one folder for each package, in
+`licenses/`; a native one also those of the .NET and ASP.NET Core runtime. Build-only analyzers, test
+dependencies and AppHost dependencies are not part of that list.
 
 ## OpenCode .NET SDK
 

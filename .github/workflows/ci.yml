@@ -69,12 +69,14 @@ jobs:
           git diff --name-only --no-renames -z $base HEAD > $diffPath
           if ($LASTEXITCODE -ne 0) { throw 'Cannot read the changed paths.' }
           $paths = [System.IO.File]::ReadAllText($diffPath, [System.Text.UTF8Encoding]::new($false, $true))
+          # These Markdown files go into the packages.
+          $packed = 'THIRD-PARTY-NOTICES.md', 'packaging/README.md'
           $code = 'false'
           if ($paths.Length -gt 0) {
             if ($paths[-1] -ne [char]0) { throw 'Changed paths are not NUL-terminated.' }
             foreach ($path in $paths.Substring(0, $paths.Length - 1).Split([char]0)) {
               if ($path.Length -eq 0) { throw 'Changed paths contain an empty entry.' }
-              if (-not $path.EndsWith('.md', [System.StringComparison]::Ordinal) -and $path -cne 'LICENSE') {
+              if (-not $path.EndsWith('.md', [System.StringComparison]::Ordinal) -or $path -cin $packed) {
                 $code = 'true'
               }
             }
@@ -173,6 +175,40 @@ jobs:
             Remove-Item -LiteralPath $emptyReceipts -Recurse -Force
           }
           exit 0
+
+      - name: Verify and run pinned ShellCheck
+        shell: bash
+        run: |
+          set -euo pipefail
+          work=$(mktemp -d "$RUNNER_TEMP/installer-shellcheck-XXXXXX")
+          curl -fsSL https://github.com/koalaman/shellcheck/releases/download/v0.11.0/shellcheck-v0.11.0.linux.x86_64.tar.xz -o "$work/shellcheck.tar.xz"
+          printf '%s  %s\n' 8c3be12b05d5c177a04c29e3c78ce89ac86f1595681cab149b65b97c4e227198 "$work/shellcheck.tar.xz" | sha256sum -c -
+          tar -xJf "$work/shellcheck.tar.xz" -C "$work"
+          "$work/shellcheck-v0.11.0/shellcheck" --version | grep -Fx 'version: 0.11.0'
+          "$work/shellcheck-v0.11.0/shellcheck" --shell=sh packaging/install/install.sh
+      - name: Verify and run pinned PSScriptAnalyzer
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $work = Join-Path $env:RUNNER_TEMP ('installer-analyzer-' + [guid]::NewGuid().ToString('N'))
+          New-Item -ItemType Directory $work | Out-Null
+          $archive = Join-Path $work 'analyzer.zip'
+          Invoke-WebRequest https://github.com/PowerShell/PSScriptAnalyzer/releases/download/1.25.0/PSScriptAnalyzer.1.25.0.nupkg -OutFile $archive
+          if ((Get-FileHash $archive -Algorithm SHA256).Hash -cne '14E634C828EB98EFB9F40B2918BA90F139ED5ECCDF663A2A747736D996995D60') { throw 'PSScriptAnalyzer archive hash differs.' }
+          Expand-Archive $archive (Join-Path $work 'module')
+          $manifest = @(Get-ChildItem (Join-Path $work 'module') -Recurse -Filter PSScriptAnalyzer.psd1)
+          if ($manifest.Count -ne 1) { throw 'Expected exactly one analyzer manifest.' }
+          $module = Import-Module $manifest[0].FullName -PassThru
+          if ($module.Version.ToString() -cne '1.25.0') { throw 'PSScriptAnalyzer version differs.' }
+          $findings = @(Invoke-ScriptAnalyzer -Path packaging/install/install.ps1)
+          $findings | Format-Table -AutoSize | Out-String | Write-Host
+          if ($findings.Count -ne 0) { throw 'Installer analyzer findings are not empty.' }
+
+  # A pull request builds what a release builds. The queue and master do not build it again; the release does.
+  packages:
+    name: Packages
+    needs: changes
+    if: github.event_name == 'pull_request' && needs.changes.outputs.code == 'true'
+    uses: ./.github/workflows/packages.yml
 
   build-and-test:
     name: Build and test (${{ matrix.os }})
@@ -303,7 +339,7 @@ jobs:
 
   ci-result:
     name: CI result
-    needs: [changes, lint, build-and-test]
+    needs: [changes, lint, build-and-test, packages]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -311,13 +347,15 @@ jobs:
     steps:
       - name: Require every needed job
         env:
+          EVENT: ${{ github.event_name }}
           CHANGES: ${{ needs.changes.result }}
           CODE: ${{ needs.changes.outputs.code }}
           LINT: ${{ needs.lint.result }}
           BUILD_AND_TEST: ${{ needs.build-and-test.result }}
+          PACKAGES: ${{ needs.packages.result }}
         run: |
           $ErrorActionPreference = 'Stop'
-          Write-Output "changes=$env:CHANGES code=$env:CODE lint=$env:LINT build-and-test=$env:BUILD_AND_TEST"
+          Write-Output "event=$env:EVENT changes=$env:CHANGES code=$env:CODE lint=$env:LINT build-and-test=$env:BUILD_AND_TEST packages=$env:PACKAGES"
           $errors = [System.Collections.Generic.List[string]]::new()
           if ($env:CHANGES -cne 'success') { $errors.Add('Changes must succeed.') }
           switch -CaseSensitive ($env:CODE) {
@@ -331,5 +369,7 @@ jobs:
             }
             default { $errors.Add('Code classification must be true or false.') }
           }
+          $packages = $env:EVENT -ceq 'pull_request' -and $env:CODE -ceq 'true' ? 'success' : 'skipped'
+          if ($env:PACKAGES -cne $packages) { $errors.Add("The packages must be '$packages' here.") }
           foreach ($message in $errors) { Write-Output "::error::$message" }
           if ($errors.Count -gt 0) { exit 1 }

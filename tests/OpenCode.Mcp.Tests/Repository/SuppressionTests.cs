@@ -9,7 +9,7 @@ public sealed partial class SuppressionTests
     private static readonly string[] Extensions =
         [".cs", ".csproj", ".props", ".targets", ".rsp", ".yml", ".editorconfig", ".globalconfig", ".DotSettings"];
 
-    private static readonly string[] Folders = ["src", "tests", "tools", ".github", "docker", "packaging"];
+    private static readonly string[] Folders = ["src", "tests", "tools", ".github", "packaging"];
 
     private static readonly string[] Approved =
     [

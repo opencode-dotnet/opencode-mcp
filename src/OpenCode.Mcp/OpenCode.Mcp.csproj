@@ -7,9 +7,8 @@
     <PackageType>McpServer</PackageType>
     <PackageId>OpenCodeDotNet.Mcp</PackageId>
     <ToolCommandName>opencode-mcp</ToolCommandName>
-    <ToolPackageRuntimeIdentifiers>win-x64;win-arm64;linux-x64;linux-arm64;osx-x64;osx-arm64</ToolPackageRuntimeIdentifiers>
-    <!-- The release workflow adds the packages for Alpine Linux and for the .NET runtime. The native tool's package check refuses them. -->
-    <ToolPackageRuntimeIdentifiers Condition="'$(OPENCODE_MCP_RUNTIME_PACKAGE)' == 'true'">$(ToolPackageRuntimeIdentifiers);linux-musl-x64;linux-musl-arm64;any</ToolPackageRuntimeIdentifiers>
+    <!-- The one list of platforms. "any" is the package for the .NET runtime. packages.yml gives each other one its machine. -->
+    <ToolPackageRuntimeIdentifiers>win-x64;win-arm64;linux-x64;linux-arm64;linux-musl-x64;linux-musl-arm64;osx-x64;osx-arm64;any</ToolPackageRuntimeIdentifiers>
     <!-- The root package is packed alone. SDK 11 would also pack each platform that this machine can build. -->
     <CreateRidSpecificToolPackages Condition="'$(RuntimeIdentifier)' == ''">false</CreateRidSpecificToolPackages>
     <PackageDescription>Local OpenCode MCP bootstrap preview with a harmless connectivity tool.</PackageDescription>
@@ -60,6 +59,18 @@
       <ResolvedFileToPublish Remove="@(ResolvedFileToPublish)" Condition="'%(ResolvedFileToPublish.Extension)' == '.pdb'" />
     </ItemGroup>
     <Error Condition="'$(PublishAot)' == 'true' and '@(RuntimeLicense)' == ''" Text="The .NET runtime for $(RuntimeIdentifier) has no license file to ship." />
+    <!-- THIRD-PARTY-NOTICES.md names exactly the libraries of this package, each with its version. -->
+    <PropertyGroup>
+      <Notices>$([System.IO.File]::ReadAllText('$(MSBuildProjectDirectory)/../../THIRD-PARTY-NOTICES.md'))</Notices>
+    </PropertyGroup>
+    <ItemGroup>
+      <NamedLibrary Include="$([MSBuild]::Unescape($([System.Text.RegularExpressions.Regex]::Replace($(Notices), '(?s).*?(native-package: \S+|$)', '$1;').Replace('native-package: ', ''))))" />
+      <ShippedLibrary Include="@(RuntimeCopyLocalItems->'%(NuGetPackageId)/%(NuGetPackageVersion)')" />
+      <MissingNotice Include="@(ShippedLibrary)" Exclude="@(NamedLibrary)" />
+      <SurplusNotice Include="@(NamedLibrary)" Exclude="@(ShippedLibrary)" />
+    </ItemGroup>
+    <Error Condition="'@(MissingNotice)' != ''" Text="THIRD-PARTY-NOTICES.md does not name: @(MissingNotice->Distinct())" />
+    <Error Condition="'@(SurplusNotice)' != ''" Text="THIRD-PARTY-NOTICES.md names what this package does not contain: @(SurplusNotice)" />
   </Target>
 
 </Project>

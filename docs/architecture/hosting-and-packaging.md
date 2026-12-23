@@ -183,22 +183,20 @@ discovery-scheme, gRPC and cloud-exporter hooks. Its derivation notice is in
 
 ## Native AOT
 
-`packaging/native-manifest.json` owns the ordered native RID/runner mapping and the digest-qualified
-Linux builder and clean runtime image references. The tool refuses a malformed manifest.
-Non-Linux RIDs use neither image. Packaging and acquisition consume this manifest rather than
-maintaining separate RID lists.
+`ToolPackageRuntimeIdentifiers` in the product project is the one list of platforms. `packages.yml` says on which
+machine each one is built, and refuses to start when the two differ. `release.yml` has no list of its own.
 
-The manifest's Linux means glibc. `release.yml` adds two native packages for Alpine Linux, `linux-musl-x64` and
-`linux-musl-arm64`. They are built in Microsoft's Alpine image of the pinned SDK and have no archive, so the install
-scripts do not support Alpine. A release has one more package, `OpenCodeDotNet.Mcp.any`, which runs on
-the .NET runtime. The SDK chooses it on a machine for which the list has no native package, such as 32-bit ARM.
+- **Six platforms with a native package and an archive:** Windows, Linux with glibc, and macOS, on x64 and Arm64.
+- **Alpine Linux on x64 and Arm64,** `linux-musl-x64` and `linux-musl-arm64`: a native package, built in Microsoft's Alpine
+  image of the pinned SDK. There is no archive, so the install scripts do not support Alpine.
+- **`any`:** `OpenCodeDotNet.Mcp.any` runs on the .NET runtime. The SDK chooses it on a machine for which the list has no
+  native package, such as 32-bit ARM.
 
 - Native AOT is scoped to the product: `PublishAot` and `InvariantGlobalization=true` are set in the
   product project for every RID, never on the AppHost, ServiceDefaults, or test projects.
 - Trim and AOT warnings are fatal. `IlcTreatWarningsAsErrors` inherits the wall's
-  `TreatWarningsAsErrors`; `ILLinkTreatWarningsAsErrors` does not govern an AOT publish. The native
-  gate asserts that `IlcTreatWarningsAsErrors` resolves to true and also scans the publish output
-  for any `IL2xxx` or `IL3xxx` warning code, so a property drift cannot hide one. There is no
+  `TreatWarningsAsErrors`; `ILLinkTreatWarningsAsErrors` does not govern an AOT publish. `SuppressionTests`
+  finds every setting that would switch these warnings off. There is no
   assembly rooting, no copied dependency DLL, and no suppression except the SDK-owned `IL2121`
   exemption for redundant suppression warnings, which do not report unsafe code.
 - Invariant globalization removes the ICU dependency that would otherwise stop a Linux payload from
@@ -214,13 +212,23 @@ native publish, in `licenses/`, and leaves out debug symbols. So a plain `dotnet
 complete package. The build fails when the .NET runtime brings no license file. The package for the .NET
 runtime carries the files of the libraries only, because it does not contain .NET.
 
+The same build compares `THIRD-PARTY-NOTICES.md` with the libraries of the package. It fails when a library has no entry
+with its exact version, and when an entry names a library that the package does not contain.
+
 ### Native build and runtime independence
 
-Each RID builds and runs on the matching hosted runner declared in `packaging/native-manifest.json`.
+Each platform is built, installed and tested on a machine of its own kind, never under emulation.
+[The publication pass](../engineering/quality-gates.md#publication-pass) says what `packages.yml` proves.
 
-Every native job checks the actual operating system and architecture against its RID before it
-compiles, including process and SDK architecture so emulation cannot stand in for matching-host
-execution.
+**The oldest Linux.** The glibc packages are built on GitHub's Ubuntu 22.04 machines, so the server runs from glibc 2.35 on.
+When GitHub retires these machines, build in a container of Ubuntu 22.04. A build on a newer Ubuntu would drop the older
+systems without a message.
+
+**Without .NET.** On Linux the server also starts in a container that has no .NET. On Windows and macOS the proof is that no
+library and no runtime configuration lies beside the server: a server that needs .NET has the same kind of file, but it cannot
+run without them. This is no claim about a machine without the SDK.
+
+**Debug symbols** stay out of the packages. A run that publishes keeps them for 90 days as `symbols-<RID>`.
 
 ### Verification tool and evidence
 
@@ -294,50 +302,7 @@ package identities, the requested runner and actual host, digests, resolved runt
 test totals. Dirty development receipts remain dirty development evidence; they are not relabeled as
 clean candidates.
 
-The `Native` workflow builds, proves and packages every manifest RID.
-[Native verification](../engineering/quality-gates.md#native-verification-and-staging) and the
-[package pass](../engineering/quality-gates.md#package-pass) own its jobs, guards, artifacts and
-acceptance rules. Its matrices come from the manifest, with no second RID list. Preparation resolves
-the SDK from `global.json`; every later job installs that exact SDK. Linux builds run in the pinned
-builder job containers; Windows/macOS build on matching hosts. This workflow has read-only contents
-permission and runs on pull requests and manual dispatch. Its artifact download establishes the
-one-run boundary; receipts prove source, common-input, SDK, version and dependency coherence, not
-workflow-run origin. Local `pack-root` makes no workflow-run-origin claim.
-
-Both Linux payloads build inside a product-owned builder image based on Ubuntu 22.04, built natively
-for each architecture and pinned by digest. It carries the Native AOT prerequisites (clang and the
-zlib development files), the tools the CI steps need (`curl`, `ca-certificates`, `git`), and a
-pinned PowerShell LTS release; a job installs only the .NET SDK, from `global.json`. The image is CI
-build infrastructure, not a product release artifact. The supported glibc floor is the highest
-`GLIBC_` symbol version the payload references, measured with `objdump -T`, not the image's own
-glibc version.
-
-`docker/linux-builder.Dockerfile` owns the Ubuntu 22.04 recipe, its per-architecture PowerShell
-archive pins and SHA-256 checks, and build-time architecture/toolchain smoke. It includes PowerShell's
-runtime dependencies, but no .NET SDK or Docker engine. PowerShell bundles a .NET runtime, so this
-builder is not the clean environment used for runtime-independence proof.
-
-`.github/workflows/linux-builder.yml` builds and publishes
-`ghcr.io/opencode-dotnet/opencode-mcp-linux-builder` only on manual dispatch. The native Linux
-builders use `ubuntu-24.04` and `ubuntu-24.04-arm`, matching the manifest's Linux runners,
-and push by digest; a dependent merge job assembles the multi-architecture index. Its only tag is
-`jammy-<yyyymmdd>-<short source sha>-<github.run_id>-<github.run_attempt>` (UTC date, seven-character
-source SHA), unique to a dispatch and re-run attempt and never moved. There is no mutable tag,
-schedule, QEMU or automatic image deletion. The image carries source and revision labels. Native
-consumers pin the published index digest, not its discovery tag. The package must be public and
-anonymously accessible before native verification uses it; the workflow does not change visibility.
-
-Runtime independence has its own proof. A Linux payload runs in a clean container that has no .NET
-SDK or shared runtime. A Windows or macOS payload runs on its matching runner and passes a
-native-image inspection: the payload holds no managed assemblies, runtime configuration, dependency
-manifest, or host and runtime libraries (`hostfxr`, `hostpolicy`, `coreclr`), and the executable
-exports the Native AOT `DotNetRuntimeDebugHeader` symbol (`_DotNetRuntimeDebugHeader` on macOS).
-`DebuggerSupport` must not be false. A real framework-dependent apphost is the negative control:
-inspection of the image itself must refuse it, independently of its companion files. Import lists
-alone cannot tell a Native AOT image from a framework-dependent apphost and are supplementary only.
-This Windows/macOS standard is inspection plus matching-host execution, not an SDK-free-machine
-claim. Linux receipts additionally require clean-container runtime-independence evidence and the
-measured glibc floor; builder execution alone does not supply either.
+CI runs only `validate`, on an empty directory, to prove that the entry works.
 
 ### Container executable-test launches
 
@@ -391,15 +356,9 @@ prerequisite fails with its name, without an install or alternate-runner fallbac
   `https://github.com/opencode-dotnet/opencode-mcp`, for the root and every child; tags, copyright
   and the nuspec icon element are not pinned. The icon stays outside the native payload and
   publish output.
-- `ToolPackageRuntimeIdentifiers` lists exactly the six native RIDs. The SDK generates one
-  implementation package per RID, `OpenCodeDotNet.Mcp.<RID>` of type `DotnetToolRidPackage`, at the
-  same version. `release.yml` adds `linux-musl-x64`, `linux-musl-arm64` and `any`; the native tool's own feed does not
-  have them.
-- The ordered tool RID list is a checked projection of `packaging/native-manifest.json`, not
-  another owner. Each child packs its staged native payload through the SDK's supported
-  `IsPublishable=false`, `PublishDir` and `ToolEntryPoint` composition, with `--no-build --no-restore`;
-  it never recompiles, relinks or republishes the payload. The SDK owns the child ID, package type,
-  runner and implementation layout. MCP package metadata is channel metadata outside that payload.
+- The SDK generates one implementation package for each entry of `ToolPackageRuntimeIdentifiers`,
+  `OpenCodeDotNet.Mcp.<RID>` of type `DotnetToolRidPackage`, at the same version. It owns the ID, the package type, the runner
+  and the layout.
 - The manifest's two versions and root package identifier are checked against the evaluated product
   identity at pack time. `McpManifestPolicy` checks the listing identity, the single NuGet package
   with its exact arguments, and the rules it mirrors from the published 2025-12-11 schema, naming
@@ -451,7 +410,7 @@ A complete feed authorizes no publication and makes no claim about installing or
   evidence, not candidate evidence. A source or build-input change makes a new candidate that is
   verified again; an earlier artifact or receipt is never relabeled as produced from a later
   commit.
-- `release.yml` proves the installation and the start of each package
+- `packages.yml` proves the installation and the start of each package
   ([publication pass](../engineering/quality-gates.md#publication-pass)).
 - `packaging/github-packages.nuget.config` maps this product's packages to GitHub Packages and every other
   package to nuget.org. GitHub requires authentication there even for public packages. The committed file has
@@ -459,10 +418,10 @@ A complete feed authorizes no publication and makes no claim about installing or
 
 ## Installation and release boundaries
 
-`release.yml` builds, tests and publishes the same files in one run. The
+`release.yml` builds, tests and publishes the same files in one run; `packages.yml` is its building part, and each pull
+request with code runs the same. The
 [publication procedure](../engineering/workflow.md#publication-procedure) owns the order and the approvals, and the
-[publication pass](../engineering/quality-gates.md#publication-pass) says what the run proves. The Native workflow
-and its `publication` command publish nothing.
+[publication pass](../engineering/quality-gates.md#publication-pass) says what the run proves.
 
 The product target includes PowerShell and shell installers, WinGet, Homebrew, suitable deb and rpm
 packages, a Windows MSI, and a macOS pkg. Archive-only delivery does not close that target. Each

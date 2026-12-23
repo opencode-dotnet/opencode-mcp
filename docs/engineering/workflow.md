@@ -167,6 +167,6 @@ operational state in `../ROADMAP.md`; the rules below are the contract they impl
   The queue merges only on a green queue result. After the merge, the work is done when the CI
   the merge commit triggers on `master` is green. A merge of only Markdown or `LICENSE` triggers
   none, and its queue result stands.
-- CI runs on every pull request and queue entry. A change that touches only Markdown or `LICENSE`
+- CI runs on every pull request and queue entry. A change that touches only Markdown outside the packages
   passes without the build and test jobs. Never put `[skip ci]` in a pull request's commits: the
   required check would not report, and the pull request could not join the queue.
