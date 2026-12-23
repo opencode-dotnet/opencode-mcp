@@ -1,13 +1,13 @@
 # Tool Surface
 
-Date: 2026-12-22
+Date: 2026-12-23
 
 The MCP tools that make this product complete (`../VISION.md`). This file owns the state of each tool.
 
 | Tool | What it does | State | Proof |
 |---|---|---|---|
-| `delegate` | Sends work to a new or an existing OpenCode session and waits up to a limit; returns the result, or `running` with the session ID | Planned | |
-| `wait` | Keeps waiting for a session, and asks the user the requests that are routed to them | Planned | |
+| `delegate` | Sends work to a new or an existing OpenCode session and waits up to a limit; returns the result, or `running` with the session ID | Partly: a new session with a prompt, over stdio. Nobody answers OpenCode's questions yet | |
+| `wait` | Keeps waiting for a session, and asks the user the requests that are routed to them | Partly: it waits, over stdio. It asks nothing yet | |
 | `result` | Reads a snapshot of the latest turn, without waiting or answering requests | Planned | |
 | `cancel` | Interrupts the work of a session | Planned | |
 | `requests` | Lists the pending permission requests and questions of a session and its child sessions, and who can answer each | Planned | |

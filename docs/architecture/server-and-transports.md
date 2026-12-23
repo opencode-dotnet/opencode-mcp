@@ -154,6 +154,15 @@ a health check of any of them.
 ### OpenCode-backed tools
 
 An MCP tool that operates on OpenCode consumes the published OpenCode .NET SDK package, never that
-SDK's source or internals, and arrives with its first consumer. It needs a reachable OpenCode
-server process and integration tests of its own; how the MCP server reaches that process is not
-decided here. Connectivity of the probe is not evidence of OpenCode integration.
+SDK's source or internals. The code is in `src/OpenCode.Mcp/Delegation/`. These tools are offered over stdio only.
+
+- **One connection for all calls** (`OpenCodeConnection`). The first call finds the background service of the user, or starts
+  an OpenCode of its own, within 25 seconds. A found one is never stopped; an own one ends with this server. When OpenCode
+  does not answer any more, that call fails with a reason, and the next one connects again. An OpenCode that this server
+  starts does not get `OPENCODE_MCP_HTTP_TOKEN`, because its model could read the token and call this server.
+- **When the work has ended** (`SessionWork`). A turn can end while its subagents and background jobs still work, so the state is read, in
+  this order: the running jobs of the session and its descendants, except persistent shells; the inboxes; the active
+  sessions, each followed up through its parents. **Only two looks in a row that find nothing are an end,** because a turn can start a job and
+  end between two reads of one look.
+- **A cancelled call does not stop OpenCode,** and neither does the end of a wait. The report says `running`.
+- **Errors** are tool results that start with a code in brackets and say what to do next.

@@ -67,11 +67,11 @@ public sealed class McpAppTests
         await Assert.That(options.ProtocolVersion).IsEqualTo(protocol);
     }
 
-    /// <summary>Typed registration exposes exactly the connectivity probe and its safety metadata.</summary>
+    /// <summary>Each transport offers exactly the tools that work over it, and the connectivity probe has its safety metadata.</summary>
     [Test]
-    [Arguments(McpTransport.Stdio)]
-    [Arguments(McpTransport.Http)]
-    public async Task Configure_Should_Register_Only_Bootstrap_Ping_When_Transport_Is_Selected(McpTransport mode)
+    [Arguments(McpTransport.Stdio, new[] { "bootstrap_ping", "delegate", "wait" })]
+    [Arguments(McpTransport.Http, new[] { "bootstrap_ping" })]
+    public async Task Configure_Should_Register_Only_The_Tools_That_Work_When_Transport_Is_Selected(McpTransport mode, string[] expected)
     {
         var builder = new McpHostBuilder().Build();
         McpApp.Configure(builder, mode);
@@ -81,8 +81,8 @@ public sealed class McpAppTests
         Assert.NotNull(tools);
 
         await Assert.That(tools.Select(static tool => tool.ProtocolTool.Name))
-            .IsEquivalentTo(["bootstrap_ping"], CollectionOrdering.Matching);
-        var tool = tools.Single().ProtocolTool;
+            .IsEquivalentTo(expected);
+        var tool = tools["bootstrap_ping"].ProtocolTool;
         await Assert.That(tool.Description)
             .IsEqualTo("Returns pong with this server's name and version to verify connectivity; performs no external work.");
         var annotations = await Assert.That(tool.Annotations).IsNotNull();

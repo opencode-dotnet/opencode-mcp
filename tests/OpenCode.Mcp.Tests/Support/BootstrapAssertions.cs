@@ -24,8 +24,7 @@ internal sealed class BootstrapAssertions
         var capabilities = await Assert.That(client.ServerCapabilities).IsNotNull();
         await Assert.That(capabilities.Tools).IsNotNull();
         var tools = await client.ListToolsAsync(cancellationToken: token);
-        await Assert.That(tools.Select(static tool => tool.Name)).IsEquivalentTo([ProtocolData.PingTool], CollectionOrdering.Matching);
-        var tool = tools.Single().ProtocolTool;
+        var tool = tools.Single(static tool => tool.Name == ProtocolData.PingTool).ProtocolTool;
         await Assert.That(tool.Description).IsEqualTo("Returns pong with this server's name and version to verify connectivity; performs no external work.");
         var hints = await Assert.That(tool.Annotations).IsNotNull();
         await Assert.That(hints.ReadOnlyHint).IsTrue();
