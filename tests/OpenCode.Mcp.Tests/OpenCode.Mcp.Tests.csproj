@@ -37,6 +37,7 @@
     <EmbeddedResource Include="Fixtures/Protocol/tool-list-complete.json" LogicalName="Fixtures.Protocol.tool-list-complete.json" />
     <EmbeddedResource Include="Fixtures/Protocol/tool-call-complete.json" LogicalName="Fixtures.Protocol.tool-call-complete.json" />
     <EmbeddedResource Include="Fixtures/Protocol/malformed-stdout.txt" LogicalName="Fixtures.Protocol.malformed-stdout.txt" />
+    <EmbeddedResource Include="Models/Fixtures/*.json" LogicalName="Fixtures.Models.%(Filename)%(Extension)" />
   </ItemGroup>
 
 </Project>

@@ -1,0 +1,219 @@
+{
+  "tools": [
+    {
+      "name": "delegate",
+      "description": "Give a task to OpenCode, a separate coding agent, and get its answer. New session: pass `directory`. Follow-up: pass the `session_id` of an earlier result. A longer task returns `running`; `next` says what to do. OpenCode works with the user's own OpenCode permissions, not with this client's. If the user wants nothing changed, set `read_only`.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "prompt": {
+            "description": "The task. OpenCode does not see this conversation, so include what it needs to know. Name files by their path.",
+            "type": "string"
+          },
+          "directory": {
+            "description": "Absolute path of the project to work in. New session only.",
+            "type": "string"
+          },
+          "session_id": {
+            "description": "The session to continue.",
+            "type": "string"
+          },
+          "agent": {
+            "description": "Only when the user names an OpenCode agent. `catalog` lists them.",
+            "type": "string"
+          },
+          "model": {
+            "description": "Only when the user names a model. Copy it from `catalog`: `provider/model` or `provider/model#variant`.",
+            "type": "string"
+          },
+          "read_only": {
+            "description": "OpenCode changes nothing. It can still read secrets in the project. New session only.",
+            "type": "boolean"
+          },
+          "command": {
+            "description": "One of the user's OpenCode commands, without `/`. `catalog` lists them. `prompt` becomes its arguments. `goal` only when the user asks for one: it can work for hours.",
+            "type": "string"
+          },
+          "isolation": {
+            "description": "Work in a separate Git worktree that starts at the last commit, without uncommitted changes. For several tasks in one repository at the same time. New session only.",
+            "type": "string",
+            "enum": [
+              "worktree"
+            ]
+          },
+          "when_busy": {
+            "description": "When the session is still working: `queue` runs the prompt after the current turn, `steer` adds it to the current turn, `restart` stops the current turn first.",
+            "type": "string",
+            "enum": [
+              "queue",
+              "steer",
+              "restart"
+            ],
+            "default": "queue"
+          },
+          "wait_seconds": {
+            "description": "How long to wait for the answer, at most 3600.",
+            "type": "integer",
+            "default": 60
+          }
+        },
+        "required": [
+          "prompt"
+        ]
+      }
+    },
+    {
+      "name": "wait",
+      "description": "Wait until an OpenCode session has finished, its background work included. If this client can show dialogs, the user answers OpenCode's questions in them during the wait. `running` is not an error: call it again, or go on with other work.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "session_id": {
+            "description": "The session to wait for.",
+            "type": "string"
+          },
+          "wait_seconds": {
+            "description": "At most 3600.",
+            "type": "integer",
+            "default": 110
+          }
+        },
+        "required": [
+          "session_id"
+        ]
+      }
+    },
+    {
+      "name": "result",
+      "description": "Read an OpenCode session now, without waiting: its status, last answer, changed files and open requests. `cursor` goes back to earlier turns. `offset` continues an answer that was cut. To wait for a running session, use `wait`.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "session_id": {
+            "description": "The session to read.",
+            "type": "string"
+          },
+          "cursor": {
+            "description": "The `next_cursor` of an earlier `result`.",
+            "type": "string"
+          },
+          "offset": {
+            "description": "The `next_offset` of an answer that was cut.",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "session_id"
+        ]
+      }
+    },
+    {
+      "name": "cancel",
+      "description": "Stop an OpenCode session: its turn, its subagents, its background jobs and the prompts you queued. Changed files stay as they are. `delegate` can continue the session later.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "session_id": {
+            "description": "The session to stop.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "session_id"
+        ]
+      }
+    },
+    {
+      "name": "sessions",
+      "description": "List OpenCode sessions, newest first; without `all`, only those started from here. `query` searches the titles.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "description": "Words from the title.",
+            "type": "string"
+          },
+          "directory": {
+            "description": "Absolute path. Only sessions of this project.",
+            "type": "string"
+          },
+          "all": {
+            "description": "Also the user's own sessions.",
+            "type": "boolean"
+          },
+          "cursor": {
+            "description": "The `next_cursor` of the page before. Pass nothing else with it.",
+            "type": "string"
+          }
+        },
+        "required": []
+      }
+    },
+    {
+      "name": "catalog",
+      "description": "List the agents, commands and models that `delegate` accepts in a directory. Without `query`: the agents, the commands, the default model and the providers. With `query`: the models of that name or provider, each as the text that `delegate` takes. This starts the plugins and MCP servers of the directory.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "directory": {
+            "description": "Absolute path of the project.",
+            "type": "string"
+          },
+          "query": {
+            "description": "Part of a model's or provider's name.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "directory"
+        ]
+      }
+    },
+    {
+      "name": "reply",
+      "description": "Answer a permission request or a question that a result routed to you. Approve only what the user allowed. If unsure, reject and say what is missing. A permission request (`per_…`) takes `decision`; a question (`frm_…`) takes `answers`, or `decision: reject` to decline it.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "session_id": {
+            "description": "The session of the result.",
+            "type": "string"
+          },
+          "request_id": {
+            "description": "The request's ID from the result.",
+            "type": "string"
+          },
+          "decision": {
+            "description": "`once` allows this one action.",
+            "type": "string",
+            "enum": [
+              "once",
+              "reject"
+            ]
+          },
+          "answers": {
+            "description": "One answer for each field of the question, by the field's name.",
+            "type": "object"
+          },
+          "message": {
+            "description": "The reason, for OpenCode's model.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "session_id",
+          "request_id"
+        ]
+      }
+    },
+    {
+      "name": "bootstrap_ping",
+      "description": "Returns pong with this server's name and version to verify connectivity; performs no external work.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {},
+        "required": []
+      }
+    }
+  ]
+}
