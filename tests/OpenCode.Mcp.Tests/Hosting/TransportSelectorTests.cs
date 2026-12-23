@@ -54,6 +54,35 @@ public sealed class TransportSelectorTests
         await Assert.That(exception.Message).Contains("'http'");
     }
 
+    /// <summary>The user chooses who answers OpenCode. A mode that does not exist must not look as if it were on.</summary>
+    [Test]
+    [Arguments(new[] { "--transport", "stdio", "--interaction-mode", "auto", "--a" }, InteractionMode.Auto)]
+    [Arguments(new[] { "--interaction-mode", "ask-user", "--a" }, InteractionMode.AskUser)]
+    [Arguments(new[] { "--a" }, InteractionMode.AskUser)]
+    public async Task Parse_Should_Select_Who_Answers(IReadOnlyList<string> arguments, InteractionMode expected)
+    {
+        var result = TransportSelector.Parse(arguments);
+
+        await Assert.That(result.InteractionMode).IsEqualTo(expected);
+        await Assert.That(result.HostArguments).IsEquivalentTo(["--a"]);
+    }
+
+    /// <summary>A wrong mode ends the start and says what works.</summary>
+    [Test]
+    [Arguments((object)new[] { "--interaction-mode", "Auto" })]
+    [Arguments((object)new[] { "--interaction-mode=auto" })]
+    [Arguments((object)new[] { "--interaction-mode" })]
+    [Arguments((object)new[] { "--interaction-mode", "auto", "--interaction-mode", "ask-user" })]
+    [Arguments((object)new[] { "--interaction-mode", "auto", "--interaction-mode=ask-user" })]
+    [Arguments((object)new[] { "--interaction-mode", "orchestrator" })]
+    public async Task Parse_Should_Refuse_A_Mode_That_Does_Not_Exist(IReadOnlyList<string> arguments)
+    {
+        var caught = await Assert.That(() => TransportSelector.Parse(arguments)).ThrowsExactly<ArgumentException>();
+
+        await Assert.That(caught!.Message).Contains("'ask-user' or 'auto'");
+        await Assert.That(caught.Message.Contains("does not exist yet", StringComparison.Ordinal)).IsEqualTo(arguments[^1] == "orchestrator");
+    }
+
     /// <summary>A missing list is distinct from an invalid element.</summary>
     [Test]
     public async Task Parse_Should_Throw_ArgumentNullException_When_List_Is_Null()

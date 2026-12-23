@@ -1,6 +1,7 @@
 using System.Net;
 using OpenCode.Mcp.Delegation;
 using OpenCode.Mcp.Hosting;
+using OpenCode.Mcp.Hosting.Models;
 using OpenCode.Sdk;
 
 namespace OpenCode.Mcp.Tests.Delegation;
@@ -15,11 +16,11 @@ public sealed class OpenCodeConnectionTests
         using var requests = new Requests();
         await using var server = new OwnOpenCode(requests);
         await using var connection = new Connection(server);
-        var tools = new DelegationTools(connection, new ProductIdentity(), TimeProvider.System);
-        var other = tools.WaitAsync("ses_other");
+        var tools = new DelegationTools(connection, new ProductIdentity(), InteractionMode.AskUser, TimeProvider.System);
+        var other = tools.WaitAsync(null!, "ses_other");
         await requests.WaitForOtherTaskAsync(CancellationToken.None);
 
-        var report = await tools.WaitAsync("ses_unlucky", waitSeconds: 0);
+        var report = await tools.WaitAsync(null!, "ses_unlucky", waitSeconds: 0);
         await Assert.That(requests.Failures).IsEqualTo(1);
         await Assert.That(report.Notes).IsNull().Because("OpenCode did not stop");
         await Assert.That(server.Ends).IsEqualTo(0);

@@ -12,6 +12,14 @@ namespace OpenCode.Mcp;
 /// <summary>Owns the shared production composition for both MCP transports.</summary>
 public static class McpApp
 {
+    /// <summary>A client reads it at the start. Claude Code shows only the names of the tools at first, and this text.</summary>
+    private const string Instructions = "OpenCode is a separate coding agent on the user's machine. `delegate` gives it a task and returns the answer, or `running` with a `session_id`: "
+        + "then `wait` brings the answer, `result` shows how far it is, and `cancel` stops it. For several tasks at once that do not change the same files, call `delegate` with "
+        + "`wait_seconds: 0` for each one, then `wait` for each. OpenCode works with the user's own OpenCode permissions, not with this client's.";
+
+    private const string UserAnswers = " The user answers its permission requests and questions in dialogs during `delegate` and `wait`. Where this client cannot show dialogs, they are "
+        + "refused, and `notes` says which.";
+
     /// <summary>Constructs the launcher and forwards caller replacements to each host's composition.</summary>
     /// <param name="errors">The caller-owned selection diagnostic writer.</param>
     /// <param name="overrideServices">Optional replacements applied after production registrations.</param>
@@ -31,10 +39,12 @@ public static class McpApp
     /// <param name="builder">The host receiving the production registrations.</param>
     /// <param name="mode">The validated transport selection.</param>
     /// <param name="overrideServices">Optional replacements applied after production registrations.</param>
+    /// <param name="interactionMode">Who answers OpenCode.</param>
     /// <exception cref="ArgumentNullException"><paramref name="builder"/> is null.</exception>
     /// <exception cref="InvalidOperationException">The product assembly has no informational version.</exception>
     public static void Configure(
-        IHostApplicationBuilder builder, McpTransport mode, Action<IServiceCollection>? overrideServices = null)
+        IHostApplicationBuilder builder, McpTransport mode, Action<IServiceCollection>? overrideServices = null,
+        InteractionMode interactionMode = InteractionMode.AskUser)
     {
         ArgumentNullException.ThrowIfNull(builder);
         builder.Logging.ClearProviders();
@@ -46,6 +56,12 @@ public static class McpApp
         var mcp = builder.Services.AddMcpServer(options =>
         {
             options.ServerInfo = new Implementation { Name = identity.Name, Version = identity.Version };
+            options.ServerInstructions = (mode, interactionMode) switch
+            {
+                (McpTransport.Http, _) => null,
+                (_, InteractionMode.Auto) => Instructions,
+                _ => Instructions + UserAnswers,
+            };
             // Without a version, the MCP C# SDK also answers clients that start with the older handshake. HTTP does not.
             options.ProtocolVersion = mode == McpTransport.Http ? "2026-07-28" : null;
         }).WithTools<BootstrapTools>();
@@ -53,6 +69,7 @@ public static class McpApp
         if (mode == McpTransport.Stdio)
         {
             mcp.WithStdioServerTransport().WithTools<DelegationTools>(DelegationJson.CreateToolOptions());
+            builder.Services.Add(new ServiceDescriptor(typeof(InteractionMode), interactionMode));
             builder.Services.AddSingleton<OpenCodeConnection>();
             builder.Services.TryAddSingleton(TimeProvider.System);
         }

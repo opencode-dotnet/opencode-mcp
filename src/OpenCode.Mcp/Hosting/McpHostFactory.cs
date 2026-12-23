@@ -29,7 +29,7 @@ public sealed class McpHostFactory : IMcpHostFactory
                 Args = [.. options.HostArguments],
                 ContentRootPath = AppContext.BaseDirectory,
             });
-            McpApp.Configure(host, McpTransport.Stdio, _overrideServices);
+            McpApp.Configure(host, McpTransport.Stdio, _overrideServices, options.InteractionMode);
             return host.Build();
         }
 

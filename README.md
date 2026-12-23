@@ -18,11 +18,9 @@ The server's contract is to:
   older handshake;
 - give a task to OpenCode with `delegate` and bring its answer back, with `wait` for longer ones and `result` for a
   look in between, over standard input and output. It uses the OpenCode background service of the user, or starts an
-  OpenCode of its own. Two things are missing for now:
-  - Nobody can answer OpenCode here. Its permission requests and questions are refused, OpenCode goes on without, and
-    the report says so.
-  - A question from an MCP server that OpenCode uses is not seen. The task stays `running` until you answer the question or
-    stop the task in OpenCode, which works only with the background service;
+  OpenCode of its own. The user answers OpenCode's permission requests and questions in dialogs, or sets that nobody is asked. One thing is missing for now:
+  a question from an MCP server that OpenCode uses is not seen. The task stays `running` until you answer the question or
+  stop the task in OpenCode, which works only with the background service;
 - offer `bootstrap_ping`, a connectivity probe that returns
   `pong opencode-mcp <version>` and checks only the connection between the MCP client and this server,
   not OpenCode or a model provider; more tools are [planned](docs/architecture/tool-surface.md);
@@ -165,8 +163,9 @@ codex mcp add opencode -- opencode-mcp --transport stdio
 Then say what OpenCode should do: "Let OpenCode find out why the login test is flaky." Your agent calls `delegate` and gets the
 answer. A longer task returns `running` after a minute, and the agent goes on with `wait`.
 
-- **OpenCode works with your OpenCode permissions, not with those of your agent.** Where OpenCode would ask you, the request is
-  refused, and the report names it. Allow what the task needs in OpenCode's configuration.
+- **OpenCode works with your OpenCode permissions, not with those of your agent.** Where OpenCode would ask you, your agent's client shows a
+  dialog: allow it once, always, or not. Nothing is allowed without your answer. A client that cannot show dialogs, and
+  `claude -p`, refuse, and the report names it. In a session that you have started yourself they refuse nothing; you answer there.
 - **Go on in the same session.** "Ask OpenCode to add a test for that" continues where the last task ended, also with another agent or model.
   `catalog` lists the ones that work in your project.
 - **"Only look, change nothing"** makes a session in which OpenCode can read and search and nothing else: no edits, no shell, no
@@ -175,8 +174,24 @@ answer. A longer task returns `running` after a minute, and the agent goes on wi
 - **The report names the changed files and the cost.** OpenCode records changes only in a Git repository; elsewhere the report says so.
 - **Say "stop", and your agent calls `cancel`.** It stops the task with its subagents and background jobs. Files that OpenCode has
   changed stay changed. A task in an OpenCode that this server started also ends when your agent closes the server.
+- **A second OpenCode with the same data does not show here.** Work that you start in it can look `idle` from your agent.
 - **A single call can last long in Claude Code.** One of 20 minutes came back (`claude -p`, version 2.1.347). For Codex we have not
   measured it.
+
+### A workflow without questions
+
+Two programs ask you, so you need both halves:
+
+```sh
+claude mcp add --scope user opencode -- opencode-mcp --transport stdio --interaction-mode auto
+claude --dangerously-skip-permissions
+```
+
+- **`--interaction-mode auto` is for OpenCode.** This server then allows once whatever OpenCode asks for, as `opencode run --auto` does. OpenCode's questions are
+  cancelled, and it goes on with its own assumptions. The report names everything that was allowed.
+- **`--dangerously-skip-permissions` is for Claude Code's own tools.** It allows nothing in OpenCode: without the first half the dialogs still come.
+- **Then nobody looks.** What still holds: what your OpenCode configuration denies, what a plugin or administrator marks as required, a session
+  that only looks, and `cancel`. In sessions that you have started yourself nothing is allowed. Your agent cannot switch the mode on with a tool.
 
 ## Run from source
 

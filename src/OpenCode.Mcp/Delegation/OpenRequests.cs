@@ -1,65 +1,167 @@
+using System.Text.Json;
+using OpenCode.Mcp.Hosting.Models;
 using OpenCode.Sdk;
 using OpenCode.Sdk.Models;
 
 namespace OpenCode.Mcp.Delegation;
 
-/// <summary>Settles the permission requests and questions that nobody can answer here, because each of them would hold its session for ever.</summary>
+/// <summary>Brings OpenCode's permission requests and questions to an end, because each of them would hold its session for ever. Without the user nothing is allowed, except in the mode that the user has set for it.</summary>
 /// <param name="client">The client of the session's OpenCode.</param>
-/// <param name="isOurs">False for a session that the user has started. The user answers there, so nothing is settled.</param>
-/// <param name="settles">False only names them.</param>
+/// <param name="isOurs">False for a session that the user has started. There only the user's own answer counts.</param>
+/// <param name="mode">Who answers.</param>
+/// <param name="dialog">Asks the user, or null when the call only looks.</param>
 /// <param name="notes">Gets a sentence for each settled one, for the calling model.</param>
-internal sealed class OpenRequests(OpenCodeClient client, bool isOurs, bool settles, ICollection<string> notes)
+internal sealed class OpenRequests(OpenCodeClient client, bool isOurs, InteractionMode mode, UserDialog? dialog, ICollection<string> notes)
 {
     /// <summary>With a message OpenCode's model goes on. Without one its turn ends.</summary>
-    private const string Refusal = "Nobody can answer permission requests here, so the request was rejected. Continue without this action.";
-    private const string NoAnswer = "Nobody can answer questions here. Continue without an answer; make reasonable assumptions and state them.";
-    private const string UserAnswers = "The session is the user's own, so tell the user to answer it in OpenCode.";
+    private const string Refusal = "Nobody has allowed this action, so the request was rejected. Continue without it.";
+    private const string NoAnswer = "Nobody has answered. Continue without an answer; make reasonable assumptions and state them.";
+
+    /// <summary>What was asked in this call already, with a sentence for what stays open.</summary>
+    private readonly Dictionary<string, string?> _handled = [with(StringComparer.Ordinal)];
 
     /// <summary>Gets a sentence for each request that the last look has left open.</summary>
     public ICollection<string> Open { get; } = [];
+
+    private bool IsAuto => mode == InteractionMode.Auto;
+
+    /// <summary>Says what becomes of a request that this call leaves open.</summary>
+    private string Hint => (isOurs, IsAuto) switch
+    {
+        (true, true) => "`wait` settles it by the interaction mode of the user.",
+        (true, false) => "`wait` asks the user, or refuses where this client cannot show dialogs.",
+        (false, true) => "The session is the user's own, so tell the user to answer it in OpenCode.",
+        (false, false) => "The session is the user's own, so tell the user to answer it in OpenCode, or in the dialog of `wait`.",
+    };
 
     /// <summary>Settles what a session asks at the moment.</summary>
     public async Task SettleAsync(string sessionId, CancellationToken cancellationToken)
     {
         var session = client.Sessions.GetSessionClient(sessionId);
-        var permissions = await session.ListRequestsAsync(cancellationToken: cancellationToken).ConfigureAwait(false);
-        foreach (var request in permissions.Requests)
+        // The list is read again after each answer, because a dialog takes its time, and a refusal settles the other requests of the same step too.
+        IReadOnlyList<PermissionRequest> before = [];
+        while (true)
         {
-            var action = $"`{request.Action}` for {string.Join(", ", request.Resources.Take(3))}";
-            await SettleAsync(action, $"OpenCode asked for a permission that nobody can give here, and it was refused: {action}. The user can allow it in OpenCode's configuration.",
-                $"OpenCode waits for a permission: {action}. {(isOurs ? "`wait` refuses it, because nobody can give it here." : UserAnswers)}",
-                () => session.ReplyToPermissionAsync(request.Id, new SessionPermissionReplyRequest { Decision = PermissionReply.Reject, Message = Refusal }, cancellationToken: cancellationToken)).ConfigureAwait(false);
+            var requests = (await session.ListRequestsAsync(cancellationToken: cancellationToken).ConfigureAwait(false)).Requests;
+            foreach (var gone in before.Where(item => requests.All(left => left.Id != item.Id) && _handled.TryAdd(item.Id, null)))
+            {
+                notes.Add($"Settled together with the request before it, without asking: {Describe(gone)}");
+            }
+
+            before = requests;
+            if (TakeNew(requests, static item => item.Id) is not { } request)
+            {
+                break;
+            }
+
+            await HandleAsync(request.Id, Describe(request), () => SettleAsync(session, request, cancellationToken)).ConfigureAwait(false);
         }
 
-        var forms = await session.ListFormsAsync(cancellationToken: cancellationToken).ConfigureAwait(false);
-        foreach (var form in forms.Forms)
+        while ((await session.ListFormsAsync(cancellationToken: cancellationToken).ConfigureAwait(false)).Forms is var forms && TakeNew(forms, static item => item.Id) is { } form)
         {
-            var search = form.Metadata?.TryGetValue("kind", out var kind) is true && kind.ValueEquals("websearch.provider");
-            await SettleAsync(form.Title, search
-                    ? "OpenCode asked whether it may search the web. Nobody can answer that here, so it went on without the search. The user can allow it in OpenCode's configuration: \"websearch\": { \"provider\": \"random\" }."
-                    : $"OpenCode asked a question that nobody can answer here, and went on without an answer: {form.Title}",
-                $"OpenCode waits for an answer: {form.Title}. {(isOurs ? "`wait` cancels the question, because nobody can answer it here." : UserAnswers)}",
-                () => session.CancelFormAsync(form.Id, new SessionFormCancelRequest { Message = NoAnswer }, cancellationToken: cancellationToken)).ConfigureAwait(false);
+            await HandleAsync(form.Id, DialogText.Show(form.Title, 200), () => SettleAsync(session, form, cancellationToken)).ConfigureAwait(false);
         }
     }
 
-    private async Task SettleAsync(string what, string settled, string open, Func<Task> settle)
+    private static string Describe(PermissionRequest request) => $"`{request.Action}` for {DialogText.Show(string.Join(", ", request.Resources), 200)}";
+
+    /// <summary>Returns the first one that this call has not handled, and names those that it has left open.</summary>
+    private T? TakeNew<T>(IReadOnlyList<T> items, Func<T, string> id)
+        where T : class
     {
-        if (!isOurs || !settles)
+        var next = items.FirstOrDefault(item => _handled.TryAdd(id(item), null));
+        foreach (var open in next is null ? items.Select(item => _handled[id(item)]).OfType<string>() : [])
         {
             Open.Add(open);
-            return;
         }
 
+        return next;
+    }
+
+    private async Task HandleAsync(string id, string what, Func<Task<string?>> settle)
+    {
         try
         {
-            await settle().ConfigureAwait(false);
-            notes.Add(settled);
+            if (await settle().ConfigureAwait(false) is { } note)
+            {
+                notes.Add($"{note}: {what}");
+            }
+            else
+            {
+                _handled[id] = $"OpenCode waits for an answer: {what}. {Hint}";
+            }
         }
         catch (OpenCodeApiException error) when (error.Error is PermissionNotFoundError or FormNotFoundError or FormAlreadySettledError)
         {
-            // A refusal settles the other requests of the same step too, and another client of the user can be faster.
-            notes.Add($"A request was settled before it was refused here, together with the one before it or by the user: {what}");
+            notes.Add($"A request was settled before the answer from here, together with another one or by the user in OpenCode: {what}");
         }
+    }
+
+    /// <summary>Returns what has become of the request, or null when it stays open.</summary>
+    private async Task<string?> SettleAsync(SessionClient session, PermissionRequest request, CancellationToken cancellationToken)
+    {
+        if (dialog is null)
+        {
+            return null;
+        }
+
+        var answer = !IsAuto && dialog.CanAsk ? await dialog.AskAsync(request, cancellationToken).ConfigureAwait(false) : null;
+        if (answer is null && !isOurs)
+        {
+            return null;
+        }
+
+        // OpenCode's own `--auto` refuses a request that is marked as required, too.
+        var isApproved = IsAuto && !(request.Metadata?.TryGetValue("required", out var required) is true && required.ValueKind == JsonValueKind.True);
+        answer ??= isApproved ? new SessionPermissionReplyRequest { Decision = PermissionReply.Once } : new SessionPermissionReplyRequest { Decision = PermissionReply.Reject, Message = Refusal };
+        await session.ReplyToPermissionAsync(request.Id, answer, cancellationToken: cancellationToken).ConfigureAwait(false);
+        return (isApproved, answer.Decision == PermissionReply.Reject) switch
+        {
+            (true, _) => "Approved without asking, by the interaction mode of the user",
+            (_, true) => "Refused, and the user can allow it in OpenCode's configuration",
+            _ => "Allowed by the user",
+        };
+    }
+
+    /// <summary>Returns what has become of the question, or null when it stays open.</summary>
+    private async Task<string?> SettleAsync(SessionClient session, FormInfo form, CancellationToken cancellationToken)
+    {
+        if (dialog is null)
+        {
+            return null;
+        }
+
+        string? reason = null;
+        var given = new List<string>();
+        // A client can answer by itself, and then the same wrong answer would come for ever.
+        while (!IsAuto && given.Count < 3 && given.Distinct(StringComparer.Ordinal).Count() == given.Count && dialog.CanAsk && FormDialog.Create(form) is { } schema && await dialog.AskAsync(form, schema, reason, cancellationToken).ConfigureAwait(false) is { } answer)
+        {
+            if (answer.Count == 0)
+            {
+                await session.CancelFormAsync(form.Id, new SessionFormCancelRequest { Message = NoAnswer }, cancellationToken: cancellationToken).ConfigureAwait(false);
+                return "The user did not answer a question, and OpenCode went on";
+            }
+
+            try
+            {
+                await session.ReplyToFormAsync(form.Id, new SessionFormReplyRequest { Answer = answer }, cancellationToken: cancellationToken).ConfigureAwait(false);
+                return "Answered by the user";
+            }
+            catch (OpenCodeApiException error) when (error.Error is FormInvalidAnswerError refused)
+            {
+                reason = refused.Message;
+                given.Add(string.Join('\n', answer.Select(static pair => $"{pair.Key}={pair.Value}")));
+            }
+        }
+
+        if (!isOurs)
+        {
+            return null;
+        }
+
+        await session.CancelFormAsync(form.Id, new SessionFormCancelRequest { Message = NoAnswer }, cancellationToken: cancellationToken).ConfigureAwait(false);
+        return FormDialog.ReadText(form.Metadata, "kind") == "websearch.provider"
+            ? "OpenCode went on without searching the web. The user can allow it in OpenCode's configuration, \"websearch\": { \"provider\": \"random\" }"
+            : "Nobody could answer a question, and OpenCode went on";
     }
 }
