@@ -10,11 +10,14 @@ using Microsoft.AspNetCore.Hosting.Server;
 using Microsoft.AspNetCore.Hosting.Server.Features;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
 using ModelContextProtocol;
 using ModelContextProtocol.AspNetCore;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
+using NSubstitute;
 using OpenCode.Mcp.Hosting;
+using OpenCode.Mcp.Hosting.Models;
 using OpenCode.Mcp.Tests.Support;
 using TUnit.Assertions.Enums;
 
@@ -35,8 +38,7 @@ public sealed class HttpTransportTests
     public async Task Create_Should_Reject_Configuration_When_Url_Is_Not_Loopback() =>
         await Assert.That(async () =>
         {
-            await using var host = (WebApplication)new McpHostFactory().Create(
-                TransportSelector.Parse(HostArguments(arguments: ["--urls", "http://0.0.0.0:0"])));
+            await using var host = (WebApplication)new McpHostFactory().Create(HttpOptions(HostArguments(arguments: ["--urls", "http://0.0.0.0:0"])));
         }).ThrowsExactly<InvalidOperationException>().WithMessage(
             "HTTP URLs must use HTTP and a loopback host, without user information, a path, query or fragment.", StringComparison.Ordinal);
 
@@ -45,10 +47,76 @@ public sealed class HttpTransportTests
     public async Task Create_Should_Reject_Configuration_When_Kestrel_Endpoints_Are_Configured() =>
         await Assert.That(async () =>
         {
-            await using var host = (WebApplication)new McpHostFactory().Create(TransportSelector.Parse(
+            await using var host = (WebApplication)new McpHostFactory().Create(HttpOptions(
                 HostArguments(arguments: [$"--Kestrel:Endpoints:A:Url={DynamicLoopbackUrl}"])));
         }).ThrowsExactly<InvalidOperationException>().WithMessage(
             "Configure HTTP endpoints with 'urls'; 'Kestrel:Endpoints' is not supported.", StringComparison.Ordinal);
+
+    /// <summary>Code that builds the host itself cannot forget the token.</summary>
+    [Test]
+    public async Task Create_Should_Refuse_Http_Options_When_The_Token_Is_Missing() =>
+        await Assert.That(async () =>
+        {
+            await using var host = (WebApplication)new McpHostFactory().Create(TransportSelector.Parse(HostArguments()));
+        }).ThrowsExactly<ArgumentException>().WithParameterName("options");
+
+    /// <summary>No path and no method reaches the server without the token, and the answer says which mistake it was.</summary>
+    [Test]
+    [Arguments("/mcp", "POST")]
+    [Arguments("/mcp", "GET")]
+    [Arguments("/mcp/", "POST")]
+    [Arguments("/unknown", "GET")]
+    public async Task Create_Should_Answer_401_When_The_Token_Is_Missing_Or_Wrong(string path, string method) =>
+        await WithApplicationAsync(async (_, endpoint, token) =>
+        {
+            var target = new Uri(endpoint, path);
+            await AssertUnauthorizedAsync(target, method, null, "Bearer", token);
+            await AssertUnauthorizedAsync(target, method, "Basic " + BootstrapAssertions.HttpToken, "Bearer", token);
+            await AssertUnauthorizedAsync(target, method, "Bearer wrong", "Bearer error=\"invalid_token\"", token);
+        });
+
+    /// <summary>A page or host name that is not allowed learns nothing about the token.</summary>
+    [Test]
+    public async Task Create_Should_Check_Origin_And_Host_Before_The_Token() =>
+        await WithApplicationAsync(async (_, endpoint, token) =>
+        {
+            using var origin = await SendProbeAsync(endpoint, "POST", static headers => headers.Add("Origin", "https://untrusted.example"), token);
+            await Assert.That(origin.StatusCode).IsEqualTo(HttpStatusCode.Forbidden);
+            using var host = await SendProbeAsync(endpoint, "POST", static headers => headers.Host = "untrusted.example", token);
+            await Assert.That(host.StatusCode).IsEqualTo(HttpStatusCode.BadRequest);
+        });
+
+    /// <summary>Only Development may answer its health routes without the token.</summary>
+    [Test]
+    [Arguments("/health")]
+    [Arguments("/alive")]
+    public async Task Create_Should_Protect_The_Health_Paths_When_Environment_Is_Production(string path) =>
+        await WithApplicationAsync((_, endpoint, token) => AssertUnauthorizedAsync(new Uri(endpoint, path), "GET", null, "Bearer", token),
+            "Production");
+
+    /// <summary>The most detailed log level names the requests and never the token.</summary>
+    [Test]
+    public async Task Create_Should_Not_Log_The_Token()
+    {
+        using var provider = Substitute.For<ILoggerProvider>();
+        var logger = Substitute.For<ILogger>();
+        logger.IsEnabled(Arg.Any<LogLevel>()).Returns(true);
+        provider.CreateLogger(Arg.Any<string>()).Returns(logger);
+        await WithApplicationAsync(async (_, endpoint, token) =>
+        {
+            using var accepted = await SendProbeAsync(new Uri(endpoint, "/log-accepted"), "GET",
+                static headers => headers.Add("Authorization", "Bearer " + BootstrapAssertions.HttpToken), token);
+            await Assert.That(accepted.StatusCode).IsEqualTo(HttpStatusCode.NotFound);
+            await AssertUnauthorizedAsync(new Uri(endpoint, "/log-refused"), "GET", "Basic " + BootstrapAssertions.HttpToken, "Bearer", token);
+        }, overrideServices: services => services.AddSingleton(provider)
+            .Configure<LoggerFilterOptions>(static options => options.MinLevel = LogLevel.Trace));
+
+        var lines = logger.ReceivedCalls().Where(static call => call.GetMethodInfo().Name == nameof(ILogger.Log))
+            .Select(static call => $"{call.GetArguments()[2]} {call.GetArguments()[3]}").ToArray();
+        await Assert.That(lines.Any(static line => line.Contains("/log-accepted", StringComparison.Ordinal))).IsTrue();
+        await Assert.That(lines.Any(static line => line.Contains("/log-refused", StringComparison.Ordinal))).IsTrue();
+        await Assert.That(lines.Where(static line => line.Contains(BootstrapAssertions.HttpToken, StringComparison.Ordinal))).IsEmpty();
+    }
 
     /// <summary>The pinned URL binds numeric loopback on an allocated port.</summary>
     [Test]
@@ -163,7 +231,7 @@ public sealed class HttpTransportTests
     /// <summary>Production omits development health routes without removing MCP.</summary>
     [Test]
     public async Task Create_Should_Omit_Health_And_Alive_When_Environment_Is_Not_Development() =>
-        await WithApplicationAsync((_, endpoint, token) => AssertHealthAsync(endpoint, HttpStatusCode.NotFound, token), "Production");
+        await WithApplicationAsync((_, endpoint, token) => AssertHealthAsync(endpoint, HttpStatusCode.NotFound, token, WithToken), "Production");
 
     /// <summary>Awaited shutdown and disposal release the listener, evidenced by a refused fresh connection.</summary>
     [Test]
@@ -232,7 +300,7 @@ public sealed class HttpTransportTests
 
                 observed = server;
                 lifetime.ApplicationStarted.Register(() => started.TrySetResult());
-            }));
+            }), static _ => BootstrapAssertions.HttpToken);
         var run = application.RunAsync(HostArguments(), stopping.Token);
         try
         {
@@ -276,6 +344,7 @@ public sealed class HttpTransportTests
             }, McpJsonUtilities.DefaultOptions.GetTypeInfo<InitializeRequestParams>()),
         };
         using var request = new HttpRequestMessage(HttpMethod.Post, endpoint);
+        WithToken(request.Headers);
         request.Content = JsonContent.Create(initialize, McpJsonUtilities.DefaultOptions.GetTypeInfo<JsonRpcRequest>());
         request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
         request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("text/event-stream"));
@@ -297,9 +366,16 @@ public sealed class HttpTransportTests
     private static string[] HostArguments(string transport = "http", string environment = "Development", string[]? arguments = null) =>
         ["--transport", transport, "--environment", environment, "--urls", DynamicLoopbackUrl, "--OTEL_EXPORTER_OTLP_ENDPOINT=", .. arguments ?? []];
 
-    private static async Task WithApplicationAsync(Func<WebApplication, Uri, CancellationToken, Task> action, string environment = "Development")
+    private static LaunchOptions HttpOptions(string[] arguments) =>
+        TransportSelector.Parse(arguments) with { HttpToken = HttpAuthorizationPolicy.ResolveToken(BootstrapAssertions.HttpToken) };
+
+    private static void WithToken(HttpRequestHeaders headers) =>
+        headers.Authorization = new AuthenticationHeaderValue("Bearer", BootstrapAssertions.HttpToken);
+
+    private static async Task WithApplicationAsync(Func<WebApplication, Uri, CancellationToken, Task> action, string environment = "Development",
+        Action<IServiceCollection>? overrideServices = null)
     {
-        var app = (WebApplication)new McpHostFactory().Create(TransportSelector.Parse(HostArguments(environment: environment)));
+        var app = (WebApplication)new McpHostFactory(overrideServices).Create(HttpOptions(HostArguments(environment: environment)));
         try
         {
             using var guard = new CancellationTokenSource(TimeSpan.FromSeconds(45));
@@ -328,6 +404,7 @@ public sealed class HttpTransportTests
         using var sockets = new SocketsHttpHandler { UseProxy = false };
         using var recorder = new RecordingHttpHandler(sockets, 1_048_576);
         using var recordedHttp = new HttpClient(recorder, disposeHandler: false);
+        WithToken(recordedHttp.DefaultRequestHeaders);
         if (origin is not null)
         {
             recordedHttp.DefaultRequestHeaders.Add("Origin", origin);
@@ -383,6 +460,7 @@ public sealed class HttpTransportTests
         {
             await AssertBootstrapAsync(client, recorder, cancellation);
             using var request = new HttpRequestMessage(HttpMethod.Post, endpoint);
+            WithToken(request.Headers);
             request.Content = new StringContent(recorder.Requests[0].GetRawText(), Encoding.UTF8, "application/json");
             request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
             request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("text/event-stream"));
@@ -412,13 +490,37 @@ public sealed class HttpTransportTests
         return await reader.ReadLineAsync(token);
     }
 
-    private static async Task AssertHealthAsync(Uri endpoint, HttpStatusCode expected, CancellationToken token)
+    private static async Task<HttpResponseMessage> SendProbeAsync(Uri endpoint, string method, Action<HttpRequestHeaders>? configure,
+        CancellationToken token)
     {
         using var sockets = new SocketsHttpHandler { UseProxy = false };
         using var http = new HttpClient(sockets);
+        using var request = new HttpRequestMessage(new HttpMethod(method), endpoint);
+        configure?.Invoke(request.Headers);
+        return await http.SendAsync(request, token);
+    }
+
+    private static async Task AssertUnauthorizedAsync(Uri endpoint, string method, string? authorization, string challenge,
+        CancellationToken token)
+    {
+        using var response = await SendProbeAsync(endpoint, method, headers =>
+        {
+            if (authorization is not null)
+            {
+                headers.Add("Authorization", authorization);
+            }
+        }, token);
+        await Assert.That(response.StatusCode).IsEqualTo(HttpStatusCode.Unauthorized);
+        await Assert.That(response.Headers.WwwAuthenticate.ToString()).IsEqualTo(challenge);
+        await Assert.That(await response.Content.ReadAsStringAsync(token)).IsEmpty();
+    }
+
+    private static async Task AssertHealthAsync(Uri endpoint, HttpStatusCode expected, CancellationToken token,
+        Action<HttpRequestHeaders>? configure = null)
+    {
         foreach (var path in new[] { "/health", "/alive" })
         {
-            using var response = await http.GetAsync(new Uri(endpoint, path), token);
+            using var response = await SendProbeAsync(new Uri(endpoint, path), "GET", configure, token);
             await Assert.That(response.StatusCode).IsEqualTo(expected);
             if (expected == HttpStatusCode.OK)
             {

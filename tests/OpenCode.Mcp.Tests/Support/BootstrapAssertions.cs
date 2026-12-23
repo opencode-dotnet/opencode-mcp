@@ -8,6 +8,7 @@ namespace OpenCode.Mcp.Tests.Support;
 
 internal sealed class BootstrapAssertions
 {
+    internal const string HttpToken = "fixture-http-token";
     internal static readonly string?[] ModernMethods = [ProtocolData.DiscoverMethod, ProtocolData.ListMethod, ProtocolData.CallMethod];
     private static readonly string?[] CompleteResults = [ProtocolData.CompleteResult, ProtocolData.CompleteResult, ProtocolData.CompleteResult];
     private static readonly string?[] SupportedVersions = [ProtocolData.Revision];

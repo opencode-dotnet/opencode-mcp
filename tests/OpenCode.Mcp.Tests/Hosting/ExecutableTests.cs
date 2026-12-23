@@ -1,4 +1,5 @@
 using System.Net;
+using System.Net.Http.Headers;
 using System.Net.Sockets;
 using System.Text;
 using ModelContextProtocol.Client;
@@ -131,6 +132,19 @@ public sealed class ExecutableTests
             ["Select 'stdio' or 'http' once using '--transport <value>'. (Parameter 'arguments')"], CollectionOrdering.Matching);
     }
 
+    /// <summary>The variable comes from the real process environment, and the refusal is all that a user sees.</summary>
+    [Test]
+    public async Task StartAsync_Should_Return_Two_When_Http_Has_No_Token()
+    {
+        await using var process = new OwnedMcpProcess(_files);
+        using var guard = new CancellationTokenSource(TimeSpan.FromSeconds(45)); // Refusal without closing stdin.
+        await process.StartAsync(Launch(["--transport", "http"], httpToken: null), guard.Token);
+        await Assert.That(await process.WaitForExitAsync(guard.Token)).IsEqualTo(2);
+        await Assert.That(process.Transcript.ServerByteCount).IsEqualTo(0);
+        var diagnostic = await Assert.That(process.StandardError).HasSingleItem();
+        await Assert.That(diagnostic).StartsWith("HTTP needs a token. Set OPENCODE_MCP_HTTP_TOKEN=");
+    }
+
     [Test]
     public async Task StartAsync_Should_Expose_Modern_Http_And_Health_When_Http_Is_Selected()
         => await WithHttpAsync(async (endpoint, recorder, http, token) =>
@@ -171,7 +185,7 @@ public sealed class ExecutableTests
         await Assert.That(error.SocketErrorCode).IsEqualTo(SocketError.ConnectionRefused);
     }
 
-    private ProcessLaunch Launch(IReadOnlyList<string> arguments)
+    private ProcessLaunch Launch(IReadOnlyList<string> arguments, string? httpToken = BootstrapAssertions.HttpToken)
     {
         var environment = new Dictionary<string, string?>(StringComparer.Ordinal);
         var executable = Environment.GetEnvironmentVariable("OPENCODE_MCP_TEST_EXECUTABLE");
@@ -185,7 +199,11 @@ public sealed class ExecutableTests
             environment.Add("OPENCODE_MCP_TEST_EXPECT_NATIVE", expectNative);
         }
         var launch = new ProductExecutable(_files).Resolve(environment);
-        return launch with { Arguments = [.. launch.Arguments, .. arguments] };
+        return launch with
+        {
+            Arguments = [.. launch.Arguments, .. arguments],
+            Environment = new Dictionary<string, string?>(launch.Environment, StringComparer.Ordinal) { ["OPENCODE_MCP_HTTP_TOKEN"] = httpToken },
+        };
     }
 
     private async Task WithHttpAsync(Func<Uri, RecordingHttpHandler, HttpClient, CancellationToken, Task> observation)
@@ -208,6 +226,7 @@ public sealed class ExecutableTests
         using var recorder = new RecordingHttpHandler(sockets, 1_048_576);
         using var http = new HttpClient(recorder, disposeHandler: false);
         http.DefaultRequestHeaders.Add("Origin", "https://localhost:1234");
+        http.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", BootstrapAssertions.HttpToken);
         await using var transport = new HttpClientTransport(new HttpClientTransportOptions
         {
             Endpoint = endpoint,

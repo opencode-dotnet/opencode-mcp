@@ -1,4 +1,5 @@
 using System.Net;
+using System.Net.Http.Headers;
 using System.Xml.Linq;
 using Aspire.Hosting.ApplicationModel;
 using Aspire.Hosting.Testing;
@@ -15,6 +16,7 @@ namespace OpenCode.Mcp.AppHost.Tests;
 public sealed class AppHostTests
 {
     private const string PingTool = "bootstrap_ping";
+    private const string TokenParameter = "mcp-http-token";
     private const string LocalOrigin = "https://localhost:1234";
     private readonly RealFileSystem _files = new();
 
@@ -46,7 +48,10 @@ public sealed class AppHostTests
         await Assert.That(endpoint.TargetPort).IsNull();
         await Assert.That(endpoint.TargetHost).IsEqualTo("127.0.0.1");
         await Assert.That(endpoint.IsProxied).IsFalse();
+        var parameter = builder.Resources.OfType<ParameterResource>().Single(static resource => resource.Name == TokenParameter);
+        await Assert.That(parameter.Secret).IsTrue();
         var environment = await OwnedAppHostTests.ReadAuthoredEnvironmentAsync(builder, creation.Token);
+        await Assert.That(environment["OPENCODE_MCP_HTTP_TOKEN"]).IsSameReferenceAs(parameter);
         await Assert.That(environment["ASPNETCORE_ENVIRONMENT"]).IsEqualTo("Development");
         await Assert.That(environment["ASPNETCORE_URLS"]).IsTypeOf<ReferenceExpression>();
         var urls = (ReferenceExpression)environment["ASPNETCORE_URLS"];
@@ -94,8 +99,13 @@ public sealed class AppHostTests
             await Assert.That(response.StatusCode).IsEqualTo(HttpStatusCode.OK);
             await Assert.That(await response.Content.ReadAsStringAsync(request.Token)).IsEqualTo("Healthy");
         }
-        await AssertBootstrapAsync(owner.Endpoint, null, wholeTest.Token);
-        await AssertBootstrapAsync(owner.Endpoint, LocalOrigin, wholeTest.Token);
+        using var anonymous = CancellationTokenSource.CreateLinkedTokenSource(wholeTest.Token);
+        anonymous.CancelAfter(TimeSpan.FromSeconds(30)); // The refusal of a request without the token.
+        using var refused = await http.PostAsync(new Uri(owner.Endpoint, "/mcp"), null, anonymous.Token);
+        await Assert.That(refused.StatusCode).IsEqualTo(HttpStatusCode.Unauthorized);
+        var bearer = await ReadTokenAsync(builder, wholeTest.Token);
+        await AssertBootstrapAsync(owner.Endpoint, bearer, null, wholeTest.Token);
+        await AssertBootstrapAsync(owner.Endpoint, bearer, LocalOrigin, wholeTest.Token);
     }
 
     /// <summary>Host and Origin refusals remain effective on the discovered endpoint, followed by a real control call.</summary>
@@ -125,13 +135,19 @@ public sealed class AppHostTests
         hostileHost.Headers.Add("Origin", LocalOrigin);
         using var badHost = await http.SendAsync(hostileHost, hostGuard.Token);
         await Assert.That(badHost.StatusCode).IsEqualTo(HttpStatusCode.BadRequest);
-        await AssertBootstrapAsync(owner.Endpoint, LocalOrigin, wholeTest.Token);
+        await AssertBootstrapAsync(owner.Endpoint, await ReadTokenAsync(builder, wholeTest.Token), LocalOrigin, wholeTest.Token);
     }
 
-    private async Task AssertBootstrapAsync(Uri endpoint, string? origin, CancellationToken token)
+    /// <summary>Reads the token that the AppHost generated for this run.</summary>
+    private static async Task<string> ReadTokenAsync(IDistributedApplicationTestingBuilder builder, CancellationToken token) =>
+        await builder.Resources.OfType<ParameterResource>().Single(static resource => resource.Name == TokenParameter).GetValueAsync(token)
+            ?? throw new InvalidOperationException("The AppHost generated no token.");
+
+    private async Task AssertBootstrapAsync(Uri endpoint, string bearer, string? origin, CancellationToken token)
     {
         using var sockets = new SocketsHttpHandler { UseProxy = false };
         using var http = new HttpClient(sockets) { Timeout = Timeout.InfiniteTimeSpan };
+        http.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", bearer);
         if (origin is not null)
         {
             http.DefaultRequestHeaders.Add("Origin", origin);
