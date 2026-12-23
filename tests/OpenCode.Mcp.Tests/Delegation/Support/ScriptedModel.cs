@@ -8,7 +8,7 @@ namespace OpenCode.Mcp.Tests.Delegation.Support;
 
 /// <summary>
 /// A model provider on this machine that does what the prompt says, so the tests need no account and no network. Each line of the prompt is
-/// one step: <c>CALL tool {input}</c>, <c>HOLD word</c> until the test releases it, as soon as the model has read the word, and <c>SAY text</c>.
+/// one step: <c>CALL tool {input}</c>, <c>HOLD</c> until the test releases it, or <c>HOLD word</c> only when the model has read the word since the prompt, and <c>SAY text</c>.
 /// </summary>
 internal sealed class ScriptedModel : IAsyncDisposable
 {
@@ -80,8 +80,8 @@ internal sealed class ScriptedModel : IAsyncDisposable
         }
         else
         {
-            var read = string.Concat(messages.Skip(start).Select(Text));
-            if (steps.Any(step => step.StartsWith("HOLD ", StringComparison.Ordinal) && read.Contains(step[5..], StringComparison.Ordinal)))
+            var read = string.Concat(messages.Skip(start + 1).Select(Text));
+            if (steps.Any(step => step.StartsWith("HOLD", StringComparison.Ordinal) && read.Contains(step[4..].Trim(), StringComparison.Ordinal)))
             {
                 _held.TrySetResult();
                 await _release.Task.WaitAsync(context.RequestAborted);

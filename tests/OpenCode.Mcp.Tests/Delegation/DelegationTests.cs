@@ -5,6 +5,7 @@ using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
 using OpenCode.Mcp.Tests.Delegation.Support;
 using OpenCode.Mcp.Tests.Support;
+using OpenCode.Sdk;
 using Testably.Abstractions;
 
 namespace OpenCode.Mcp.Tests.Delegation;
@@ -86,11 +87,18 @@ public sealed class DelegationTests : IAsyncDisposable
     [Arguments("missing", "[directory_not_found]")]
     public async Task Delegate_Should_Name_The_Directory_When_It_Is_Wrong(string directory, string code)
     {
+        using var service = await StartServiceAsync();
         var path = directory == "missing" ? _files.Path.Combine(Launch.WorkingDirectory, directory) : directory;
         var result = await CallToolAsync("delegate", "prompt", "SAY no", "directory", path);
 
         await Assert.That(result.IsError).IsTrue();
         await Assert.That(Text(result)).Contains(code).And.Contains(path);
+        var registration = _files.Path.Combine(Launch.OwnedRoot, "cache", "opencode", "service.json");
+        await using var found = await Assert.That(await OpenCodeServer.DiscoverAsync(new OpenCodeServerDiscoverOptions { RegistrationFilePath = registration }, _guard.Token)).IsNotNull();
+        using var client = found.CreateClient();
+        var sessions = await client.Sessions.ListSessionsAsync(cancellationToken: _guard.Token);
+        await Assert.That(sessions.Sessions).IsEmpty().Because("a task that never started must not stay in the user's list");
+        await EndAsync(service);
     }
 
     /// <summary>OpenCode's model can run a shell, so the token of this server must not be in its environment.</summary>
@@ -107,7 +115,7 @@ public sealed class DelegationTests : IAsyncDisposable
     public async Task Delegate_Should_Use_The_Running_OpenCode_And_Survive_Its_End()
     {
         using var service = await StartServiceAsync();
-        var report = await DelegateAsync("HOLD HOLD\nSAY late", waitSeconds: 0);
+        var report = await DelegateAsync("HOLD\nSAY late", waitSeconds: 0);
         await Assert.That((string?)report["status"]).IsEqualTo("running");
 
         await EndAsync(service);
