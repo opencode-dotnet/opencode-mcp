@@ -25,6 +25,7 @@ internal sealed class ScriptedModel : IAsyncDisposable
     public string Configuration => new JsonObject
     {
         ["model"] = "p/m",
+        ["permissions"] = new JsonArray(new JsonObject { ["action"] = "*", ["resource"] = "*private.txt", ["effect"] = "deny" }),
         ["agents"] = new JsonObject { ["reviewer"] = new JsonObject { ["system"] = "You are the reviewer of the test.", ["mode"] = "primary" } },
         ["providers"] = new JsonObject
         {

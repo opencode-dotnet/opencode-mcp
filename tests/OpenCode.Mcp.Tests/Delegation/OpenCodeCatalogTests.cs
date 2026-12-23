@@ -16,7 +16,7 @@ public sealed class OpenCodeCatalogTests
         using var client = new OpenCodeClient(new OpenCodeClientOptions { Endpoint = new Uri("http://127.0.0.1:1"), HttpHandler = handler });
         var catalog = new OpenCodeCatalog(client, "/shop", TimeProvider.System);
 
-        await Assert.That(() => catalog.FindAsync(agent: null, "p/right", CancellationToken.None)).Throws<McpException>().WithMessageContaining("still loading", StringComparison.Ordinal);
+        await Assert.That(() => catalog.FindAsync(agent: null, "p/right", needsAgent: false, CancellationToken.None)).Throws<McpException>().WithMessageContaining("still loading", StringComparison.Ordinal);
     }
 
     /// <summary>An OpenCode whose plugins do not become active.</summary>

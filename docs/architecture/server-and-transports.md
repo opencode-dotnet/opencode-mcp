@@ -177,9 +177,11 @@ SDK's source or internals. The code is in `src/OpenCode.Mcp/Delegation/`. These 
   so it is not seen here, and the task waits for it.
 - **A session that can only read** (`TaskStart`). Its permission rules deny everything and then allow `read`, `glob`, `grep` and `question`. OpenCode enforces
   them: the rules of the session come after those of the agent, the last match wins, and a denied tool is not offered to its model. So there is no
-  shell, no code tool and no subagent. Rules hold for the agent, not for plugins and MCP servers, which start with the directory.
+  shell, no code tool and no subagent. The rules of the agent also hold what the user has forbidden. So what they say about these four actions is said again
+  after the "deny", and such a session keeps its agent. Rules hold for the agent, not for plugins and MCP servers, which start with the directory.
 - **A follow-up** is queued behind a running turn, because a prompt that joins the turn would share one answer with it. A name of an agent or a model is
-  compared with OpenCode's lists first, because OpenCode takes an unknown one and only the turn fails. A directory that is
+  compared with OpenCode's lists first, because OpenCode takes an unknown one and only the turn fails. They change only while the session is idle: OpenCode would use them for the
+  running turn at once. A directory that is
   loading lists only a part, so the server waits until its plugins are active, at most five seconds.
 - **Changed files** come from OpenCode's snapshots, which exist only in a Git repository. Without them `notes` says that nothing was recorded.
 - **How a task is stopped** (`SessionCancellation`). OpenCode's interrupt stops only the session's own turn. So `cancel` interrupts it and then

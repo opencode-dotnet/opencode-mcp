@@ -31,6 +31,7 @@ The approved design is the list, and only the maintainer takes a row out. The ma
 | **4. Several tasks, and long goals** | `delegate` | `isolation`, with a note about a second task in the same directory; `when_busy`; `command`; the same session again after a client gave up on the call |
 | | `result`, `catalog` | The state of a goal; the commands |
 | **5. Around it** | All | The URL and password of another OpenCode, the tools over HTTP, progress messages |
+| | `delegate`, `wait` | The dialogs over HTTP. That server keeps nothing between two calls, so they need a protected state |
 | | All | No result above 24,000 bytes, and 50 seconds as the limit for a call that only reads |
 
 ## Rules

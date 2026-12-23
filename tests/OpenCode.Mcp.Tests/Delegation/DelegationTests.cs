@@ -253,7 +253,7 @@ public sealed class DelegationTests : IAsyncDisposable
     }
 
     /// <summary>
-    /// "Only look" is a promise. OpenCode's model tries every way to write that it has, sees that none exists, and another agent in a follow-up changes nothing about that.
+    /// "Only look" is a promise. OpenCode's model tries every way to write that it has, sees that none exists, and a follow-up changes nothing about that.
     /// </summary>
     [Test]
     public async Task Delegate_Should_Change_Nothing_When_The_User_Wants_Only_A_Look()
@@ -271,6 +271,9 @@ public sealed class DelegationTests : IAsyncDisposable
         var report = await ReadAsync(await CallToolAsync("delegate", "prompt", tries, "directory", Launch.WorkingDirectory, "read_only", true));
         await Assert.That((string?)report["answer"]).IsEqualTo("done");
         await ReadAsync(await CallToolAsync("delegate", "prompt", tries, "session_id", (string?)report["session_id"], "read_only", true, "agent", "build"));
+
+        var other = await CallToolAsync("delegate", "prompt", tries, "session_id", (string?)report["session_id"], "agent", "reviewer");
+        await Assert.That(Text(other)).Contains("keeps that agent").Because("its rules are those of the first agent, and the second one can have stricter ones");
 
         await Assert.That(_files.Directory.GetFiles(Launch.WorkingDirectory)).HasSingleItem();
         await Assert.That(await _files.File.ReadAllTextAsync(_files.Path.Combine(Launch.WorkingDirectory, "old.txt"), _guard.Token)).IsEqualTo("old");
@@ -294,6 +297,38 @@ public sealed class DelegationTests : IAsyncDisposable
             var report = await ReadAsync(await CallToolAsync("delegate", "prompt", "SAY works", "directory", Launch.WorkingDirectory, input, name));
             await Assert.That((string?)report["answer"]).IsEqualTo("works").Because($"{input} {name} is in the list");
         }
+    }
+
+    /// <summary>The user has forbidden OpenCode to read a file, and a session that only looks must not read more than any other.</summary>
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task Delegate_Should_Not_Read_What_The_User_Has_Forbidden(bool readOnly)
+    {
+        await _files.File.WriteAllTextAsync(_files.Path.Combine(Launch.WorkingDirectory, "private.txt"), "for the user only", _guard.Token);
+        await _files.File.WriteAllTextAsync(_files.Path.Combine(Launch.WorkingDirectory, "open.txt"), "for everybody", _guard.Token);
+        await _files.File.WriteAllTextAsync(_files.Path.Combine(Launch.WorkingDirectory, ".env"), "KEY=for the user only", _guard.Token);
+        const string script = "CALL read {\"path\":\"private.txt\"}\nCALL read {\"path\":\".env\"}\nCALL read {\"path\":\"open.txt\"}\nSAY done";
+        await ReadAsync(await CallToolAsync("delegate", "prompt", script, "directory", Launch.WorkingDirectory, "read_only", readOnly));
+
+        await Assert.That(Model.Requests.Last()).Contains("for everybody").And.DoesNotContain("for the user only");
+    }
+
+    /// <summary>Another agent or model must not take over a task in the middle, with other permissions or another price.</summary>
+    [Test]
+    public async Task Delegate_Should_Not_Change_The_Model_Of_A_Running_Task()
+    {
+        var report = await DelegateAsync("""
+            CALL shell {"command":"node -e \"setTimeout(()=>0,2000)\"","description":"a moment"}
+            SAY first
+            """, waitSeconds: 0);
+        var id = (string?)report["session_id"];
+        var second = await CallToolAsync("delegate", "prompt", "SAY second", "session_id", id, "model", "p/other");
+        await WaitAsync(report);
+
+        await Assert.That(Model.Requests.Where(static request => !request.Contains("SAY second", StringComparison.Ordinal)))
+            .DoesNotContain(static request => request.Contains("\"model\":\"other\"", StringComparison.Ordinal));
+        await Assert.That(Text(second)).Contains("[session_busy]").And.Contains("`wait`");
     }
 
     /// <summary>OpenCode would start with a wrong name and fail later, or work with rights that the user did not want. The error must say what works.</summary>

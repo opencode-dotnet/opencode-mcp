@@ -37,38 +37,48 @@ internal sealed class OpenCodeCatalog(OpenCodeClient client, string directory, T
     }
 
     /// <summary>OpenCode takes an unknown name, and only the turn fails. So the names are compared before anything starts.</summary>
-    public async Task<(string? Agent, ModelRef? Model)> FindAsync(string? agent, string? model, CancellationToken cancellationToken)
+    /// <param name="agent">The name of an agent.</param>
+    /// <param name="model">The name of a model.</param>
+    /// <param name="needsAgent">Whether to return OpenCode's default agent when nobody names one.</param>
+    /// <param name="cancellationToken">Stops the reading.</param>
+    public async Task<(AgentInfo? Agent, ModelRef? Model)> FindAsync(string? agent, string? model, bool needsAgent, CancellationToken cancellationToken)
     {
-        if (agent is null && model is null)
+        if (agent is null && model is null && !needsAgent)
         {
             return (null, null);
         }
 
         var hint = await WaitUntilLoadedAsync(cancellationToken).ConfigureAwait(false) ? "" : " " + StillLoading;
-        string? agentId = null;
-        if (agent is not null)
+        AgentInfo? found = null;
+        if (needsAgent && hint.Length > 0)
+        {
+            throw new McpException("[opencode_loading] " + StillLoading);
+        }
+
+        if (agent is not null || needsAgent)
         {
             var agents = await ListAgentsAsync(cancellationToken).ConfigureAwait(false);
-            agentId = agents.FirstOrDefault(item => string.Equals(item.Id, agent, StringComparison.OrdinalIgnoreCase))?.Id
+            // OpenCode lists its default agent first.
+            found = agents.FirstOrDefault(item => agent is null || string.Equals(item.Id, agent, StringComparison.OrdinalIgnoreCase))
                 ?? throw new McpException($"[unknown_agent] OpenCode lists no agent '{agent}' here, only: {string.Join(", ", agents.Select(static item => item.Id))}.{hint}");
         }
 
         if (model is null)
         {
-            return (agentId, null);
+            return (found, null);
         }
 
         var parts = model.Split('#', 2);
         var models = await ListModelsAsync(cancellationToken).ConfigureAwait(false);
-        var found = models.FirstOrDefault(item => Name(item) == parts[0])
+        var chosen = models.FirstOrDefault(item => Name(item) == parts[0])
             ?? throw new McpException($"[unknown_model] OpenCode lists no model '{parts[0]}' here. Look for it with `catalog` and `query`.{hint}");
         var variant = parts.ElementAtOrDefault(1);
-        if (variant is not null && !found.Variants.Any(item => item.Id == variant))
+        if (variant is not null && !chosen.Variants.Any(item => item.Id == variant))
         {
-            throw new McpException($"[unknown_model] '{parts[0]}' has no variant '{variant}'. It has: {string.Join(", ", found.Variants.Select(static item => item.Id).DefaultIfEmpty("none"))}.");
+            throw new McpException($"[unknown_model] '{parts[0]}' has no variant '{variant}'. It has: {string.Join(", ", chosen.Variants.Select(static item => item.Id).DefaultIfEmpty("none"))}.");
         }
 
-        return (agentId, new ModelRef { ProviderId = found.ProviderId, Id = found.Id, Variant = variant });
+        return (found, new ModelRef { ProviderId = chosen.ProviderId, Id = chosen.Id, Variant = variant });
     }
 
     private static string Name(ModelInfo model) => $"{model.ProviderId}/{model.Id}";
