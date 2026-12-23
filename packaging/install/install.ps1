@@ -40,7 +40,10 @@ function Invoke-InstallerDelete([string[]]$Paths) {
 }
 # Windows moves the folder of a running program too. So the program is opened alone first, which fails while the server runs.
 function Invoke-InstallerMoveAway {
-    if ([IO.File]::Exists($command)) { Invoke-InstallerOperation { [IO.File]::Open($command, 'Open', 'ReadWrite', 'None').Dispose() } }
+    if ([IO.File]::Exists($command)) {
+        try { Invoke-InstallerOperation { [IO.File]::Open($command, 'Open', 'ReadWrite', 'None').Dispose() } }
+        catch { if ($_.Exception.GetBaseException().HResult -eq -2147024864) { Deny-Installation 'The installed server is in use. Close the program that runs it, then try again.' }; throw }
+    }
     Invoke-InstallerDelete $previous
     if (Test-Path -LiteralPath $current) { Invoke-InstallerMove $current $previous }
 }
@@ -193,7 +196,8 @@ try {
     $failure = @(if ($refused) { $cause.Message } else { $Prefix + "Installation failed during $phase." })
 }
 if ($started) {
-    try { if ($owned -or $activated) { Invoke-InstallerTidy } else { Invoke-InstallerRemoval } }
+    # Without 'current' nothing is removed from an owned folder: 'previous' can be the only copy.
+    try { if (Test-Path -LiteralPath $current) { Invoke-InstallerTidy } elseif (-not $owned) { Invoke-InstallerRemoval } }
     catch { Write-Verbose $_.Exception.GetBaseException().Message; $code = [Math]::Max($code, 1); $failure += $Prefix + "Cleanup failed; retained owned directory: $own." }
 }
 if ($code -ne 0 -and -not $FromFile) { throw ($failure -join "`n") }

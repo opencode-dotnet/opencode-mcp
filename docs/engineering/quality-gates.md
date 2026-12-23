@@ -313,8 +313,10 @@ messages and version identity.
 - **On each of the six platforms:** the native package installs from a local folder, `ExecutableTests` pass on
   the installed server, and `dotnet dnx` starts it. The Linux ones are built on Ubuntu 22.04, the oldest Linux that
   they support, and also start in a plain Ubuntu 22.04 container without .NET.
+- **On Alpine Linux, x64 and Arm64:** the same for the two musl packages, installed with `dotnet tool install -g` in
+  Microsoft's image with SDK 10.
 - **Once:** the package for the .NET runtime installs by its own name, and `ExecutableTests` pass on it. It also starts
-  when the SDK chooses it, and on Alpine Linux. The eight packages are complete, have the version, carry
+  when the SDK chooses it. The ten packages are complete, have the version, carry
   `server.json`, and name the commit of the run. Every package and archive with libraries in it has their
   license texts.
 - **On each of the six platforms, from the final files:** the install script installs the archive, `ExecutableTests` pass

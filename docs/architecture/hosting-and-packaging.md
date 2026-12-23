@@ -188,10 +188,10 @@ Linux builder and clean runtime image references. The tool refuses a malformed m
 Non-Linux RIDs use neither image. Packaging and acquisition consume this manifest rather than
 maintaining separate RID lists.
 
-Linux means glibc; musl is not in the matrix. A release has one more package, `OpenCodeDotNet.Mcp.any`, which runs on
-the .NET runtime. The SDK chooses it on a machine for which the list has no native package, such as 32-bit ARM. On
-Alpine Linux the SDK chooses the glibc package, which does not start there; a user installs `OpenCodeDotNet.Mcp.any` by
-name.
+The manifest's Linux means glibc. `release.yml` adds two native packages for Alpine Linux, `linux-musl-x64` and
+`linux-musl-arm64`. They are built in Microsoft's Alpine image of the pinned SDK and have no archive, so the install
+scripts do not support Alpine. A release has one more package, `OpenCodeDotNet.Mcp.any`, which runs on
+the .NET runtime. The SDK chooses it on a machine for which the list has no native package, such as 32-bit ARM.
 
 - Native AOT is scoped to the product: `PublishAot` and `InvariantGlobalization=true` are set in the
   product project for every RID, never on the AppHost, ServiceDefaults, or test projects.
@@ -395,7 +395,8 @@ prerequisite fails with its name, without an install or alternate-runner fallbac
   publish output.
 - `ToolPackageRuntimeIdentifiers` lists exactly the six native RIDs. The SDK generates one
   implementation package per RID, `OpenCodeDotNet.Mcp.<RID>` of type `DotnetToolRidPackage`, at the
-  same version. `release.yml` adds `any`; the native tool's own feed does not have it.
+  same version. `release.yml` adds `linux-musl-x64`, `linux-musl-arm64` and `any`; the native tool's own feed does not
+  have them.
 - The ordered tool RID list is a checked projection of `packaging/native-manifest.json`, not
   another owner. Each child packs its staged native payload through the SDK's supported
   `IsPublishable=false`, `PublishDir` and `ToolEntryPoint` composition, with `--no-build --no-restore`;
@@ -597,7 +598,8 @@ error, not an `exit` that closes the caller. `-Verbose` shows the cause of a fai
 | `Uninstall accepts only the installation directory.` | Another option with uninstall; Unix also permits its data directory |
 | `Unsupported platform: <os>/<architecture>.` | |
 | `A 64-bit operating system and shell process are required.` | |
-| `Linux requires glibc; musl is not supported.` | |
+| `Linux requires glibc. On Alpine Linux, use the NuGet package: dotnet tool install -g OpenCodeDotNet.Mcp --version <version>` | |
+| `The installed server is in use. Close the program that runs it, then try again.` | Windows, after 10 seconds |
 | `Required command is unavailable: <name>.` | |
 | `Install collision: <absolute-path>.` | A foreign folder or command |
 | `Installation directory differs from the ownership record: <absolute-path>.` | Unix: our data folder belongs to a link in another folder |
