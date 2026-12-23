@@ -160,7 +160,7 @@ try {
     Write-Host '13. After a run that was stopped halfway, the next one installs and removes the rests'
     $own = if ($windows) { "$bin/.opencode-mcp" } else { "$env:HOME/.local/share/opencode-mcp" }
     foreach ($name in 'staging-rest', 'versions/rest') { [void](New-Item -ItemType Directory "$own/$name"); [IO.File]::WriteAllText("$own/$name/file", 'rest') }
-    Remove-Item $command
+    Move-Item $command (Join-Path $root 'moved-away') # Not deleted: Windows can hold the file of a program for a moment after its end, and lets it be moved.
     [void](Install @($options.version, $next) $second)
     Assert ((Get-Installed) -match 'second version') 'The next run did not install the server.'
     Assert (-not (Get-ChildItem $own -Recurse -Force -Filter '*rest*')) 'The rests of the stopped run are still there.'
