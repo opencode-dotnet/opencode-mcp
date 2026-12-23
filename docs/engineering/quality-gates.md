@@ -285,18 +285,24 @@ candidate run.
 
 ### Installer pass
 
-Installer acceptance is a separate hosted pass over every manifest RID. It consumes that Native run's
-release-assets artifact through the installers' local-source option, checks whole-payload equality,
-runs the existing executable suite against the installed native command, and proves owned uninstall
-and PATH reversal. Windows additionally exercises PowerShell 5.1 and 7.
+`tests/install/install-test.ps1` tests both install scripts as a user runs them, with the archives of one
+release. It runs on all six platforms in the Native workflow and in `release.yml`, on Windows in PowerShell 7
+and in Windows PowerShell 5.1. Its eleven cases: install, install again, a wrong checksum, upgrade, PATH on
+request, a foreign command, uninstall, a damaged archive, the script through a pipe, a script that was cut off,
+and an unsupported machine or option.
 
-Lifecycle tests always select an owned installation directory and never run on developer
-workstations. Pinned ShellCheck and PSScriptAnalyzer are CI-only prerequisites; linter findings and
-missing prerequisites fail acceptance. Installer and linter jobs must both succeed at the reviewed
-head before queue entry; they add no new required GitHub check and do not weaken `CI result`.
-The [install-script contract](../architecture/hosting-and-packaging.md#install-scripts) owns options,
-layout, messages and version identity. Existing test-step/listing guards, Native retention and
-process ownership rules remain in force.
+**It changes the PATH of its user, on Windows in the real registry. So it runs only on a GitHub-hosted runner,
+and refuses to start anywhere else before it writes anything.** There is no switch to override that. It compares
+the PATH before and after, on Windows as the unexpanded value and its type, also when a case failed. A
+difference fails the run. It never prints the value and never repairs it.
+
+The test looks only at what a user can see, so it holds for any version of the scripts. A new behaviour of a
+script gets a case, and a defect planted for that case has to fail it.
+
+Pinned ShellCheck and PSScriptAnalyzer check both scripts in the Native workflow. The installer and linter jobs
+must succeed at the pull request's head before queue entry. The
+[install-script contract](../architecture/hosting-and-packaging.md#install-scripts) owns options, layout,
+messages and version identity.
 
 ### Publication pass
 
@@ -310,7 +316,7 @@ process ownership rules remain in force.
   `server.json`, and name the commit of the run. Every package and archive with libraries in it has their
   license texts.
 - **On each of the six platforms, from the final files:** the install script installs the archive, `ExecutableTests` pass
-  on the installed command, and the removal leaves nothing.
+  on the installed command, the removal leaves nothing, and the installer pass succeeds.
 - **After the push to GitHub Packages:** the package installs from there on all six platforms, and `ExecutableTests`
   pass again. NuGet.org comes only then.
 - **After the GitHub release, on Linux and Windows:** the commands of the README install and start the server: the

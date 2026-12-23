@@ -281,6 +281,12 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'The removal failed.' }
           $left = Get-ChildItem installed, data -Recurse -Force -ErrorAction SilentlyContinue
           if ($left) { throw "Left behind: $left" }
+      - name: Test the install script
+        run: tests/install/install-test.ps1 -Assets release/archives
+      - name: Test the install script in Windows PowerShell 5.1
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: tests/install/install-test.ps1 -Assets release/archives
 
   github-packages:
     if: inputs.publish
