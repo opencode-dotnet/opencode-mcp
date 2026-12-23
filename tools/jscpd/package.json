@@ -3,9 +3,7 @@
   "private": true,
   "description": "The pinned jscpd that checks src and tests for copied code.",
   "scripts": {
-    "check": "npm run src && npm run tests",
-    "src": "jscpd ../../src --config jscpd.json --fail-on-empty --threshold 0",
-    "tests": "jscpd ../../tests --config jscpd.json --fail-on-empty --threshold 1.3"
+    "check": "jscpd ../../src ../../tests --config jscpd.json"
   },
   "dependencies": {
     "jscpd": "5.4.1"

@@ -4,4 +4,8 @@
   <PropertyGroup>
     <IsPackable>false</IsPackable>
   </PropertyGroup>
+
+  <ItemGroup>
+    <AdditionalFiles Include="$(MSBuildThisFileDirectory)BannedSymbols.Waits.txt" Link="Properties/BannedSymbols.Waits.txt"/>
+  </ItemGroup>
 </Project>

@@ -8,5 +8,8 @@
   ],
   "format": ["csharp"],
   "minTokens": 50,
+  "baseline": "baseline.json",
+  "failOnNewClones": 0,
+  "failOnEmpty": true,
   "reporters": ["console"]
 }
