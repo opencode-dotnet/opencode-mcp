@@ -78,7 +78,7 @@ internal sealed record SessionReport(string SessionId, string Directory, string 
         {
             ("running", _) => "The answer is there, and only the jobs in `background` still work. Call `wait` to wait for them too, or go on with other work.",
             (_, SessionInfoOutcome.Values.Succeeded) => "Nothing is left to do.",
-            _ => "OpenCode did not finish the task. Changed files stay as they are. `delegate` can start it again.",
+            _ => "OpenCode did not finish the task. It can have changed files already, and nobody takes that back. `delegate` can start it again.",
         };
         return report with { Outcome = outcome, Error = outcome == SessionInfoOutcome.Values.Failed ? error?.Message : null, Answer = answer, Next = next };
     }

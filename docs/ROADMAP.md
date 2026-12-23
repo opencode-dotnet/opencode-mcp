@@ -1,6 +1,6 @@
 # Roadmap
 
-Date: 2026-12-22
+Date: 2026-12-23
 
 Operational state: what exists today, what is queued next, what is still open, and what is known to
 be incomplete. This file is a summary and shrinks as work lands. `../AGENTS.md` routes to the
@@ -13,6 +13,10 @@ as GitHub Issues in this repository; there is no project board. No date is promi
 
 You can install the server on six platforms, start it over stdio or HTTP, and check the connection with
 `bootstrap_ping`. It cannot give work to OpenCode yet.
+
+**On `master`, not published:** over stdio, an agent gives OpenCode a task in a new session with `delegate`, waits with `wait` until
+the task and its background jobs have ended, and looks at it with `result`. Permission requests and questions are refused,
+and the report says so. Tried with Claude Code 2.1.347 and OpenCode 2.6.7. Not tried yet with Codex.
 
 ## Goal
 
