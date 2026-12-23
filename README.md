@@ -152,6 +152,26 @@ and our PATH entry. On Linux and macOS it refuses when you changed that entry. S
 [install-script contract](docs/architecture/hosting-and-packaging.md#install-scripts)
 for supported hosts, prerequisites, options, layout and diagnostics.
 
+## Use it from your agent
+
+You need [OpenCode](https://opencode.ai) on the same machine, as `opencode` on your `PATH` and with a model that works there. The
+server is tested with OpenCode 2.6.7. The [roadmap](docs/ROADMAP.md) says which version has these tools.
+
+```sh
+claude mcp add --scope user opencode -- opencode-mcp --transport stdio
+codex mcp add opencode -- opencode-mcp --transport stdio
+```
+
+Then say what OpenCode should do: "Let OpenCode find out why the login test is flaky." Your agent calls `delegate` and gets the
+answer. A longer task returns `running` after a minute, and the agent goes on with `wait`.
+
+- **OpenCode works with your OpenCode permissions, not with those of your agent.** Where OpenCode would ask you, the request is
+  refused, and the report names it. Allow what the task needs in OpenCode's configuration.
+- **You cannot stop a task from your agent yet.** Stop it in OpenCode. A task in an OpenCode that this server started
+  ends when your agent closes the server.
+- **A single call can last long in Claude Code.** One of 20 minutes came back (`claude -p`, version 2.1.347). For Codex we have not
+  measured it.
+
 ## Run from source
 
 From the repository root, build Release. Run every build and test command with an owned
