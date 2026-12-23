@@ -14,7 +14,8 @@ The server's contract is to:
 
 - run over standard input and output by default, or as a loopback-only Streamable HTTP endpoint on
   request;
-- speak MCP revision `2026-07-28`;
+- speak MCP revision `2026-07-28`, and over standard input and output also answer clients that start with the
+  older handshake;
 - offer, for now, one MCP tool, `bootstrap_ping`, a connectivity probe that returns
   `pong opencode-mcp <version>` and checks only the connection between the MCP client and this server,
   not OpenCode or a model provider; the tools that delegate work to OpenCode are [planned](docs/architecture/tool-surface.md);
@@ -172,8 +173,8 @@ Standard output contains protocol messages only: no banner, log line, or prompt.
 closes standard input, the stdio session ends, the host shuts down, and the process exits with
 code 0. No extra shutdown request is required.
 
-The client must support MCP revision `2026-07-28`: discover with `server/discover`, list tools, then
-call `bootstrap_ping` with no arguments. Its result is exactly `pong opencode-mcp <version>`, where
+A client of MCP revision `2026-07-28` discovers with `server/discover`; one of an older revision starts with
+`initialize`. Then list the tools and call `bootstrap_ping` with no arguments. Its result is exactly `pong opencode-mcp <version>`, where
 `<version>` is the product assembly's informational version without source metadata. This verifies
 connectivity only; it does not contact OpenCode or a model provider.
 

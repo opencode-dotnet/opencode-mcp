@@ -105,11 +105,15 @@ The HTTP mode is a local development and integration endpoint. It is never a pub
 
 ## Protocol
 
-The MCP server speaks MCP revision `2026-07-28` only, through the MCP C# SDK.
+The MCP server is built for MCP revision `2026-07-28`, through the MCP C# SDK.
 
 - A client uses modern discovery (`server/discover`), `tools/list`, and `tools/call`. This revision
-  has no `initialize` handshake, and a legacy fallback never counts as proof of the modern
-  protocol. An ordinary response carries `resultType` `complete`.
+  has no `initialize` handshake. An ordinary response carries `resultType` `complete`.
+- **Older clients on stdio.** The MCP C# SDK also answers a client that starts with `initialize`, in the revisions
+  `2024-11-05` to `2025-11-25`. The product has no code for it, and such a client gets only what the SDK gives it. This
+  stays as long as it takes no feature away from `2026-07-28` and needs no code; the day it does, it goes. A connection
+  with the older handshake never counts as proof of the modern protocol.
+- **HTTP** speaks `2026-07-28` only.
 - Discovery is optional in the specification. This product's test contract requires it, and
   requires discovery to report the server identity, version, and capabilities.
 - Out of scope: legacy SSE, stateful compatibility sessions, the Apps and Tasks extensions,

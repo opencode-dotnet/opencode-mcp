@@ -6,6 +6,7 @@
 
 - `OpenCodeDotNet.Mcp.any`, a package that runs on the .NET 10 runtime. The SDK selects it on a machine without a native package.
 - Native packages for Alpine Linux, `OpenCodeDotNet.Mcp.linux-musl-x64` and `OpenCodeDotNet.Mcp.linux-musl-arm64`. The SDK selects them there. Before, it installed the package for other Linux systems, and the command did not start.
+- Over standard input and output, the server also answers clients that start with the older MCP handshake, `initialize`, such as Zed. Before, it refused them. Local HTTP still needs a client of MCP `2026-07-28`.
 
 ### Changed
 

@@ -121,14 +121,14 @@ internal sealed partial class OwnedMcpProcess : IAsyncDisposable
         }
     }
 
-    /// <summary>Connects a modern MCP client over the child's recorded standard streams.</summary>
-    public async Task<McpClient> ConnectStdioAsync(CancellationToken cancellationToken)
+    /// <summary>Connects an MCP client of one protocol version over the child's recorded standard streams.</summary>
+    public async Task<McpClient> ConnectStdioAsync(CancellationToken cancellationToken, string protocolVersion = ProtocolData.Revision)
     {
         var transport = new StreamClientTransport(_input ?? throw new InvalidOperationException("The child has not started."),
             _output ?? throw new InvalidOperationException("The child has not started."));
         _client = await McpClient.CreateAsync(transport, new McpClientOptions
         {
-            ProtocolVersion = ProtocolData.Revision,
+            ProtocolVersion = protocolVersion,
             DiscoverProbeTimeout = TimeSpan.FromSeconds(30),
             InitializationTimeout = TimeSpan.FromSeconds(30),
         }, cancellationToken: cancellationToken);

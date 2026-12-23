@@ -83,6 +83,23 @@ public sealed class ExecutableTests
         await Assert.That(process.StandardError).Contains("      Application is shutting down...");
     }
 
+    /// <summary>Clients such as Zed start with initialize. The MCP C# SDK answers them; the product has no code for it.</summary>
+    [Test]
+    [Arguments("2024-11-05")]
+    [Arguments("2025-11-25")]
+    public async Task StartAsync_Should_Serve_A_Client_That_Starts_With_The_Older_Handshake(string protocolVersion)
+    {
+        await using var process = new OwnedMcpProcess(_files);
+        using var guard = new CancellationTokenSource(TimeSpan.FromSeconds(45)); // Startup, handshake, list, call and exit.
+        await process.StartAsync(Launch(["--transport", "stdio"]), guard.Token);
+        var client = await process.ConnectStdioAsync(guard.Token, protocolVersion);
+        await _bootstrap.AssertBootstrapAsync(client, guard.Token, protocolVersion);
+        await process.CloseInputAsync();
+        await Assert.That(await process.WaitForExitAsync(guard.Token)).IsEqualTo(0);
+        await Assert.That(process.Transcript.Methods)
+            .IsEquivalentTo(["initialize", "notifications/initialized", ProtocolData.ListMethod, ProtocolData.CallMethod], CollectionOrdering.Matching);
+    }
+
     [Test]
     [Arguments((object)new[] { "--transport", "other" })]
     [Arguments((object)new[] { "--transport", "HTTP" })]

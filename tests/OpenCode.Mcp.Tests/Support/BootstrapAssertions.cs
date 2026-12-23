@@ -14,9 +14,9 @@ internal sealed class BootstrapAssertions
     public string ExpectedVersion { get; } = typeof(McpApp).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()
         ?.InformationalVersion.Split('+')[0] ?? throw new InvalidOperationException("Product informational version is missing.");
 
-    public async Task AssertBootstrapAsync(McpClient client, CancellationToken token)
+    public async Task AssertBootstrapAsync(McpClient client, CancellationToken token, string protocolVersion = ProtocolData.Revision)
     {
-        await Assert.That(client.NegotiatedProtocolVersion).IsEqualTo(ProtocolData.Revision);
+        await Assert.That(client.NegotiatedProtocolVersion).IsEqualTo(protocolVersion);
         var identity = await Assert.That(client.ServerInfo).IsNotNull();
         await Assert.That(identity.Name).IsEqualTo("opencode-mcp");
         await Assert.That(identity.Version).IsEqualTo(ExpectedVersion);
