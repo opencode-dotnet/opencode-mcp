@@ -199,32 +199,21 @@ exits with code 2 before creating a host. Values are case-sensitive; use the sep
 
 ## Build and run a local native executable
 
-You can build a local native payload from source with the
-repository-selected .NET SDK. Keep the owned `ASPIRE_HOME` from the source-build instructions.
-On Windows x64, install Visual Studio or Build Tools with **Desktop development with C++**, MSVC
-x64 tools and a Windows SDK first. The tool checks the standard Installer `vswhere.exe`, component,
-SDK libraries, linker and export inspector; it adds the Installer folder only to its publish
-child's `PATH`, not your machine settings. It installs no prerequisite.
-
-From the repository root on Windows x64:
+You can build the native server from source with the .NET SDK that the repository selects. On Windows, install
+Visual Studio or its Build Tools with **Desktop development with C++** first. On Linux, install `clang` and the
+development files of zlib. On macOS, install the Xcode command-line tools. From the repository root:
 
 ```text
-dotnet run tools/native.cs -- verify --rid win-x64
-dotnet run tools/native.cs -- stage --rid win-x64 --publish-directory artifacts/native/win-x64/publish
+dotnet publish src/OpenCode.Mcp/OpenCode.Mcp.csproj -c Release -r <rid> -o <folder>
 ```
 
-Use the lowercase `tools/native.cs` spelling. `verify` publishes and
-tests the native product; `stage` tests the normalized payload and its extracted ZIP. Both must
-exit zero. Receipts, logs, symbols and the payload inventory are build evidence outside the
-runtime payload. The archive is `artifacts/native/win-x64/opencode-mcp-win-x64.zip`; extract all
-its files together, including license, notices and metadata. Launch the extracted `opencode-mcp.exe`
-directly with `--transport stdio`, or with
-`--transport http --urls http://127.0.0.1:0 --environment Development` for HTTP.
+`<rid>` is your own platform, for example `win-x64`, `linux-arm64` or `osx-arm64`; one operating system cannot build for
+another. The folder then has the server, `OpenCode.Mcp` or `OpenCode.Mcp.exe`, and the license files. Keep them together.
 
-For a local MCP client, set the command to the absolute extracted `opencode-mcp.exe` path and the
-arguments to `--transport`, `stdio`. Native execution needs no installed .NET runtime; building
-and verification still need the SDK. The transports, protocol and HTTP restrictions are the same
-as above. A source-built Windows payload is not six-platform support or an official release.
+Launch the server directly with `--transport stdio`, or with
+`--transport http --urls http://127.0.0.1:0 --environment Development` for HTTP. For a local MCP client, set the command
+to the absolute path of the server and the arguments to `--transport`, `stdio`. The server needs no .NET runtime. The
+transports, protocol and HTTP restrictions are the same as above. A local build is not an official release.
 
 ## Developing
 

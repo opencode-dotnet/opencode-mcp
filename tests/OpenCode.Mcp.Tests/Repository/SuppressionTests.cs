@@ -17,7 +17,6 @@ public sealed partial class SuppressionTests
         ".editorconfig [*.cs] none | CA1031 CA1515 CA1848 MA0018 MA0038 MA0041 MA0181 MA0187 MA0197 S1118 S3925 S6602",
         ".editorconfig [*.{g.cs,generated.cs,designer.cs}] generated_code | true",
         ".editorconfig [tests/**/*.cs] none | CA1707 CA1716 CA2007 CS1591 MA0004 MA0042 VSTHRD111",
-        ".editorconfig [tools/native.cs] none | MA0048",
         ".github/workflows/ci.yml RunAnalyzers | false", // The Lint job runs them on the same sources.
     ];
 

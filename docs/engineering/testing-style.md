@@ -72,14 +72,8 @@ sized to need:
 - `OpenCode.Mcp.Tests` mirrors `src/OpenCode.Mcp/`; the tests of the ServiceDefaults project live
   in it under `ServiceDefaults/`. `OpenCode.Mcp.AppHost.Tests` holds the closed-box AppHost tests
   and their own `Support/`.
-- `OpenCode.Mcp.Tools.Tests` mirrors the native tooling library. Its collaborators use
-  `MockFileSystem` fixtures and a fake process runner to check ordered receipt diagnostics,
-  whole-payload equality, graph-derived notices, publish properties and warning scans, host and
-  prerequisite refusals, and native inspection. These tests run in managed CI without publishing.
-  Native process proof reuses the product project's `ExecutableTests`, not a copied protocol suite;
-  the separate pass and selector contract live in `quality-gates.md`.
-  The product tests reference the non-packable tooling project to share its process runner and
-  `NativeContainerOwner`; no tooling package enters the product.
+- The proof of a native or packaged server reuses `ExecutableTests`, not a copied protocol suite;
+  `quality-gates.md` owns the selectors.
 - A helper or fixture used by one slice lives in that slice's `Support/` or `Fixtures/`. Helpers
   and fixtures used by several slices stay in the test project's root `Support/` and `Fixtures/`.
   Embedded fixtures retain their `Fixtures.` resource-name prefix through explicit `LogicalName`
@@ -249,8 +243,8 @@ cannot own its server fails.
   Ownership also includes every live process whose executable is inside the owned root, even when
   a command-shim root exits or startup fails before protocol readiness. Retain those handles,
   start each exit wait while alive, and await every exit before deleting the root. Preserve the
-  operation failure before cleanup failures. Unresolved container ownership and a reused process
-  identifier name the root when one is retained. Every failed cleanup step of the process owner names the retained root; a failed root
+  operation failure before cleanup failures. A reused process
+  identifier names the root when one is retained. Every failed cleanup step of the process owner names the retained root; a failed root
   deletion surfaces unchanged. A failed step never prevents the steps after it.
 - **The event decides a verdict, never the clock.** The verdict rests on an event: the call result,
   the exit after end of input, the refused connection after stop, the healthy resource. A test
@@ -264,19 +258,6 @@ cannot own its server fails.
 - **Fail fast, never skip.** A missing build output, or a native path that does not exist or is a
   managed assembly is an instructive error, not a skipped
   test and never a fallback to another form of the product.
-
-### Native container ownership
-
-The [container launch contract](../architecture/hosting-and-packaging.md#container-executable-test-launches)
-owns selection, mounts, environment separation and cleanup order. The product-test process owner
-and tool image probes share `NativeContainerOwner`, including on cancelled startup and failed launch.
-
-The configuration-isolation rows independently prove the hostile fixture is visible in the actual
-container working directory. Their separately named container content-root assertion requires
-exactly `/opencode-mcp-payload/`; the direct-launch expectation is unchanged. The complete
-container-selected `ExecutableTests` pass exercises real cleanup on Linux. Normal managed CI
-proves selection, argument/environment construction, removal and absence refusals through the injected
-Docker runner; it discovers no Docker-dependent test class.
 
 ### AppHost ownership
 
@@ -357,13 +338,12 @@ restore it. A proof counts only when:
    rule ID, not as a kill. A mutant rejected only for its spelling is re-spelled in an analyzer-clean
    form;
 3. every binary the test exercises was rebuilt, including the product build a process test
-   launches, the native payload a native test runs and the packages a package test inspects;
+   launches and the native server a native run tests;
 4. it fails in every transport mode the rule applies to;
 5. a test run that prints no total, or a total of 0, is not a result.
 
 This product's critical rules are the transport-selector refusals, the loopback-only HTTP
-endpoints, protocol-only standard output in stdio mode, the native-only package mapping with no
-`any` fallback, and whole-payload digest equality across a native payload's declared files.
+endpoints, and protocol-only standard output in stdio mode.
 
 Mutation-tool scores are advisory. A tool that compiles mutants without the analyzer wall reports
 kills that the real build would reject, so its results are replayed through the full build before

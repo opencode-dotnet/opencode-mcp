@@ -31,8 +31,6 @@ unregistered listing candidate, not a registered identity.
 | `src/OpenCode.Mcp.AppHost` | The Aspire development orchestrator, non-packable |
 | `tests/OpenCode.Mcp.Tests` | Product tests, starting from the production composition |
 | `tests/OpenCode.Mcp.AppHost.Tests` | Closed-box AppHost integration tests |
-| `tools/OpenCode.Mcp.Tools` | Non-packable native verification, staging and packaging collaborators |
-| `tests/OpenCode.Mcp.Tools.Tests` | In-process tool contract tests; no native compilation |
 
 Every project targets `net10.0` with C# `15.0` and analysis level `11.0`; `Directory.Build.props`
 owns those values. The AppHost and test projects are not package artifacts. The AppHost sits
@@ -60,9 +58,7 @@ and Microsoft.Testing.Platform as the test runner. The floor is the newest servi
 that the SDK knows, so a lower floor would ship without newer runtime security fixes. `latestPatch` keeps every host and CI
 image in one feature band, because bands differ in tool-packaging output. A move to another feature
 band, or to a newer .NET major, is an explicit change, not drift. SDK 11 brings only the .NET 11
-runtime, so jobs that run .NET 10 code install the .NET 10 SDK beside it; `global.json` still selects SDK 11. Every receipt records the SDK
-version that actually ran, and a package candidate needs one identical SDK patch across its six
-receipts.
+runtime, so jobs that run .NET 10 code install the .NET 10 SDK beside it; `global.json` still selects SDK 11.
 
 ## Dependencies
 
@@ -96,7 +92,7 @@ receipts.
 ## Versioning
 
 Root `Directory.Build.props` is the single version owner (`VersionPrefix` and `VersionSuffix`).
-The product, manifest, package, and payload versions are checked projections of it, not
+The product, manifest, package, and archive versions are checked projections of it, not
 independent release identities. A preview version authorizes no publication.
 
 ## Aspire AppHost and ServiceDefaults
@@ -230,102 +226,6 @@ run without them. This is no claim about a machine without the SDK.
 
 **Debug symbols** stay out of the packages. A run that publishes keeps them for 90 days as `symbols-<RID>`.
 
-### Verification tool and evidence
-
-`dotnet run tools/native.cs -- <subcommand> ...` is the lowercase file-based entry over the
-solution's tooling library. Its top-level entry owns Ctrl+C through a semaphore and awaited
-`CancelAsync`; the signal handler does not run cancellation callbacks. The entry uses the library's
-root namespace and disables the file-app SDK's default AOT setting: this is managed build tooling,
-not a second distributed product. The entry is compiled separately from the solution.
-
-This list says what each subcommand is for and keeps the rules that no test asserts. The code and
-the tests in `tests/OpenCode.Mcp.Tools.Tests` hold the other details.
-
-- `verify --rid <RID> [--output <dir>]` publishes the product for one RID on its matching host,
-  checks the effective properties, the publish output and the native image, and runs
-  `ExecutableTests` on that exact published path in both transport modes. It logs both publish
-  streams and refuses a nonzero publish exit. It writes only into an output that is empty or carries
-  the persistent `.opencode-mcp-native` marker.
-- `stage --rid <RID> --publish-directory <dir>` requires matching successful verification and an
-  unchanged executable, resolved-assets digest and common source inputs. It turns the publish into
-  the payload and its archive: the normalized command `opencode-mcp[.exe]`, the runtime assets, the
-  license, the notices and the version/RID metadata. It tests the normalized command, extracts the
-  archive into an owned temporary directory, compares the complete inventory, and tests the extracted
-  command.
-- `pack-child --rid <RID> --evidence <directory>` packs that RID's staged payload without building,
-  restoring or publishing. After it checks the ownership marker, it removes a stale `packages/`
-  before it validates the evidence. In an evidence directory carrying the ownership marker, after
-  `pack-child` returns, `packages/` exists only when it holds the package that this run accepted;
-  when cleanup itself fails, the refusal lists both failures and the directory can remain. This rule
-  covers `pack-child`'s own run: a later `verify` does not remove `packages/`. It requires neither
-  the six-RID set nor the later Linux runtime-independence proof.
-- `pack-root --receipts <directory> --feed <directory>` requires the complete native validation and
-  six matching child packages, then packs the SDK-generated root package and assembles the
-  [complete feed](#root-package-and-complete-local-feed). The feed directory must be absent or empty.
-- `assets --receipts <directory> --evidence <directory> --output <directory> --version <version>`
-  copies the six staged archives to their release names, then the [install scripts](#install-scripts)
-  `install.sh` and `install.ps1` unchanged, without rebuilding or re-archiving, and writes
-  `SHA256SUMS`. The evidence root contains
-  `native-complete-<RID>` directories; the receipt search root may be the same directory or a separate
-  consolidated receipt tree. The output directory must be absent or empty.
-- `inspect --rid <RID> --path <executable-or-directory>` inspects only the supplied image when the
-  path is a file. A directory also scans its companion files recursively. The framework-dependent
-  negative control uses the file path.
-- `control --rid <RID>` publishes a real framework-dependent apphost under owned temporary storage
-  and requires exactly the missing Native AOT export refusal for the executable alone. A companion
-  file or a generic inspector failure cannot satisfy it. The publish must succeed, and it keeps its
-  intermediate files in owned storage too, so the control changes neither the native receipt nor the
-  assets behind it.
-- `matrix --manifest <path> --github-output <file>` projects the manifest into the Actions outputs
-  `linux-matrix`, `native-matrix` and `consumer-matrix`.
-- `prove-linux --rid <RID> --evidence <downloaded-directory>` requires a matching Linux host, source
-  inputs and executed SDK. It verifies the downloaded archive before it executes anything from it,
-  probes the manifest's clean runtime image, runs the prebuilt `ExecutableTests` in that image
-  against the extracted command, and measures the glibc floor. The probe finds no `dotnet` command,
-  and its successful scan of the image's entire root file system, without crossing mount points,
-  finds no `dotnet`, `libhostfxr.so`, `libhostpolicy.so` or `libcoreclr.so` file. Proof is written
-  only after successful tests and owned cleanup. The caller builds the product-test runner in
-  Release and pulls the manifest runtime image before this command; neither preparation runs inside
-  the test step's budget.
-- `validate --receipts <dir> [--manifest <path>]` checks the complete receipt set, the successful
-  publish and three test runs of each receipt, the payloads and archives it names, and the
-  runtime-independence proofs. It checks recorded evidence and does not rerun native inspection. The
-  manifest defaults to `packaging/native-manifest.json`. An incomplete local set is a refusal, never
-  six-RID acceptance.
-
-Default evidence lives under `artifacts/native/<RID>/`: publish and toolchain logs, effective
-properties in `receipt.json`, native inspection, `payload-manifest.json`, the normalized `payload/`,
-a ZIP on Windows or tar.gz on Unix, and `pack-child`'s accepted child package in `packages/`.
-Symbols and build evidence stay outside the runtime payload.
-Receipts record the source commit and status, the common input hash, the SDK, toolchain and compiler
-package identities, the requested runner and actual host, digests, resolved runtime packages and
-test totals. Dirty development receipts remain dirty development evidence; they are not relabeled as
-clean candidates.
-
-CI runs only `validate`, on an empty directory, to prove that the entry works.
-
-### Container executable-test launches
-
-The container selector applies only when `OPENCODE_MCP_TEST_CONTAINER_IMAGE` is present. It must
-be digest-qualified, requires both native selectors and a compatible Linux image/test host, and
-is consumed before the product starts. Direct launches retain their existing selection and
-environment behavior.
-
-Container launches bind the exact prepared root read-write and the payload read-only, use host
-networking and the measured host UID/GID, and publish no ports. Isolation directories are created
-inside the owned root and mapped explicitly. The Docker CLI receives only allow-listed launch
-necessities, an owned home and empty `DOCKER_CONFIG`; it inherits no Docker host/context,
-credentials, proxies or SDK environment, except that the CLI process alone may carry the host's
-`DOTNET_ROOT`, which is never forwarded into the container. Explicit `DOTNET_*`, `LANG`, `LC_ALL`
-and `PATH` test inputs are refused, never silently dropped.
-
-Cleanup ends and awaits the CLI before forced exact-name removal and absence verification;
-attached reader EOF is never awaited before removal. Absence needs a recognized missing-container
-inspection response and successful all-container listing without the exact name. Unknown errors,
-daemon failure and a still-present container fail cleanup. Independent cleanup phases have fresh
-15-second guards and retain failures in operation/CLI/removal/absence/readers/handles/root order.
-Unresolved termination or absence retains and names the owned root. Repeated disposal is idempotent.
-
 ### Windows prerequisites
 
 A Native AOT publish on Windows links with the platform linker, so the machine needs the Visual
@@ -337,11 +237,7 @@ calls `vswhere.exe` by its bare name from the Visual Studio Installer folder. A 
 that sets `NoDefaultCurrentDirectoryInExePath` and has no Installer folder on `PATH` fails with
 "'vswhere.exe' is not recognized" inside the linker command and then MSB3073: put
 `C:\Program Files (x86)\Microsoft Visual Studio\Installer` on that process's `PATH` rather than
-clearing the variable. The tool locates `vswhere.exe` at that standard path and puts the Installer
-folder on the publish child's `PATH` only; it changes no machine or user setting. Before publishing,
-it checks `Microsoft.VisualStudio.Component.VC.Tools.x86.x64` (the ARM64 tools for `win-arm64`),
-Windows SDK libraries, linker and export inspector, and records their actual versions. A missing
-prerequisite fails with its name, without an install or alternate-runner fallback.
+clearing the variable. `win-arm64` needs the ARM64 tools of the same workload.
 
 ## NuGet MCP tool package
 
@@ -351,22 +247,15 @@ prerequisite fails with its name, without an install or alternate-runner fallbac
 - The packages carry authors, copyright, this product's project URL and tags, and the OpenCode
   .NET SDK repository's icon as `icon.png` at the package root.
   `Directory.Build.props` owns the values, and the product project owns its tags. `Company` and
-  `Copyright` also stamp the assemblies; a package has no company field. Package inspection pins
-  the authors to `Deniz İrgin` and the project URL to
-  `https://github.com/opencode-dotnet/opencode-mcp`, for the root and every child; tags, copyright
-  and the nuspec icon element are not pinned. The icon stays outside the native payload and
-  publish output.
+  `Copyright` also stamp the assemblies; a package has no company field. The icon stays outside the publish output.
 - The SDK generates one implementation package for each entry of `ToolPackageRuntimeIdentifiers`,
   `OpenCodeDotNet.Mcp.<RID>` of type `DotnetToolRidPackage`, at the same version. It owns the ID, the package type, the runner
   and the layout.
-- The manifest's two versions and root package identifier are checked against the evaluated product
-  identity at pack time. `McpManifestPolicy` checks the listing identity, the single NuGet package
-  with its exact arguments, and the rules it mirrors from the published 2025-12-11 schema, naming
-  each rule in its diagnostics. The repository carries no JSON Schema engine and no copy of the
-  schema. Packing never rewrites the tracked manifest.
+- The first job of `release.yml` compares both versions in `.mcp/server.json` with the project, and `packages.yml` requires the
+  same file in every package. Nothing checks it against the published schema; packing never rewrites it.
 - `.mcp/server.json` declares stdio acquisition through `dnx` with explicit
   `--transport stdio` package arguments. `dnx` receives `-v minimal` before `--`, both there and in
-  the [manual verification recipe](../engineering/quality-gates.md#package-pass): on macOS a cold
+  the [manual verification recipe](../engineering/quality-gates.md#packages-by-hand): on macOS a cold
   acquisition at default verbosity writes a signature-verification notice to standard output before
   the server starts, which would corrupt the protocol stream. That line is never filtered out to
   pass a test.
@@ -375,41 +264,13 @@ prerequisite fails with its name, without an install or alternate-runner fallbac
 - The packed README is `packaging/README.md`, packed as `README.md`, and contains no repository
   links. No `McpName` property and no unverified repository URL is set.
 
-### Root package and complete local feed
+### One build for every channel
 
-The root is packed only after the complete native set and all six children pass. It maps exactly the
-six manifest RIDs in manifest order, each to `<PackageId>.<RID>`, and carries no implementation. Its
-settings name the command `opencode-mcp` with no runner or entry point. The SDK's `tools/any/any/`
-settings directory is legitimate; `any` is forbidden as a RID mapping, not as a directory name. The
-root and every child have a closed entry set outside the tool directory, and their repository commit
-equals the native receipts' source commit. `McpPackagePolicy` owns the exact rules.
-
-The complete feed contains exactly seven flat packages and
-`evidence/<RID>/receipt.json` plus `evidence/<RID>/payload-manifest.json` for every manifest RID.
-No other file or directory is accepted. Evidence is copied byte-for-byte from the completed native
-directories; payload directories and archives are not duplicated in the feed. The shared feed
-validator checks the receipts, the equality of each receipt's payload list and its retained manifest,
-and all seven packages together, including byte-identical MCP manifests. Children are linked to native
-evidence by complete payload content, not by a second package receipt or version labels alone.
-
-A complete feed authorizes no publication and makes no claim about installing or starting a package.
-
-### Payload, candidate, and acquisition
-
-- One verified payload per RID feeds the NuGet child, the direct archive, and later installer
-  wrappers. Payload equality covers the complete declared file set by normalized path and digest:
-  the executable, required assets, notices, and payload metadata. An executable hash alone is not
-  equality. Native debug symbols, build receipts, and channel wrappers stay outside the payload.
-- A release archive is the staged archive under its versioned release basename, with the same
-  archive SHA-256 recorded in that RID's receipt. Renaming occurs while assembling
-  `native-release-assets`.
-- A package candidate is one real source commit with no uncommitted source or build-input change,
-  consistent recorded common build inputs, and each RID's own toolchain, environment, and payload
-  evidence. Equal version labels do not prove equal sources. The candidate commit needs separate
-  maintainer approval (`../engineering/workflow.md`). Builds during development are development
-  evidence, not candidate evidence. A source or build-input change makes a new candidate that is
-  verified again; an earlier artifact or receipt is never relabeled as produced from a later
-  commit.
+- The archive holds the files of the installed native package, with the command renamed to `opencode-mcp`, and `LICENSE` and
+  `THIRD-PARTY-NOTICES.md` beside it. Nothing is compiled a second time for it.
+- One run builds, tests and publishes the same files; nothing is carried from one run to another. Equal version labels
+  do not prove equal sources, so every package names its commit, and the run compares it. The commit to publish needs the
+  maintainer's approval (`../engineering/workflow.md`).
 - `packages.yml` proves the installation and the start of each package
   ([publication pass](../engineering/quality-gates.md#publication-pass)).
 - `packaging/github-packages.nuget.config` maps this product's packages to GitHub Packages and every other
@@ -443,7 +304,7 @@ surface is a separate delivery increment after native and package proof, never a
 ### Install scripts
 
 The release includes POSIX-shell and Windows PowerShell installers, copied unchanged from the
-candidate checkout. Their embedded default versions are checked projections of the committed
+checkout. Their embedded default versions are checked projections of the committed
 product version. Explicit versions select immutable, version-pinned release assets; neither
 installer resolves “latest.” Each script contains exactly one whole line that assigns its
 version variable, without leading whitespace:
@@ -456,8 +317,7 @@ OPENCODE_MCP_RELEASE_VERSION='<version>'
 $OpenCodeMcpReleaseVersion = '<version>'
 ```
 
-Assembly and publication require the exact whole-line form above for the requested version.
-Neither operation stamps or rewrites the source.
+The first job of `release.yml` requires this version in both scripts. Nothing stamps or rewrites the source.
 
 #### Options and defaults
 
@@ -575,9 +435,5 @@ A success reports `Installed <version> (<rid>): <command>`, `Already installed <
 ## Licensing
 
 The repository uses the MIT license in `LICENSE`; `THIRD-PARTY-NOTICES.md` carries the notices of
-derived content. A native payload carries `LICENSE` and the notices of the code it embeds, derived
-from the product/ServiceDefaults runtime graph in the RID-restored `project.assets.json`, not the
-test/AppHost graph. The tool records package IDs, versions and content identities, requires each
-resolved runtime package's notice marker in `THIRD-PARTY-NOTICES.md`, and appends the actual package
-and .NET/ASP.NET Core runtime distribution license/notice material. Missing required material is a
-refusal. Polly's BSD-3-Clause copyright, conditions and disclaimer remain in the payload notices.
+derived content and of the libraries that go into the packages. [Native AOT](#native-aot) says how the build adds
+the license files and compares the notices. Polly's BSD-3-Clause copyright, conditions and disclaimer remain in the notices.

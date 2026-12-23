@@ -18,8 +18,8 @@ Assurance intensity follows blast radius:
 1. The shipped MCP server — the executable in both transport modes, its standard ServiceDefaults
    and its native payloads — receives the strongest evidence: real processes, real protocol
    exchanges, owned cleanup and native execution on each supported platform.
-2. Delivery artifacts are protected by inspecting the packages the .NET SDK actually produced and
-   by whole-payload equality, never by matching version labels alone.
+2. Delivery artifacts are protected by installing and starting the packages and archives that are published, never by
+   matching version labels alone.
 3. The AppHost and repository tooling receive targeted evidence for their actual consumers and
    known lossy seams. Every additional mechanism must name a consumer or a concrete failure it
    prevents.
@@ -109,21 +109,8 @@ npm run check --prefix tools/jscpd
 dotnet build OpenCode.Mcp.slnx --configuration Release
 dotnet format whitespace OpenCode.Mcp.slnx --verify-no-changes --no-restore
 dotnet format style OpenCode.Mcp.slnx --verify-no-changes --no-restore --severity warn
-dotnet build tools/native.cs
 dotnet test --solution OpenCode.Mcp.slnx --configuration Release --no-build --report-trx --results-directory artifacts/test-results --minimum-expected-tests 1
 ```
-
-The file-based entry is not part of the solution compilation. Its separate build retains the
-analyzer wall. Also run this real CLI smoke against a new owned empty directory; require exit 2
-and the complete ordered missing-receipt diagnostic, not just any nonzero exit:
-
-```text
-dotnet run tools/native.cs -- validate --receipts "<owned-empty-receipt-directory>"
-```
-
-Create that empty directory under system temp before the smoke. Compare the output to one
-`Missing receipt: <RID>` line for each manifest entry, in manifest order. Remove only that owned
-directory afterwards. The CI lint job performs the same assertion automatically.
 
 Every compiler, analyzer, style and test step must succeed, and every test module must execute
 tests; a module that runs none fails the gate. MSBuild task warnings are errors too
@@ -141,8 +128,8 @@ Slopwatch runs from the root tool manifest against the repository's own baseline
 excludes local scratch work because that is not repository-authored product surface. A failed,
 skipped, weakened, or unrun gate must be reported honestly.
 
-The clone check runs the jscpd version pinned in `tools/jscpd/` over the C# files in `src/`,
-`tools/` and `tests/`; it needs Node.js with npm. `jscpd.json` holds the settings: copies of at
+The clone check runs the jscpd version pinned in `tools/jscpd/` over the C# files in `src/`
+and `tests/`; it needs Node.js with npm. `jscpd.json` holds the settings: copies of at
 least 50 tokens count, and using directives and argument guards do not. The script for each folder
 in `package.json` holds its ceiling as a percentage of duplicated lines. A pull request that raises
 a ceiling gives the reason.
@@ -170,79 +157,27 @@ organization and every configured Roslyn style error, including rules classified
 `EnforceOnBuild.Never`, without rerunning the SDK CA and third-party analyzer set. It deliberately
 uses no diagnostic allow-list so future warning/error style rules remain covered automatically.
 
-### Separate passes
+### Packages by hand
 
-The managed pass above never implies a native or package result. Native publishing runs in a pass of its
-own, never beside the managed pass:
+The local check says nothing about a native or a packaged server. CI proves both for each pull request with code
+([publication pass](#publication-pass)). A native compile loads every core, so it never runs beside the local check, whose
+process tests have hang guards.
 
-- **Native publishing.** A native publish runs one ILC compile that loads every core of the host
-  for a sustained stretch, which the real-process tests and their hang guards cannot run beside.
-  The native pass publishes the MCP server for one RID on a matching host, then runs the same
-  executable tests directly against the published native executable, never a managed assembly,
-  `dotnet run` or the AppHost. A native path that is missing or is not native fails the pass
-  instead of falling back to the managed product.
-
-Unit tests of the package inspector and its policy work on archives in the test file system and stay in
-the managed pass.
-
-`../architecture/hosting-and-packaging.md` owns the native and package contract;
-`../ROADMAP.md` records which of these passes exist today.
-
-### Native verification and staging
-
-On an otherwise idle matching host, after the managed local check, run:
+To build the package for your own machine, and to install or start it:
 
 ```text
-dotnet run tools/native.cs -- verify --rid win-x64
-dotnet run tools/native.cs -- control --rid win-x64
-dotnet run tools/native.cs -- stage --rid win-x64 --publish-directory artifacts/native/win-x64/publish
-dotnet run tools/native.cs -- pack-child --rid win-x64 --evidence artifacts/native/win-x64
-dotnet run tools/native.cs -- validate --receipts artifacts/native
-```
-
-Use the manifest RID matching the actual OS, OS architecture, process and SDK architecture. The
-Windows prerequisites are in the architecture canon. No prerequisite is installed by the tool.
-`verify`, `control`, `stage` and `pack-child` must exit zero. The last command must exit 2 for a
-local one-RID set, naming the other five missing receipts in manifest order; only a complete hosted
-set may exit zero.
-`--output <dir>` selects verify's owned evidence directory; stage uses the publish directory's
-parent.
-
-The tool supplies `OPENCODE_MCP_TEST_EXECUTABLE` and `OPENCODE_MCP_TEST_EXPECT_NATIVE=true` to the
-existing owning project's `ExecutableTests`; the resolver strips both from each product child's
-environment and never substitutes managed output. Linux container execution additionally supplies
-`OPENCODE_MCP_TEST_CONTAINER_IMAGE` with the exact manifest runtime image; the resolver strips all
-three selectors. Each of the published, normalized and extracted
-runs uses `--no-build --treenode-filter "/*/*/ExecutableTests/*" --minimum-expected-tests 1`, TRX
-under `artifacts/test-results/native/<RID>/`, `TUNIT_DISABLE_ARTIFACT_UPLOAD=true`, and the session
-timeout/hang-dump options below. Test-runner preparation and native compilation are sequential.
-
-Local Windows evidence proves neither hosted execution nor Linux or macOS support, package acquisition or installation.
-No workflow runs these commands; [`packages.yml`](#publication-pass) proves the platforms.
-
-### Package pass
-
-After the complete native pass, consolidate its completed evidence and run:
-
-```text
-dotnet run tools/native.cs -- pack-root --receipts artifacts/native-receipts --feed artifacts/feed
-```
-
-It packs the root and refuses a feed that is incomplete or does not match the evidence; see the
-[complete feed](../architecture/hosting-and-packaging.md#root-package-and-complete-local-feed).
-
-`packages.yml` proves that the packages install and start (Publication pass). A maintainer can do it by hand:
-
-```text
-dotnet dnx -v minimal OpenCodeDotNet.Mcp@<version> --configfile <config> --yes -- --transport stdio
+dotnet pack src/OpenCode.Mcp/OpenCode.Mcp.csproj -c Release -r <RID> -o <folder>
+dotnet pack src/OpenCode.Mcp/OpenCode.Mcp.csproj -c Release -o <folder>
 dotnet tool install OpenCodeDotNet.Mcp --version <version> --tool-path <tool-path> --configfile <config> --framework net10.0 -v minimal
+dotnet dnx -v minimal OpenCodeDotNet.Mcp@<version> --configfile <config> --yes -- --transport stdio
 ```
 
-`<tool-path>` is a directory that the caller owns. `<config>` is a NuGet configuration that names one folder
-with the root package and the package for the machine; `dnx` looks for the second only where it found the
-first. The second command carries `--framework net10.0` because without it, on Windows Arm64 and macOS Arm64,
-the SDK asks for the x64 apphost pack, which that folder cannot supply. Set
-`DOTNET_ADD_GLOBAL_TOOLS_TO_PATH=false` for the command, so that it leaves the user's PATH alone.
+The first command makes the package for the machine, the second the root package. The
+[Windows prerequisites](../architecture/hosting-and-packaging.md#windows-prerequisites) are in the architecture canon.
+`<tool-path>` is a directory that the caller owns. `<config>` is a NuGet configuration that names only `<folder>`;
+`dnx` looks for the package of the machine only where it found the root. `--framework net10.0` is there because without
+it, on Windows Arm64 and macOS Arm64, the SDK asks for the x64 apphost pack, which that folder cannot supply. Set
+`DOTNET_ADD_GLOBAL_TOOLS_TO_PATH=false` for the installation, so that it leaves the user's PATH alone.
 
 ### Installer pass
 
@@ -306,8 +241,9 @@ dotnet test --project tests/OpenCode.Mcp.Tests/OpenCode.Mcp.Tests.csproj -c Rele
 ```
 
 `OPENCODE_MCP_TEST_EXECUTABLE` selects an existing non-DLL executable directly for the executable
-class; an invalid explicit path fails instead of falling back. This selector does not inspect the
-native image or establish native, RID, package or runtime-independence evidence. Without it, the
+class; an invalid explicit path fails instead of falling back. With
+`OPENCODE_MCP_TEST_EXPECT_NATIVE=true` it must also be a file for this operating system and processor. That does not prove
+Native AOT; `packages.yml` does. Both variables are removed from the server's environment. Without them, the
 tests resolve the built Release DLL from the test executable's location. Focused runs do not replace
 the local check.
 
@@ -364,8 +300,7 @@ This is the decided CI contract; `../ROADMAP.md` records whether it is in place.
   still selects code. Only an ordinal `.md` suffix is exempt, and not for `THIRD-PARTY-NOTICES.md` and
   `packaging/README.md`: they go into the packages, so a change of them can break the pack.
 - **Lint job.** One Linux job restores the local tools, runs Slopwatch, the clone check, the
-  Release build with the analyzer wall, both format passes, the "Verify native tool entry"
-  step (the separate file-app build and empty-receipt smoke), and the linters of the install scripts.
+  Release build with the analyzer wall, both format passes, and the linters of the install scripts.
 - **Packages job.** A pull request with code runs [`packages.yml`](#publication-pass). The merge queue and `master` do not:
   the release builds everything again. It gets no permission but `contents: read`; that is why it is a file of its own and not
   a call of `release.yml`.

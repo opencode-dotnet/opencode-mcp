@@ -6,8 +6,6 @@ using System.Text;
 using System.Text.RegularExpressions;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
-using OpenCode.Mcp.Tools.Native;
-using OpenCode.Mcp.Tools.Native.Abstractions;
 
 namespace OpenCode.Mcp.Tests.Support;
 
@@ -16,7 +14,7 @@ internal sealed partial class OwnedMcpProcess : IAsyncDisposable
 {
     private static readonly string[] LaunchVariables = ["PATH", "SystemRoot", "WINDIR", "ComSpec", "PATHEXT", "DOTNET_ROOT", "DOTNET_ROOT_X64", "DOTNET_ROOT_ARM64",
         "DOTNET_HOST_PATH", "LANG", "LANGUAGE", "LC_ALL", "LC_CTYPE"];
-    internal static readonly string[][] IsolationGroups =
+    private static readonly string[][] IsolationGroups =
     [
         ["home", "HOME", "USERPROFILE", "DOTNET_CLI_HOME"],
         ["config", "APPDATA", "LOCALAPPDATA", "XDG_CONFIG_HOME", "OPENCODE_CONFIG_DIR"],
@@ -25,8 +23,6 @@ internal sealed partial class OwnedMcpProcess : IAsyncDisposable
     ];
     private static readonly string[] SensitiveNames = ["TOKEN", "KEY", "SECRET", "PASSWORD"];
     private readonly IFileSystem _files;
-    private readonly INativeProcessRunner _runner;
-    private NativeContainerOwner? _container;
     private readonly Process _process = new();
     private readonly List<string> _errors = [];
     private readonly Lock _gate = new();
@@ -46,11 +42,10 @@ internal sealed partial class OwnedMcpProcess : IAsyncDisposable
     private readonly List<Task> _ownedExits = [];
 
     /// <summary>Receives the filesystem used for the child's isolated run.</summary>
-    public OwnedMcpProcess(IFileSystem fileSystem, INativeProcessRunner? runner = null)
+    public OwnedMcpProcess(IFileSystem fileSystem)
     {
         ArgumentNullException.ThrowIfNull(fileSystem);
         _files = fileSystem;
-        _runner = runner ?? new SystemNativeProcessRunner();
     }
 
     /// <summary>Gets the child's recorded protocol observations.</summary>
@@ -100,15 +95,9 @@ internal sealed partial class OwnedMcpProcess : IAsyncDisposable
         _root = root;
         try
         {
-            if (launch.Container is { } container)
-            {
-                var environment = new NativeDockerEnvironment(_files).Create(root, new Dictionary<string, string?>(new ProcessStartInfo().Environment, StringComparer.Ordinal));
-                _container = new NativeContainerOwner(_runner, new NativeProcessRequest("docker", [], launch.WorkingDirectory, environment, TimeSpan.FromSeconds(15)) { InheritEnvironment = false }, container.Name);
-            }
             cancellationToken.ThrowIfCancellationRequested();
             _files.Directory.CreateDirectory(launch.WorkingDirectory);
-            var start = await PrepareStartAsync(launch, cancellationToken);
-            _process.StartInfo = start;
+            _process.StartInfo = PrepareStart(launch);
             _started = _process.Start();
             // The owner observes this task through exit or forced cleanup, independent of startup cancellation.
             _exit = _process.WaitForExitAsync(CancellationToken.None);
@@ -189,7 +178,7 @@ internal sealed partial class OwnedMcpProcess : IAsyncDisposable
         return new System.Collections.ObjectModel.ReadOnlyDictionary<string, string?>(start.Environment);
     }
 
-    private async Task<ProcessStartInfo> PrepareStartAsync(ProcessLaunch launch, CancellationToken token)
+    private ProcessStartInfo PrepareStart(ProcessLaunch launch)
     {
         var start = new ProcessStartInfo(launch.FileName)
         {
@@ -200,22 +189,8 @@ internal sealed partial class OwnedMcpProcess : IAsyncDisposable
             RedirectStandardError = true,
             WorkingDirectory = launch.WorkingDirectory,
         };
-        var arguments = launch.Arguments;
-        if (launch.Container is not null)
-        {
-            var request = await new ContainerLaunchBuilder(_files, _runner).BuildAsync(launch, new Dictionary<string, string?>(start.Environment, StringComparer.Ordinal), token);
-            arguments = request.Arguments;
-            start.Environment.Clear();
-            foreach (var entry in request.Environment)
-            {
-                start.Environment[entry.Key] = entry.Value;
-            }
-        }
-        else
-        {
-            ConfigureEnvironment(start, launch.Environment, launch.OwnedRoot, new Dictionary<string, string?>(start.Environment, StringComparer.Ordinal));
-        }
-        foreach (var argument in arguments)
+        ConfigureEnvironment(start, launch.Environment, launch.OwnedRoot, new Dictionary<string, string?>(start.Environment, StringComparer.Ordinal));
+        foreach (var argument in launch.Arguments)
         {
             start.ArgumentList.Add(argument);
         }
@@ -232,10 +207,6 @@ internal sealed partial class OwnedMcpProcess : IAsyncDisposable
         var failures = new List<Exception>();
         await AttemptCleanupAsync(CaptureAsync, failures);
         await AttemptCleanupAsync(EndRootAsync, failures);
-        if (_container is not null)
-        {
-            failures.AddRange(await _container.CleanupAsync());
-        }
         await AttemptCleanupAsync(CaptureAsync, failures); // The launcher can exit before its native entry does.
         foreach (var (process, identity) in _ownedProcesses)
         {
