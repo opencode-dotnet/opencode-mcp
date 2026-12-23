@@ -525,120 +525,93 @@ directories containing the platform PATH separator or a line break; spaces and a
 
 | Platform | Command | Private layout |
 |---|---|---|
-| Unix | `<install-dir>/opencode-mcp`, an installer-owned link to `<data-dir>/versions/<version>-<rid>/opencode-mcp` | `<data-dir>/owner`, `current`, `inventory`, optional `path.record`, `versions/<version>-<rid>/` and staging directories |
-| Windows | `<install-dir>\current\opencode-mcp.exe`, the native executable, not a wrapper | `current\` holds the complete payload; `.opencode-mcp\` holds records, staging and previous payload during activation. No version directory remains after activation. |
+| Unix | `<install-dir>/opencode-mcp`, a link to `<data-dir>/versions/<version>-<rid>/opencode-mcp` | `<data-dir>/`: `owner`, optional `path.record`, `versions/<version>-<rid>/`, and a staging folder during a run |
+| Windows | `<install-dir>\current\opencode-mcp.exe`, the native executable, not a wrapper | `current\` holds the complete payload. `<install-dir>\.opencode-mcp\` holds `owner`, optional `path.record`, and the staging and previous folders during a run |
 
-Scripts default to user scope and verify the selected archive against that release's checksum
-file before extraction. They preserve the complete native payload and Unix executable modes,
-stage on the destination filesystem and publish only complete payloads. Unix atomically replaces
-the public link by creating a link beside it and renaming it over the old one. The owner record
-names the canonical data directory, absolute link path and installer-created directories.
-Records are data, never sourced or evaluated.
+**What is ours.** The owner record names the folder and the link, and says whether the script created the install
+folder. With that record, the data folder on Unix, and `current` and `.opencode-mcp` on Windows, belong to the
+scripts as a whole: an upgrade or a removal replaces or deletes them without a comparison, so a file that somebody
+changed or put there is lost. Everything else stays: a non-empty folder without the record, a command that is not
+our link or not below our `current`, any other `opencode-mcp` that the shell finds, and other files in the install
+folder. The first three are refused as a collision. Records are data, never sourced or evaluated.
 
-Windows verifies `.opencode-mcp\staging-<unique>`, renames `current` to
-`.opencode-mcp\previous-<unique>`, then renames staging to `current`. If the second rename fails,
-it restores the previous payload and stops. Only after the second rename succeeds does it replace
-the records and delete the previous payload.
-A running command can make the first rename fail with `Installation failed during activation.`;
-nothing is stopped and the old installation remains intact. Individual activation surfaces are
-replaced atomically; this is not a crash-atomic transaction across filesystem state and user PATH.
-An operation failure precedes any cleanup failure, which names retained owned storage. The next
-Windows run removes retained direct `.opencode-mcp` directories named `staging-`, `previous-`,
-`temporary-` or `removing-` followed by 32 lowercase hexadecimal characters, after verifying the current payload
-and intact ownership records; other unexpected entries are refused.
+**Install and upgrade.** The scripts download the checksum file and the archive from
+`https://github.com/opencode-dotnet/opencode-mcp/releases/download/v<version>/`. The archive needs exactly one
+checksum entry: a lowercase 64-character SHA-256, two spaces and its exact name. They compare the hash, unpack
+beside the installed version, check that the server is there, and only then switch: Unix renames a new link over the
+old one; Windows moves `current` away and the new folder in its place, and moves the old one back if that fails.
+If anything fails before the switch, the old version stays. The payload carries its checksum entry in `.installed`,
+so a second run with the same version and hash changes nothing. There is no “latest” and no rule against a
+downgrade. The scripts never execute the downloaded command.
 
-A same-version, byte-identical installation is idempotent. Explicit versions select that exact
-release, including prerelease/build metadata, without an automatic newest lookup or downgrade
-policy. Both archive and checksum file come from
-`https://github.com/opencode-dotnet/opencode-mcp/releases/download/v<version>/`.
-The selected archive requires exactly one checksum entry: lowercase 64-character SHA-256, two
-spaces and its exact basename. Scripts hash it independently before extraction and never execute
-the downloaded command during installation. Checksums check integrity, not publisher authenticity;
-the HTTPS release source (or explicit local source) is trusted. A piped script cannot authenticate
-its own executing bytes. Script definitions precede an entry-point call on the last line so a
-truncated download cannot execute a partial installation.
+**A stopped run.** Every run removes what is left in our folders beside the installed version. A run that was killed
+halfway therefore needs only a second run; the owner record is written first and removed last for this.
 
-PATH modification requires explicit consent. Unix adds the installation directory through one
-exactly recorded, uniquely delimited, correctly quoted block: `sh` uses `~/.profile`; `bash` uses
-the first existing `~/.bash_profile`, `~/.bash_login`, `~/.profile`, else creates `~/.profile`;
-`zsh` uses `${ZDOTDIR:-$HOME}/.zprofile`. Existing bytes and permissions are preserved.
-`fish` uses one owned `${XDG_CONFIG_HOME:-$HOME/.config}/fish/conf.d/opencode-mcp.fish` file and
-refuses an existing file. Other shells refuse `--add-to-path`, not installation without it.
-An already-effective PATH entry is not adopted. Uninstall removes only the exact recorded block
-or byte-identical owned fish file; missing, edited or duplicate owned state is ambiguous.
+**A file in use.** On Windows, the script opens the installed server alone before it moves its folder. While the
+server runs, that fails and the installed version stays; no process is stopped. Virus scanners also hold new files
+for a moment. So the script repeats an operation on our files for up to 10 seconds while Windows says that a file is in
+use or denies the access.
 
-Windows adds `<install-dir>\current` once to the raw user `Path`, preserving its registry kind
-and unrelated tokens. Upgrades keep the owned token without repeated `-AddToPath`. Writes broadcast
-`WM_SETTINGCHANGE` with `Environment`; no machine PATH, `setx`, or caller-process PATH edit occurs.
-The change is for future sessions, not a promise to refresh an existing terminal or Explorer.
-Uninstall reverses only an unambiguous owned token and preserves pre-existing entries/later edits.
+**PATH** changes only on request and as the last step. If it fails, the server is installed and the script says so.
+The record is written before the entry, and an entry that is gone needs no removal.
 
-Foreign commands, invalid ownership, changed recorded files/targets and unexpected payload files
-are refused without destructive repair or adoption. Uninstall preflights ownership, inventory and
-PATH reversal, removes only recorded state, and removes installer-created directories only when
-empty. Pre-existing directories, unrelated files, configuration and data survive. Unix ownership
-comes from the data directory; an explicit installation directory must contain the recorded link.
-On Windows, an owner record with no current payload permits recovery of exactly one
-`removing-<32 lowercase hexadecimal characters>` directory with a complete, verified payload;
-a verified subset is deleted and record/PATH removal is completed, as when the payload was already deleted.
-With a `removing-*` directory, a malformed PATH record or inventory refuses before anything is deleted. The owner record is removed last during uninstall.
-No owned installation means no change. On Windows, a running `opencode-mcp` command (a process whose
-executable is the installed command) is refused at once, without process termination, retry or elevation.
-On Windows only, a sharing violation on the installed command or on a directory the installer itself
-created or owns, with no such process running, is retried because on-access scanners briefly hold
-newly written executables. Forward steps share one retry budget of at most 30 seconds; install
-rollback and cleanup get one more budget of at most 30 seconds. Access-check sharing violations rescan
-running commands before retrying; an observed command is refused at once. `-Verbose` shows the
-underlying cause of a failure; default output is unchanged. Scripts configure no MCP client, start no daemon and
-install no prerequisite.
+- Unix adds the install folder in one delimited, quoted block: `sh` uses `~/.profile`; `bash` uses the first
+  existing `~/.bash_profile`, `~/.bash_login`, `~/.profile`, else creates `~/.profile`; `zsh` uses
+  `${ZDOTDIR:-$HOME}/.zprofile`. Other content and the permissions stay. `fish` gets its own file
+  `${XDG_CONFIG_HOME:-$HOME/.config}/fish/conf.d/opencode-mcp.fish`; an existing one is refused. Other shells
+  refuse `--add-to-path`, not the installation. A removal takes out only the exact recorded block; a changed or
+  doubled block is refused.
+- Windows adds `<install-dir>\current` once to the raw user `Path` and keeps its registry kind and the other
+  entries. Open windows get `WM_SETTINGCHANGE`; the machine PATH and the calling process stay as they are. A
+  removal takes out our recorded entry; two of them are refused.
+- An entry for our folder that the user had already is not ours and stays. An upgrade keeps our entry without the
+  option. The change is for new sessions.
 
-POSIX requires ordinary platform utilities, `tar`, `curl` for HTTPS, and Linux `sha256sum` or
-macOS `shasum`. PowerShell requires Windows PowerShell 5.1 or PowerShell 7 and built-in archive/hash
-facilities; 5.1 enables TLS 1.2 for downloads when needed. Local-source installation makes no HTTP
-operation; uninstall needs neither network nor archive tools. Platform detection selects the
-manifest's six native OS/architecture pairs, handles Rosetta's native architecture and Windows
-native OS versus process architecture, and refuses unsupported hosts, 32-bit userlands and unknown
-Linux libc rather than assuming glibc; musl is unsupported.
+**Checksums** prove integrity, not who published the file; the HTTPS release source, or the local folder, is trusted.
+A script that runs through a pipe cannot check itself. All definitions come before one call on the last line, so half
+a script does nothing. The scripts configure no MCP client, start no daemon and install no prerequisite.
+
+**Requirements.** Unix: the ordinary tools, `tar`, `curl` for downloads, and `sha256sum` on Linux or `shasum` on
+macOS. Windows: Windows PowerShell 5.1 or PowerShell 7; 5.1 enables TLS 1.2 for downloads when needed. A removal needs
+neither network nor archive tools. The scripts choose among the six native platforms, also for a shell under Rosetta or
+a process of another architecture on Windows. They refuse other systems, 32-bit shells, and a Linux without glibc.
 
 #### Results and diagnostics
 
 | Exit (file/process invocation) | Meaning |
 |---|---|
 | `0` | Installed, already installed, uninstalled, or no owned installation found |
-| `2` | Script-owned validation, ownership or integrity refusal |
-| `1` | Acquisition, filesystem, activation or cleanup operation failed |
+| `2` | Refused before the installation changed: a wrong option, an unsupported machine, a collision, or a wrong checksum |
+| `1` | A download, file, activation, PATH or cleanup operation failed |
 
-PowerShell binding failures retain native diagnostics and exit behavior. Through `iex` or an
-invoked scriptblock, failures are terminating errors, not `exit` statements closing the caller.
-Stable script-owned output has the `opencode-mcp: ` prefix and these diagnostic templates:
+PowerShell reports wrong parameters itself. Through `iex` or an invoked scriptblock, a failure is a terminating
+error, not an `exit` that closes the caller. `-Verbose` shows the cause of a failure. All output has the prefix
+`opencode-mcp: `:
 
-| Diagnostic template | Detail |
+| Text | When |
 |---|---|
-| `Version must be an exact SemVer 2.0.0 value without a leading v.` | Version refusal |
-| `Unknown option: <option>.` | Unknown POSIX option |
-| `Option requires a value: <option>.` | Missing value |
-| `Option may be specified only once: <option>.` | Repeated option |
-| `Uninstall accepts only the installation directory.` | Invalid uninstall combination; Unix also permits its data directory |
-| `Unsupported platform: <os>/<architecture>.` | Unsupported host |
-| `A 64-bit operating system and shell process are required.` | 32-bit refusal |
-| `Linux requires glibc; musl is not supported.` | Libc refusal |
-| `Required command is unavailable: <name>.` | Missing prerequisite |
-| `Install collision: <absolute-path>.` | Foreign destination or command |
-| `Installed files differ from the ownership record: <relative-path>.` | Changed owned payload |
-| `Invalid checksum entry: <archive-basename>.` | Missing, duplicate or malformed entry |
-| `SHA-256 mismatch: <archive-basename>.` | Archive integrity failure |
-| `PATH ownership is ambiguous: <startup-file-or-user-Path>.` | PATH reversal/ownership refusal |
-| `Installation directory differs from the ownership record: <absolute-path>.` | Explicit Unix install directory does not contain the owned link |
-| `Unsupported shell for --add-to-path: <shell>.` | Unsupported Unix PATH shell |
+| `Version must be an exact SemVer 2.0.0 value without a leading v.` | Wrong version |
+| `Unknown option: <option>.` | Unix |
+| `Option requires a value: <option>.` | Missing value, or one with a line break |
+| `Option may be specified only once: <option>.` | Unix |
+| `Uninstall accepts only the installation directory.` | Another option with uninstall; Unix also permits its data directory |
+| `Unsupported platform: <os>/<architecture>.` | |
+| `A 64-bit operating system and shell process are required.` | |
+| `Linux requires glibc; musl is not supported.` | |
+| `Required command is unavailable: <name>.` | |
+| `Install collision: <absolute-path>.` | A foreign folder or command |
+| `Installation directory differs from the ownership record: <absolute-path>.` | Unix: our data folder belongs to a link in another folder |
+| `Invalid checksum entry: <archive>.` | Missing, doubled or malformed entry |
+| `SHA-256 mismatch: <archive>.` | |
+| `PATH ownership is ambiguous: <startup-file-or-user-Path>.` | A changed or doubled entry, or a startup file that the script must not change |
+| `Unsupported shell for --add-to-path: <shell>.` | Unix |
 | `Installation failed during <phase>.` | `download`, `staging`, `activation`, `path`, `uninstall` or `cleanup` |
-| `Cleanup failed; retained owned directory: <absolute-path>.` | Cleanup follows the operation failure |
+| `The server is installed, but PATH could not be changed` | Followed on Unix by the startup file |
+| `Cleanup failed; retained owned directory: <absolute-path>.` | The next run tries again |
 
-Success templates are `Installed <version> (<rid>): <absolute-native-command>`,
-`Already installed <version> (<rid>): <absolute-native-command>`,
-`Uninstalled opencode-mcp: <absolute-install-dir>` and `No owned installation: <absolute-install-dir>`.
-Installation also reports exactly `PATH unchanged.` or `PATH updated for future login sessions.`.
-Validation is fail-fast in argument → platform/prerequisite → ownership/collision →
-acquisition/checksum → staging → activation order.
+A success reports `Installed <version> (<rid>): <command>`, `Already installed <version> (<rid>): <command>`,
+`Uninstalled opencode-mcp: <install-dir>` or `No owned installation: <install-dir>`. An installation also reports
+`PATH unchanged.` or `PATH updated for future login sessions.`
 
 ## Licensing
 

@@ -11,570 +11,202 @@ param(
 Set-StrictMode -Off
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
-$Options = $PSBoundParameters
-$FileInvocation = [bool]{}.File
+$Given = $PSBoundParameters
+$FromFile = [bool]{}.File
+$Prefix = 'opencode-mcp: '
 
-function Write-InstallerMessage($Message) { Write-Output ('opencode-mcp: ' + $Message) }
-function Write-InstallerFailure($Failure) {
-    $cause = $Failure.Exception.GetBaseException()
-    if ($cause.Data.Contains('OpenCodeMcpInstaller.Logged')) { return }
-    $cause.Data['OpenCodeMcpInstaller.Logged'] = $true
-    Write-Verbose ('{0}: {1}' -f $cause.GetType().FullName, ($cause.Message -replace '[\r\n]+', ' '))
-}
-function Test-InstallerVersion($Value) {
-    if ($Value -cnotmatch '\A(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-([0-9A-Za-z-]+)(\.[0-9A-Za-z-]+)*)?(\+[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?\z') { return $false }
-    $core = ($Value -split '\+')[0]
-    if ($core.Contains('-')) {
-        foreach ($identifier in $core.Substring($core.IndexOf('-') + 1).Split('.')) {
-            if ($identifier -cmatch '^0[0-9]+$') { return $false }
-        }
-    }
-    return $true
-}
+function Write-InstallerMessage($Message) { Write-Output ($Prefix + $Message) }
+# A message with our prefix is a refusal. Every other error is a failed operation, and the phase names it.
+function Deny-Installation($Message) { throw ($Prefix + $Message) }
 function Get-InstallerPath($Value, $Option) {
-    if ([string]::IsNullOrEmpty($Value) -or $Value.IndexOfAny([char[]]"`r`n") -ge 0) { $state.Refused = $true; throw "opencode-mcp: Option requires a value: $Option." }
-    try {
-        $full = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Value)
-        if ($full -ceq [IO.Path]::GetPathRoot($full)) { $full } else { $full.TrimEnd('\', '/') }
-    }
-    catch { Write-InstallerFailure $_; $state.Refused = $true; throw "opencode-mcp: Install collision: $Value." }
+    if ([string]::IsNullOrEmpty($Value) -or $Value.IndexOfAny([char[]]"`r`n") -ge 0) { Deny-Installation "Option requires a value: $Option." }
+    try { $full = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Value) } catch { Deny-Installation "Install collision: $Value." }
+    if ($full -ceq [IO.Path]::GetPathRoot($full)) { $full } else { $full.TrimEnd('\', '/') }
 }
-function Get-InstallerHash($Path) { (Get-FileHash -LiteralPath $Path -Algorithm SHA256 -ErrorAction Stop).Hash.ToLowerInvariant() }
-function Get-InstallerInventory($Directory) {
-    $entries = @(Get-ChildItem -LiteralPath $Directory -Recurse -Force | ForEach-Object {
-        $relative = $_.FullName.Substring($Directory.Length + 1).Replace('\', '/')
-        if (($_.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) { $state.Refused = $true; throw "opencode-mcp: Installed files differ from the ownership record: $relative." }
-        if ($_.PSIsContainer) { 'directory  ' + $relative }
-        else { (Get-InstallerHash $_.FullName) + '  ' + $relative }
-    })
-    [Array]::Sort($entries, [StringComparer]::Ordinal)
-    $entries
-}
-function Get-InstallerRecord($Name) {
-    $path = Join-Path $state.Private $Name
-    if (-not [IO.File]::Exists($path) -or ((Get-Item -LiteralPath $path -Force).Attributes -band [IO.FileAttributes]::ReparsePoint)) { $state.Refused = $true; throw "opencode-mcp: Install collision: $($state.Private)." }
-    [IO.File]::ReadAllLines($path)
-}
-function Test-InstallerPayload($Payload = (Join-Path $state.Install 'current')) {
-    $inventory = @(Get-InstallerRecord 'inventory')
-    if (-not [IO.Directory]::Exists($payload) -or ((Get-Item -LiteralPath $payload -Force).Attributes -band [IO.FileAttributes]::ReparsePoint)) { $state.Refused = $true; throw 'opencode-mcp: Installed files differ from the ownership record: current.' }
-    foreach ($entry in $inventory) {
-        $parts = $entry -split '  ', 2
-        if ($parts.Count -ne 2 -or [IO.Path]::IsPathRooted($parts[1]) -or $parts[1] -match '(^|[\\/])\.\.([\\/]|$)') { $state.Refused = $true; throw "opencode-mcp: Install collision: $($state.Private)." }
-        $path = Join-Path $payload $parts[1]
-        if (-not (Test-Path -LiteralPath $path) -or ((Get-Item -LiteralPath $path -Force).Attributes -band [IO.FileAttributes]::ReparsePoint)) { $state.Refused = $true; throw "opencode-mcp: Installed files differ from the ownership record: $($parts[1])." }
-        if ($parts[0] -ceq 'directory') {
-            if (-not [IO.Directory]::Exists($path)) { $state.Refused = $true; throw "opencode-mcp: Installed files differ from the ownership record: $($parts[1])." }
-        } elseif (-not [IO.File]::Exists($path) -or (Get-InstallerHash $path) -cne $parts[0]) {
-            $state.Refused = $true
-            throw "opencode-mcp: Installed files differ from the ownership record: $($parts[1])."
+# Virus scanners hold new files for a moment. So an operation on our own files runs again for up to 10 seconds
+# while Windows says that a file is in use or denies the access.
+function Invoke-InstallerOperation([scriptblock]$Operation) {
+    for ($try = 1; ; $try++) {
+        try { & $Operation; return }
+        catch {
+            if ($try -eq 20 -or $_.Exception.GetBaseException().HResult -notin @(-2147024864, -2147024891)) { throw }
+            Start-Sleep -Milliseconds 500
         }
     }
-    $actual = @(Get-InstallerInventory $payload)
-    if (($actual -join "`n") -cne ($inventory -join "`n")) {
-        $extra = @($actual | Where-Object { $inventory -cnotcontains $_ })
-        $relative = if ($extra.Count) { ($extra[0] -split '  ', 2)[1] } else { 'inventory' }
-        $state.Refused = $true
-        throw "opencode-mcp: Installed files differ from the ownership record: $relative."
-    }
 }
-function Test-InstallerRemovingPayloadComplete($Payload) {
-    $inventory = @(Get-InstallerRecord 'inventory')
-    if (-not $inventory.Count) { $state.Refused = $true; throw 'Invalid inventory.' }
-    $paths = @(); $previous = $null
-    foreach ($entry in $inventory) {
-        $parts = $entry -split '  ', 2
-        if ($entry -cnotmatch '\A(directory|[0-9a-f]{64})  [^\r\n]+\z' -or [string]::CompareOrdinal($previous, $entry) -ge 0 -or $paths -ccontains $parts[1]) {
-            $state.Refused = $true; throw 'Invalid inventory.'
-        }
-        foreach ($component in $parts[1].Split('/')) {
-            if ($component -in @('', '.', '..') -or $component.IndexOfAny([IO.Path]::GetInvalidFileNameChars()) -ge 0) { $state.Refused = $true; throw 'Invalid inventory.' }
-        }
-        $parent = $parts[1]
-        while ($parent.Contains('/')) {
-            $parent = $parent.Substring(0, $parent.LastIndexOf('/'))
-            if ($inventory -cnotcontains ('directory  ' + $parent)) { $state.Refused = $true; throw 'Invalid inventory.' }
-        }
-        $paths += $parts[1]; $previous = $entry
-    }
-    $actual = @(Get-InstallerInventory $Payload)
-    if (@($actual | Where-Object { $inventory -cnotcontains $_ }).Count) { $state.Refused = $true; throw 'Invalid payload.' }
-    return $actual.Count -eq $inventory.Count
+function Invoke-InstallerMove($From, $To) { Invoke-InstallerOperation { [IO.Directory]::Move($From, $To) } }
+function Invoke-InstallerDelete([string[]]$Paths) {
+    foreach ($path in $Paths) { Invoke-InstallerOperation { if (Test-Path -LiteralPath $path) { Remove-Item -LiteralPath $path -Recurse -Force } } }
 }
-function Get-InstallerSelection {
-    $selection = @(Get-InstallerRecord 'current')
-    if ($selection.Count -notin @(2,3) -or -not (Test-InstallerVersion $selection[0]) -or $selection[1] -notin @('win-x64','win-arm64') -or ($selection.Count -eq 3 -and $selection[2] -cnotmatch '\A[0-9a-f]{64}\z')) { $state.Refused = $true; throw "opencode-mcp: Install collision: $($state.Private)." }
-    $state.OldVersion = $selection[0]; $state.OldRid = $selection[1]
-    $state.OldArchiveHash = if ($selection.Count -eq 3) { $selection[2] } else { $null }
+# Windows moves the folder of a running program too. So the program is opened alone first, which fails while the server runs.
+function Invoke-InstallerMoveAway {
+    if ([IO.File]::Exists($command)) { Invoke-InstallerOperation { [IO.File]::Open($command, 'Open', 'ReadWrite', 'None').Dispose() } }
+    Invoke-InstallerDelete $previous
+    if (Test-Path -LiteralPath $current) { Invoke-InstallerMove $current $previous }
 }
-function Get-InstallerOwnership {
-    if (-not (Test-Path -LiteralPath $state.Private)) {
-        return
-    }
-    if (((Get-Item -LiteralPath $state.Private -Force).Attributes -band [IO.FileAttributes]::ReparsePoint)) { $state.Refused = $true; throw "opencode-mcp: Install collision: $($state.Private)." }
-    $owner = @(Get-InstallerRecord 'owner')
-    if ($owner.Count -ne 3 -or $owner[0] -cne 'opencode-mcp' -or -not [string]::Equals($owner[1], $state.Install, [StringComparison]::OrdinalIgnoreCase) -or $owner[2] -notin @('0','1')) { $state.Refused = $true; throw "opencode-mcp: Install collision: $($state.Private)." }
-    $state.Created = $owner[2] -ceq '1'
-    $current = Join-Path $state.Install 'current'
-    $present = Test-Path -LiteralPath $current
-    $leftovers = @(); $removing = @()
-    foreach ($entry in Get-ChildItem -LiteralPath $state.Private -Force) {
-        if ($entry.Name -cin @('owner','current','inventory','path.record')) { continue }
-        if ($entry.PSIsContainer -and -not ($entry.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
-            if ($present -and $entry.Name -cmatch '\A(staging|previous|temporary|removing)-[0-9a-f]{32}\z') { $leftovers += $entry; continue }
-            if (-not $present -and $entry.Name -cmatch '\Aremoving-[0-9a-f]{32}\z') { $removing += $entry; continue }
-        }
-        $state.Refused = $true; throw "opencode-mcp: Installed files differ from the ownership record: .opencode-mcp/$($entry.Name)."
-    }
-    if ($removing.Count -gt 1) { $state.Refused = $true; throw "opencode-mcp: Installed files differ from the ownership record: .opencode-mcp/$($removing[0].Name)." }
-    if (-not $present) {
-        if ($removing.Count -eq 1) {
-            try { Get-InstallerSelection; $complete = Test-InstallerRemovingPayloadComplete $removing[0].FullName }
-            catch {
-                if (-not $state.Refused) { throw }
-                Write-InstallerFailure $_
-                throw "opencode-mcp: Installed files differ from the ownership record: .opencode-mcp/$($removing[0].Name)."
-            }
-            if ($complete) { Invoke-InstallerOperation { [IO.Directory]::Move($removing[0].FullName, $current) } }
-            else {
-                $record = @(Get-InstallerPathRecord)
-                if ($record.Count) {
-                    $path = Get-InstallerUserPath
-                    if (@(([string]$path.Value).Split(';') | Where-Object { [string]::Equals($_, $record[0], [StringComparison]::OrdinalIgnoreCase) }).Count -gt 0) { Get-InstallerPathOwnership }
-                }
-                Invoke-InstallerOperation { [IO.Directory]::Delete($removing[0].FullName, $true) }
-                $removing = @()
-            }
-        }
-        $record = @(Get-InstallerPathRecord)
-        if ($record.Count) {
-            $path = Get-InstallerUserPath
-            if (@(([string]$path.Value).Split(';') | Where-Object { [string]::Equals($_, $record[0], [StringComparison]::OrdinalIgnoreCase) }).Count -eq 0) {
-                Invoke-InstallerOperation { [IO.File]::Delete((Join-Path $state.Private 'path.record')) }
-            }
-        }
-        if ($removing.Count -eq 0) {
-            Get-InstallerPathOwnership
-            Invoke-InstallerPathRemoval
-            $state.PathOwned = $false; $state.PathOriginallyAbsent = $null
-            Invoke-InstallerRecordRemoval
-            Invoke-InstallerOperation { [IO.Directory]::Delete($state.Private) }
-            if ($state.Created -and [IO.Directory]::GetFileSystemEntries($state.Install).Length -eq 0) { Invoke-InstallerOperation { [IO.Directory]::Delete($state.Install) } }
-            return
-        }
-    }
-    Get-InstallerSelection
-    Test-InstallerPayload
-    Get-InstallerPathOwnership
-    foreach ($entry in $leftovers) { Invoke-InstallerOperation { [IO.Directory]::Delete($entry.FullName, $true) } }
-    $state.Owned = $true
+# Leaves the installed version and our records, whatever this run or a stopped one left beside them.
+function Invoke-InstallerTidy {
+    Invoke-InstallerDelete @(Get-ChildItem -LiteralPath $own -Force | Where-Object { $_.Name -notin @('owner', 'path.record') } | ForEach-Object { $_.FullName })
 }
+# The owner record goes last, so that the next run can finish a removal that was stopped.
+function Invoke-InstallerRemoval {
+    if (Test-Path -LiteralPath $own) { Invoke-InstallerTidy; Invoke-InstallerDelete $own }
+    if ($created -and (Test-Path -LiteralPath $install) -and -not @(Get-ChildItem -LiteralPath $install -Force).Count) { Invoke-InstallerDelete $install }
+}
+# The PATH of the user as it is written in the registry, with its entries that are not ours and the number of ours.
 function Get-InstallerUserPath {
-    $key = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey('Environment', $false)
+    $key = [Microsoft.Win32.Registry]::CurrentUser.CreateSubKey('Environment')
     try {
-        if ($null -eq $key) { return @{ Value = $null; Kind = [Microsoft.Win32.RegistryValueKind]::ExpandString } }
         $value = $key.GetValue('Path', $null, [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames)
-        $kind = if ($null -ne $value) { $key.GetValueKind('Path') } else { [Microsoft.Win32.RegistryValueKind]::ExpandString }
-        if ($kind -notin @([Microsoft.Win32.RegistryValueKind]::String, [Microsoft.Win32.RegistryValueKind]::ExpandString)) { $state.Refused = $true; throw 'opencode-mcp: PATH ownership is ambiguous: user-Path.' }
-        @{ Value = $value; Kind = $kind }
-    } finally { if ($null -ne $key) { $key.Dispose() } }
-}
-function Invoke-InstallerPathBroadcast {
-    if (-not ('OpenCodeMcpInstaller.NativeMethods' -as [type])) {
-        Add-Type -TypeDefinition @'
-using System;
-using System.Runtime.InteropServices;
-namespace OpenCodeMcpInstaller {
-    public static class NativeMethods {
-        [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
-        public static extern IntPtr SendMessageTimeout(IntPtr window, uint message,
-            UIntPtr wParam, string lParam, uint flags, uint timeout, out UIntPtr result);
-    }
-}
-'@
-    }
-    $result = [UIntPtr]::Zero
-    [void][OpenCodeMcpInstaller.NativeMethods]::SendMessageTimeout([IntPtr]0xffff, 0x1a, [UIntPtr]::Zero, 'Environment', 2, 5000, [ref]$result)
+        $kind = if ($null -eq $value) { [Microsoft.Win32.RegistryValueKind]::ExpandString } else { $key.GetValueKind('Path') }
+    } finally { $key.Dispose() }
+    if ("$kind" -notin @('String', 'ExpandString')) { Deny-Installation 'PATH ownership is ambiguous: user-Path.' }
+    $entries = @(([string]$value).Split(';'))
+    @{ Value = $value; Kind = $kind; Others = @($entries -ine $current); Ours = @($entries -ieq $current).Count }
 }
 function Invoke-InstallerPathWrite($Value, $Kind) {
     $key = [Microsoft.Win32.Registry]::CurrentUser.CreateSubKey('Environment')
-    try {
-        if ($null -eq $Value) { $key.DeleteValue('Path', $false) }
-        else { $key.SetValue('Path', $Value, $Kind) }
-    } finally { $key.Dispose() }
-    try { Invoke-InstallerPathBroadcast } catch { Write-InstallerFailure $_; return } # Notification is best-effort after the registry write.
+    try { if ($null -eq $Value) { $key.DeleteValue('Path', $false) } else { $key.SetValue('Path', $Value, $Kind) } } finally { $key.Dispose() }
+    # Removing a user variable that does not exist changes nothing, and .NET then tells the open windows that the environment changed.
+    try { [Environment]::SetEnvironmentVariable('OPENCODE_MCP_INSTALLER', [NullString]::Value, 'User') } catch { Write-Verbose $_.Exception.GetBaseException().Message }
 }
-function Get-InstallerPathRecord {
-    if (-not (Test-Path -LiteralPath (Join-Path $state.Private 'path.record'))) { return }
-    $record = @(Get-InstallerRecord 'path.record')
-    $token = Join-Path $state.Install 'current'
-    if ($record.Count -ne 2 -or -not [string]::Equals($record[0], $token, [StringComparison]::OrdinalIgnoreCase) -or $record[1] -notin @('absent','present')) { $state.Refused = $true; throw 'opencode-mcp: PATH ownership is ambiguous: user-Path.' }
-    $record
+# Our recorded entry must be there once. If it is gone, there is nothing to remove.
+function Test-InstallerPathOwned {
+    if (-not [IO.File]::Exists($record)) { return $false }
+    $ours = (Get-InstallerUserPath).Ours
+    if ($ours -gt 1) { Deny-Installation 'PATH ownership is ambiguous: user-Path.' }
+    $ours -eq 1
 }
-function Get-InstallerPathOwnership {
-    $state.PathOwned = $false
-    $record = @(Get-InstallerPathRecord)
-    if (-not $record.Count) { return }
-    $token = $record[0]
-    $current = Get-InstallerUserPath
-    $tokens = @(([string]$current.Value).Split(';'))
-    if (@($tokens | Where-Object { [string]::Equals($_, $token, [StringComparison]::OrdinalIgnoreCase) }).Count -ne 1) { $state.Refused = $true; throw 'opencode-mcp: PATH ownership is ambiguous: user-Path.' }
-    $state.PathOwned = $true
-    $state.PathOriginallyAbsent = $record[1] -ceq 'absent'
-}
-function Invoke-InstallerPathRemoval {
-    if (-not $state.PathOwned) { return }
-    Get-InstallerPathOwnership
-    $current = Get-InstallerUserPath
-    $token = Join-Path $state.Install 'current'
-    $tokens = @(([string]$current.Value).Split(';'))
-    $remaining = @($tokens | Where-Object { -not [string]::Equals($_, $token, [StringComparison]::OrdinalIgnoreCase) })
-    $value = $remaining -join ';'
-    if ($state.PathOriginallyAbsent -and $value -ceq '') { $value = $null }
-    Invoke-InstallerPathWrite $value $current.Kind
-}
-function Invoke-InstallerPathAddition {
-    if (-not $state.AddPath -or $state.PathOwned) { return }
-    $token = Join-Path $state.Install 'current'
-    $current = Get-InstallerUserPath
-    if (@(([string]$current.Value).Split(';') | Where-Object { $_ -ieq $token }).Count -gt 0) { return }
-    $state.PathOriginallyAbsent = $null -eq $current.Value
-    $value = if ([string]::IsNullOrEmpty($current.Value)) { $token } else { $current.Value + ';' + $token }
-    Invoke-InstallerPathWrite $value $current.Kind
-    # Rollback owns the PATH token only once the registry write has succeeded.
-    $state.PathWritten = $true
-    $absent = if ($state.PathOriginallyAbsent) { 'absent' } else { 'present' }
-    [IO.File]::WriteAllLines((Join-Path $state.Work 'path.record'), @($token, $absent), (New-Object Text.UTF8Encoding $false))
-    $state.PathOwned = $true
-    $state.PathChanged = $true
-}
-function Invoke-InstallerRecordReplace($Source, $Destination) {
-    Invoke-InstallerOperation {
-        # $null binds as an empty backup filename, not a null string, on both runtimes.
-        if ([IO.File]::Exists($Destination)) { [IO.File]::Replace($Source, $Destination, [NullString]::Value) }
-        else { [IO.File]::Move($Source, $Destination) }
+function Invoke-InstallerDownload($Name, $Target) {
+    if ($Given.ContainsKey('AssetDir')) { [IO.File]::Copy((Join-Path $AssetDir $Name), $Target); return }
+    if ([Net.ServicePointManager]::SecurityProtocol -ne [Net.SecurityProtocolType]::SystemDefault) {
+        [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
     }
+    Invoke-WebRequest -UseBasicParsing -Uri "https://github.com/opencode-dotnet/opencode-mcp/releases/download/v$Version/$Name" -OutFile $Target
 }
-function Test-InstallerCommandRunning {
-    $unreadable = 0
-    $running = @(foreach ($process in Get-Process) {
-        try {
-            $path = $process.Path
-            if (-not $path) { $unreadable++ }
-            if ($path -and [string]::Equals($path, $state.Command, [StringComparison]::OrdinalIgnoreCase)) { $process.Id }
-        } catch { Write-InstallerFailure $_; continue } # Unreadable system/other-user processes are not installed-command matches.
-        finally { $process.Dispose() }
-    })
-    if ($unreadable -gt 0) { Write-Verbose "Executable path unavailable for $unreadable process(es); not installed-command matches." }
-    if ($running.Count -gt 0) { throw 'Installed command is running.' }
-}
-function Test-InstallerCommandAccess {
-    Test-InstallerCommandRunning
-    Invoke-InstallerOperation {
-        try {
-            $handle = [IO.File]::Open($state.Command, [IO.FileMode]::Open, [IO.FileAccess]::ReadWrite, [IO.FileShare]::None)
-            $handle.Dispose()
-        } catch {
-            if ($_.Exception.GetBaseException().HResult -eq -2147024864) { Test-InstallerCommandRunning }
-            throw
-        }
-    }
-}
-function Invoke-InstallerOperation([scriptblock]$Operation) {
-    while ($true) {
-        try {
-            & $Operation
-            return
-        } catch {
-            Write-InstallerFailure $_
-            $cause = $_.Exception.GetBaseException()
-            if (($cause -isnot [IO.IOException] -and $cause -isnot [UnauthorizedAccessException]) -or $cause.HResult -notin @(-2147024864, -2147024891)) { throw }
-            if (-not $state.RetryDeadline) { $state.RetryDeadline = [datetime]::UtcNow.AddSeconds(30) }
-            $remaining = ($state.RetryDeadline - [datetime]::UtcNow).TotalMilliseconds
-            if ($remaining -le 0) { throw }
-            Start-Sleep -Milliseconds ([Math]::Min(200, $remaining))
-            if ([datetime]::UtcNow -ge $state.RetryDeadline) { throw }
-        }
-    }
-}
-function Invoke-InstallerCleanup {
-    if (-not $state.Work) { return }
-    $state.RetryDeadline = $null
-    $errors = @()
-    $retained = $state.Private
-    $restoreRecords = $true
-    if (-not $state.Success) {
-        if ($state.PathWritten) {
-            try {
-                # Reverse only our inserted token from the latest raw value.
-                $current = Get-InstallerUserPath
-                $token = Join-Path $state.Install 'current'
-                $tokens = @(([string]$current.Value).Split(';'))
-                if (@($tokens | Where-Object { [string]::Equals($_, $token, [StringComparison]::OrdinalIgnoreCase) }).Count -ne 1) { throw 'PATH rollback ownership is ambiguous.' }
-                $value = @($tokens | Where-Object { -not [string]::Equals($_, $token, [StringComparison]::OrdinalIgnoreCase) }) -join ';'
-                if ($state.PathOriginallyAbsent -and $value -ceq '') { $value = $null }
-                Invoke-InstallerPathWrite $value $current.Kind
-                # A PATH-only completion has no record backups: drop only the path.record it published.
-                $published = Join-Path $state.Private 'path.record'
-                if ($state.PathRecordPublished -and [IO.File]::Exists($published)) { Invoke-InstallerOperation { [IO.File]::Delete($published) } }
-            } catch { Write-InstallerFailure $_; $errors += $_ }
-        }
-        if ($state.Activated -and [IO.Directory]::Exists((Join-Path $state.Install 'current'))) {
-            try {
-                $state.Staging = Join-Path $state.Private ('removing-' + [guid]::NewGuid().ToString('N'))
-                Invoke-InstallerOperation { [IO.Directory]::Move((Join-Path $state.Install 'current'), $state.Staging) }
-            } catch { Write-InstallerFailure $_; $errors += $_; $restoreRecords = $false }
-        }
-        if ($restoreRecords -and $state.Previous -and [IO.Directory]::Exists($state.Previous)) {
-            try { Invoke-InstallerOperation { [IO.Directory]::Move($state.Previous, (Join-Path $state.Install 'current')) } } catch { Write-InstallerFailure $_; $errors += $_; $restoreRecords = $false }
-        }
-        if ($state.RecordsStarted -and $restoreRecords) {
-            foreach ($name in @('owner','current','inventory','path.record')) {
-                try {
-                    $backup = Join-Path $state.Work ('old-' + $name)
-                    $destination = Join-Path $state.Private $name
-                    if ([IO.File]::Exists($backup)) { Invoke-InstallerRecordReplace $backup $destination }
-                    elseif ([IO.File]::Exists($destination)) { Invoke-InstallerOperation { [IO.File]::Delete($destination) } }
-                } catch { Write-InstallerFailure $_; $errors += $_ }
-            }
-        }
-    }
-    if ($state.Staging -and [IO.Directory]::Exists($state.Staging)) {
-        try { Invoke-InstallerOperation { [IO.Directory]::Delete($state.Staging, $true) } } catch { Write-InstallerFailure $_; $errors += $_ }
-    }
-    if ($errors.Count -eq 0 -and $state.Work -and [IO.Directory]::Exists($state.Work)) {
-        try { Invoke-InstallerOperation { [IO.Directory]::Delete($state.Work, $true) } } catch { Write-InstallerFailure $_; $errors += $_ }
-    }
-    if (-not $state.Success -and -not $state.Owned) {
-        foreach ($directory in @($state.Private, $state.Install)) {
-            if (($directory -ceq $state.Install -and -not $state.Created) -or -not [IO.Directory]::Exists($directory)) { continue }
-            try { if ([IO.Directory]::GetFileSystemEntries($directory).Length -eq 0) { Invoke-InstallerOperation { [IO.Directory]::Delete($directory) } } } catch { Write-InstallerFailure $_; $errors += $_; $retained = $directory }
-        }
-    }
-    if ($errors.Count -gt 0) { 'opencode-mcp: Cleanup failed; retained owned directory: ' + $retained + '.' }
-}
-function Invoke-InstallerDownload($Name, $Destination) {
-    if ($state.Source) {
-        if ($Destination) { [IO.File]::Copy((Join-Path $state.Source $Name), $Destination) }
-        else { [IO.File]::ReadAllText((Join-Path $state.Source $Name)) }
-    } else {
-        if ([Net.ServicePointManager]::SecurityProtocol -ne [Net.SecurityProtocolType]::SystemDefault -and ([Net.ServicePointManager]::SecurityProtocol -band [Net.SecurityProtocolType]::Tls12) -eq 0) {
-            [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
-        }
-        $url = 'https://github.com/opencode-dotnet/opencode-mcp/releases/download/v' + $state.Version + '/' + $Name
-        if ($Destination) { Invoke-WebRequest -UseBasicParsing -Uri $url -OutFile $Destination }
-        else {
-            $content = (Invoke-WebRequest -UseBasicParsing -Uri $url).Content
-            if ($content -is [byte[]]) { [Text.Encoding]::UTF8.GetString($content) } else { $content }
-        }
-    }
-}
-function Invoke-InstallerInstall {
-    $archive = 'opencode-mcp-' + $state.Version + '-' + $state.Rid + '.zip'
-    $state.Phase = 'download'
-    $checksums = Invoke-InstallerDownload 'SHA256SUMS'
-    $entries = @($checksums -split '\r?\n' | Where-Object { $_.EndsWith('  ' + $archive, [StringComparison]::Ordinal) })
-    if ($entries.Count -ne 1 -or $entries[0] -cnotmatch ('\A[0-9a-f]{64}  ' + [regex]::Escape($archive) + '\z')) { $state.Refused = $true; throw "opencode-mcp: Invalid checksum entry: $archive." }
-    $archiveHash = $entries[0].Substring(0, 64)
-    if ($state.Owned -and $state.OldVersion -ceq $state.Version -and $state.OldRid -ceq $state.Rid -and $state.OldArchiveHash -ceq $archiveHash) {
-        if ($state.AddPath -and -not $state.PathOwned) {
-            $token = Join-Path $state.Install 'current'
-            $currentPath = Get-InstallerUserPath
-            if (@(([string]$currentPath.Value).Split(';') | Where-Object { $_ -ieq $token }).Count -eq 0) {
-                $state.Phase = 'path'
-                $state.Work = Join-Path $state.Private ('temporary-' + [guid]::NewGuid().ToString('N'))
-                [IO.Directory]::CreateDirectory($state.Work) | Out-Null
-                Invoke-InstallerPathAddition
-                $pathRecord = Join-Path $state.Work 'path.record'
-                $state.PathRecordPublished = $true
-                if ([IO.File]::Exists($pathRecord)) { Invoke-InstallerRecordReplace $pathRecord (Join-Path $state.Private 'path.record') }
-            }
-        }
-        $state.Success = $true
-        $state.Message = "Already installed $($state.Version) ($($state.Rid)): $($state.Command)"
-        $state.PathMessage = if ($state.PathChanged) { 'PATH updated for future login sessions.' } else { 'PATH unchanged.' }
-        return
-    }
-    $state.Phase = 'staging'
-    $state.Work = Join-Path $state.Private ('temporary-' + [guid]::NewGuid().ToString('N'))
-    [IO.Directory]::CreateDirectory($state.Work) | Out-Null
-    foreach ($name in @('owner','current','inventory','path.record')) {
-        $record = Join-Path $state.Private $name
-        if ([IO.File]::Exists($record)) { [IO.File]::Copy($record, (Join-Path $state.Work ('old-' + $name))) }
-    }
-    $state.Phase = 'download'
-    Invoke-InstallerDownload $archive (Join-Path $state.Work $archive)
-    if ((Get-InstallerHash (Join-Path $state.Work $archive)) -cne $archiveHash) { $state.Refused = $true; throw "opencode-mcp: SHA-256 mismatch: $archive." }
-    $state.Phase = 'staging'
-    $staging = Join-Path $state.Private ('staging-' + [guid]::NewGuid().ToString('N'))
-    $state.Staging = $staging
-    # Windows PowerShell's Expand-Archive hides the cause when an archive with folders is damaged.
-    Add-Type -AssemblyName System.IO.Compression.FileSystem
-    [IO.Compression.ZipFile]::ExtractToDirectory((Join-Path $state.Work $archive), $staging)
-    if (-not [IO.File]::Exists((Join-Path $staging 'opencode-mcp.exe'))) { throw 'Native command is absent.' }
-    $inventory = @(Get-InstallerInventory $staging)
-    if (($inventory -join "`n") -cne (@(Get-InstallerInventory $staging) -join "`n")) { throw 'Staged inventory changed.' }
-    $same = $state.Owned -and $state.OldVersion -ceq $state.Version -and $state.OldRid -ceq $state.Rid
-    if ($same -and ($inventory -join "`n") -cne (@(Get-InstallerRecord 'inventory') -join "`n")) { $state.Refused = $true; throw 'opencode-mcp: Installed files differ from the ownership record: inventory.' }
-    $state.Phase = 'activation'
-    if ($state.Owned) { Test-InstallerCommandAccess }
-    if (-not $same) {
-        $current = Join-Path $state.Install 'current'
-        if ($state.Owned) {
-            $previous = Join-Path $state.Private ('previous-' + [guid]::NewGuid().ToString('N'))
-            $state.Previous = $previous
-            Invoke-InstallerOperation { [IO.Directory]::Move($current, $previous) }
-        }
-        $state.Activated = $true
-        Invoke-InstallerOperation { [IO.Directory]::Move($staging, $current) }
-        $state.Staging = $null
-    }
-    $encoding = New-Object Text.UTF8Encoding $false
-    $created = if ($state.Created) { '1' } else { '0' }
-    [IO.File]::WriteAllLines((Join-Path $state.Work 'owner'), @('opencode-mcp', $state.Install, $created), $encoding)
-    [IO.File]::WriteAllLines((Join-Path $state.Work 'current'), @($state.Version, $state.Rid, $archiveHash), $encoding)
-    [IO.File]::WriteAllLines((Join-Path $state.Work 'inventory'), $inventory, $encoding)
-    $state.RecordsStarted = $true
-    foreach ($name in @('owner','current','inventory')) {
-        $source = Join-Path $state.Work $name
-        if ([IO.File]::Exists($source)) { Invoke-InstallerRecordReplace $source (Join-Path $state.Private $name) }
-    }
-    $state.Phase = 'path'
-    Invoke-InstallerPathAddition
-    $pathRecord = Join-Path $state.Work 'path.record'
-    if ([IO.File]::Exists($pathRecord)) { Invoke-InstallerRecordReplace $pathRecord (Join-Path $state.Private 'path.record') }
-    $state.Success = $true
-    $state.Phase = 'cleanup'
-    if ($state.Previous) { $state.Retained = $state.Private; Invoke-InstallerOperation { [IO.Directory]::Delete($state.Previous, $true) }; $state.Previous = $null }
-    $state.Message = "Installed $($state.Version) ($($state.Rid)): $($state.Command)"
-    $state.PathMessage = if ($state.PathChanged) { 'PATH updated for future login sessions.' } else { 'PATH unchanged.' }
-}
-function Invoke-InstallerRecordRemoval {
-    foreach ($name in @('path.record','inventory','current','owner')) { Invoke-InstallerOperation { [IO.File]::Delete((Join-Path $state.Private $name)) } }
-}
-function Invoke-InstallerUninstall {
-    if (-not $state.Owned) { $state.Message = "No owned installation: $($state.Install)"; $state.Success = $true; return }
-    $state.Phase = 'uninstall'
-    $current = Join-Path $state.Install 'current'
-    $removing = Join-Path $state.Private ('removing-' + [guid]::NewGuid().ToString('N'))
-    Test-InstallerCommandAccess
-    Invoke-InstallerOperation { [IO.Directory]::Move($current, $removing) }
-    $state.Phase = 'path'
-    try { Invoke-InstallerPathRemoval }
-    catch {
-        Write-InstallerFailure $_
-        $state.Refused = $false
-        try { Invoke-InstallerOperation { [IO.Directory]::Move($removing, $current) } }
-        catch { Write-InstallerFailure $_; $state.Removing = $removing }
-        throw
-    }
-    $state.Success = $true
-    $state.Phase = 'cleanup'
-    $state.Retained = $state.Private
-    Invoke-InstallerOperation { [IO.Directory]::Delete($removing, $true) }
-    Invoke-InstallerRecordRemoval
-    $state.Retained = $state.Private
-    if ([IO.Directory]::GetFileSystemEntries($state.Private).Length -eq 0) { Invoke-InstallerOperation { [IO.Directory]::Delete($state.Private) } }
-    $state.Retained = $state.Install
-    if ($state.Created -and [IO.Directory]::GetFileSystemEntries($state.Install).Length -eq 0) { Invoke-InstallerOperation { [IO.Directory]::Delete($state.Install) } }
-    $state.Success = $true
-    $state.Message = "Uninstalled opencode-mcp: $($state.Install)"
-}
+
 $OpenCodeMcpReleaseVersion = '0.1.0-preview.3'
-    $state = @{
-        Phase = 'staging'; Success = $false; Owned = $false; Created = $false; Refused = $false
-        Activated = $false; RecordsStarted = $false; Previous = $null; Work = $null; Staging = $null
-        PathWritten = $false; PathChanged = $false; PathOwned = $false; Private = $null; Install = $null
+$phase = 'staging'; $code = 0; $failure = @(); $started = $false; $activated = $false
+try {
+    if ($Uninstall -and ($Given.ContainsKey('Version') -or $Given.ContainsKey('AssetDir') -or $Given.ContainsKey('AddToPath'))) { Deny-Installation 'Uninstall accepts only the installation directory.' }
+    if (-not $Given.ContainsKey('Version')) { $Version = $OpenCodeMcpReleaseVersion }
+    $number = '(0|[1-9][0-9]*)'; $word = '(0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*)'
+    if ($Version -cnotmatch "\A$number\.$number\.$number(-$word(\.$word)*)?(\+[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?\z") { Deny-Installation 'Version must be an exact SemVer 2.0.0 value without a leading v.' }
+    if ($env:OS -cne 'Windows_NT') { Deny-Installation "Unsupported platform: $([Environment]::OSVersion.Platform)/$env:PROCESSOR_ARCHITECTURE." }
+    if (-not [Environment]::Is64BitProcess) { Deny-Installation 'A 64-bit operating system and shell process are required.' }
+    $architecture = (Get-ItemProperty -LiteralPath 'HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager\Environment' -Name PROCESSOR_ARCHITECTURE).PROCESSOR_ARCHITECTURE
+    switch ($architecture) { 'AMD64' { $rid = 'win-x64' } 'ARM64' { $rid = 'win-arm64' } default { Deny-Installation "Unsupported platform: Windows/$architecture." } }
+
+    if (-not $Given.ContainsKey('InstallDir')) { $InstallDir = Join-Path $env:LOCALAPPDATA 'Programs/opencode-mcp' }
+    if ($Given.ContainsKey('AssetDir')) { $AssetDir = Get-InstallerPath $AssetDir '-AssetDir' }
+    $install = Get-InstallerPath $InstallDir '-InstallDir'
+    $current = Join-Path $install 'current'; $command = Join-Path $current 'opencode-mcp.exe'
+    $own = Join-Path $install '.opencode-mcp'; $owner = Join-Path $own 'owner'; $record = Join-Path $own 'path.record'
+    $previous = Join-Path $own 'previous'; $staging = Join-Path $own 'staging'
+    if ($AddToPath -and $install.Contains(';')) { Deny-Installation 'PATH ownership is ambiguous: user-Path.' }
+    $created = -not (Test-Path -LiteralPath $install)
+    if (-not $created) {
+        $item = Get-Item -LiteralPath $install -Force
+        if (-not $item.PSIsContainer -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint)) { Deny-Installation "Install collision: $install." }
     }
-    $failure = $null; $code = 0; $cleanup = @()
-    try {
-        if ($Options.ContainsKey('Uninstall') -and $Options.Uninstall -and ($Options.ContainsKey('Version') -or $Options.ContainsKey('AssetDir') -or $Options.ContainsKey('AddToPath'))) { $state.Refused = $true; throw 'opencode-mcp: Uninstall accepts only the installation directory.' }
-        $state.Version = if ($Options.ContainsKey('Version')) { $Options.Version } else { $OpenCodeMcpReleaseVersion }
-        if (-not (Test-InstallerVersion $state.Version)) { $state.Refused = $true; throw 'opencode-mcp: Version must be an exact SemVer 2.0.0 value without a leading v.' }
-        if ($env:OS -cne 'Windows_NT') { $state.Refused = $true; throw "opencode-mcp: Unsupported platform: $([Environment]::OSVersion.Platform)/$env:PROCESSOR_ARCHITECTURE." }
-        if (-not [Environment]::Is64BitProcess) { $state.Refused = $true; throw 'opencode-mcp: A 64-bit operating system and shell process are required.' }
-        $architecture = (Get-ItemProperty -LiteralPath 'HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager\Environment' -Name PROCESSOR_ARCHITECTURE).PROCESSOR_ARCHITECTURE
-        switch ($architecture) {
-            'AMD64' { $state.Rid = 'win-x64' }
-            'ARM64' { $state.Rid = 'win-arm64' }
-            default { $state.Refused = $true; throw "opencode-mcp: Unsupported platform: Windows/$architecture." }
-        }
-        if (-not $Options.Uninstall) {
-            if (-not (Get-Command Get-FileHash -ErrorAction SilentlyContinue)) { $state.Refused = $true; throw 'opencode-mcp: Required command is unavailable: Get-FileHash.' }
-            if (-not $Options.ContainsKey('AssetDir') -and -not (Get-Command Invoke-WebRequest -ErrorAction SilentlyContinue)) { $state.Refused = $true; throw 'opencode-mcp: Required command is unavailable: Invoke-WebRequest.' }
-        }
-        $directory = if ($Options.ContainsKey('InstallDir')) { $Options.InstallDir } else { Join-Path $env:LOCALAPPDATA 'Programs/opencode-mcp' }
-        $state.Install = Get-InstallerPath $directory '-InstallDir'
-        $state.Private = Join-Path $state.Install '.opencode-mcp'
-        $state.Command = Join-Path $state.Install 'current/opencode-mcp.exe'
-        $state.AddPath = $Options.ContainsKey('AddToPath') -and $Options.AddToPath
-        $state.Source = if ($Options.ContainsKey('AssetDir')) { Get-InstallerPath $Options.AssetDir '-AssetDir' } else { $null }
-        if ($state.AddPath -and $state.Install.Contains(';')) { $state.Refused = $true; throw 'opencode-mcp: PATH ownership is ambiguous: user-Path.' }
-        if (Test-Path -LiteralPath $state.Install) {
-            $item = Get-Item -LiteralPath $state.Install -Force
-            if (-not $item.PSIsContainer -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint)) { $state.Refused = $true; throw "opencode-mcp: Install collision: $($state.Install)." }
-            $state.Install = Get-InstallerPath $item.FullName '-InstallDir'
-            $state.Private = Join-Path $state.Install '.opencode-mcp'
-            $state.Command = Join-Path $state.Install 'current/opencode-mcp.exe'
-        }
-        $state.Created = -not [IO.Directory]::Exists($state.Install)
-        Get-InstallerOwnership
-        if ($Options.Uninstall) { Invoke-InstallerUninstall }
+    # A folder with our owner record is ours: 'current' and '.opencode-mcp' as a whole. Without the record both are foreign.
+    $owned = [IO.File]::Exists($owner)
+    if ($owned) {
+        $lines = @([IO.File]::ReadAllLines($owner))
+        if ($lines[0] -cne 'opencode-mcp' -or $lines[1] -ine $install) { Deny-Installation "Install collision: $own." }
+        $created = $lines[2] -ceq '1'
+    } else {
+        if ((Test-Path -LiteralPath $own) -and @(Get-ChildItem -LiteralPath $own -Force).Count) { Deny-Installation "Install collision: $own." }
+        if (Test-Path -LiteralPath $current) { Deny-Installation "Install collision: $current." }
+    }
+    if ($Uninstall) {
+        if (-not $owned) { Write-InstallerMessage "No owned installation: $install" }
         else {
-            if (-not $state.Owned -and (Test-Path -LiteralPath (Join-Path $state.Install 'current'))) { $state.Refused = $true; throw "opencode-mcp: Install collision: $(Join-Path $state.Install 'current')." }
-            $resolved = @(Get-Command opencode-mcp -All -ErrorAction SilentlyContinue)
-            foreach ($command in $resolved) {
-                if (-not $state.Owned -or $command.Source -ine $state.Command) { $state.Refused = $true; throw "opencode-mcp: Install collision: $($command.Source)." }
+            $pathOwned = Test-InstallerPathOwned
+            $phase = 'uninstall'
+            Invoke-InstallerMoveAway
+            $phase = 'path'
+            if ($pathOwned) {
+                $path = Get-InstallerUserPath
+                $value = $path.Others -join ';'
+                if ($value -ceq '' -and [IO.File]::ReadAllLines($record)[1] -ceq 'absent') { $value = $null }
+                Invoke-InstallerPathWrite $value $path.Kind
             }
-            Invoke-InstallerInstall
+            $phase = 'cleanup'
+            Invoke-InstallerRemoval
+            Write-InstallerMessage "Uninstalled opencode-mcp: $install"
         }
-    } catch {
-        Write-InstallerFailure $_
-        if ($state.Refused) { $code = 2; $failure = $_.Exception.Message }
-        elseif ($state.Success -and $state.Phase -eq 'cleanup') { $code = 1; $failure = 'opencode-mcp: Cleanup failed; retained owned directory: ' + $state.Retained + '.' }
-        else { $code = 1; $failure = 'opencode-mcp: Installation failed during ' + $state.Phase + '.' }
-    } finally {
-        if ($state.Success -and -not $failure -and $state.Previous -and [IO.Directory]::Exists($state.Previous)) {
-            $cleanup += 'opencode-mcp: Cleanup failed; retained owned directory: ' + $state.Private + '.'
+    } else {
+        foreach ($name in 'Get-FileHash', 'Invoke-WebRequest') {
+            if (-not (Get-Command $name -ErrorAction SilentlyContinue)) { Deny-Installation "Required command is unavailable: $name." }
         }
-        if ($state.Private) { $cleanup += @(Invoke-InstallerCleanup) }
-        if ($state.Removing) { $cleanup += 'opencode-mcp: Cleanup failed; retained owned directory: ' + $state.Private + '.' }
+        foreach ($found in @(Get-Command opencode-mcp -All -ErrorAction SilentlyContinue)) {
+            if ($found.Source -ine $command) { Deny-Installation "Install collision: $($found.Source)." }
+        }
+        $addPath = -not (Test-InstallerPathOwned) -and $AddToPath -and (Get-InstallerUserPath).Ours -eq 0
+        $started = $true
+        [void][IO.Directory]::CreateDirectory($own)
+        if (-not $owned) { [IO.File]::WriteAllLines($owner, @('opencode-mcp', $install, [string][int]$created)) }
+        Invoke-InstallerDelete $staging
+        [void][IO.Directory]::CreateDirectory($staging)
+
+        $phase = 'download'
+        $archive = "opencode-mcp-$Version-$rid.zip"
+        $sums = Join-Path $staging 'SHA256SUMS'
+        Invoke-InstallerDownload 'SHA256SUMS' $sums
+        $entry = @([IO.File]::ReadAllLines($sums) | Where-Object { $_.EndsWith("  $archive", [StringComparison]::Ordinal) })
+        if ($entry.Count -ne 1 -or $entry[0] -cnotmatch ('\A[0-9a-f]{64}  ' + [regex]::Escape($archive) + '\z')) { Deny-Installation "Invalid checksum entry: $archive." }
+        $marker = Join-Path $current '.installed'
+        $result = 'Already installed'
+        if (-not ([IO.File]::Exists($command) -and [IO.File]::Exists($marker) -and [IO.File]::ReadAllText($marker) -ceq $entry[0])) {
+            $result = 'Installed'
+            $file = Join-Path $staging $archive; $payload = Join-Path $staging 'payload'
+            Invoke-InstallerDownload $archive $file
+            if ((Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash -ine $entry[0].Substring(0, 64)) { Deny-Installation "SHA-256 mismatch: $archive." }
+            $phase = 'staging'
+            # Windows PowerShell's Expand-Archive hides the cause when an archive with folders is damaged.
+            Add-Type -AssemblyName System.IO.Compression.FileSystem
+            [IO.Compression.ZipFile]::ExtractToDirectory($file, $payload)
+            if (-not [IO.File]::Exists((Join-Path $payload 'opencode-mcp.exe'))) { throw 'The archive has no opencode-mcp.exe.' }
+            [IO.File]::WriteAllText((Join-Path $payload '.installed'), $entry[0])
+            $phase = 'activation'
+            Invoke-InstallerMoveAway
+            try { Invoke-InstallerMove $payload $current } catch { if (Test-Path -LiteralPath $previous) { Invoke-InstallerMove $previous $current }; throw }
+        }
+        $activated = $true
+        Write-InstallerMessage "$result $Version ($rid): $command"
+        if ($addPath) {
+            # The record comes first: a record without its entry is harmless, an entry without its record would stay forever.
+            try {
+                $path = Get-InstallerUserPath
+                $before = if ($null -eq $path.Value) { 'absent' } else { 'present' }
+                [IO.File]::WriteAllLines($record, @($current, $before))
+                Invoke-InstallerPathWrite $(if ([string]::IsNullOrEmpty($path.Value)) { $current } else { $path.Value + ';' + $current }) $path.Kind
+            } catch { [IO.File]::Delete($record); Write-Verbose $_.Exception.GetBaseException().Message; Deny-Installation 'The server is installed, but PATH could not be changed.' }
+            Write-InstallerMessage 'PATH updated for future login sessions.'
+        } else { Write-InstallerMessage 'PATH unchanged.' }
     }
-    if ($cleanup.Count -gt 0 -and $code -eq 0) { $code = 1 }
-    if ($code -ne 0) {
-        $messages = @()
-        if ($failure) { $messages += $failure }
-        $messages += $cleanup
-        if ($FileInvocation) { foreach ($message in $messages) { [Console]::Error.WriteLine($message) }; exit $code }
-        try { throw ($messages -join "`n") } catch { Write-InstallerFailure $_; throw }
-    }
-    Write-InstallerMessage $state.Message
-    if ($state.PathMessage) { Write-InstallerMessage $state.PathMessage }
-    if ($FileInvocation) { exit 0 }
+} catch {
+    $cause = $_.Exception.GetBaseException(); $refused = $cause.Message.StartsWith($Prefix, [StringComparison]::Ordinal)
+    Write-Verbose ('{0}: {1}' -f $cause.GetType().FullName, ($cause.Message -replace '[\r\n]+', ' '))
+    $code = if ($refused -and -not $activated) { 2 } else { 1 }
+    $failure = @(if ($refused) { $cause.Message } else { $Prefix + "Installation failed during $phase." })
 }
-$OpenCodeMcpInstallerEntry = {
-    param([object[]]$Arguments)
-    # On 5.1 and 7, @args turns -Switch:$value into a positional value under PositionalBinding = $false.
-    # A top-level param would bind into the caller's scope under iex, so forward named metadata via the AST.
-    # Argument values stay array references, never executable text; the native binder owns validation.
-    $command = ([scriptblock]::Create('Invoke-OpenCodeMcpInstaller')).Ast.EndBlock.Statements[0].PipelineElements[0]
-    $extent = $command.Extent
-    $elements = New-Object 'Collections.Generic.List[Management.Automation.Language.CommandElementAst]'
-    $elements.Add($command.CommandElements[0].Copy())
-    for ($i = 0; $i -lt $Arguments.Count; $i++) {
+if ($started) {
+    try { if ($owned -or $activated) { Invoke-InstallerTidy } else { Invoke-InstallerRemoval } }
+    catch { Write-Verbose $_.Exception.GetBaseException().Message; $code = [Math]::Max($code, 1); $failure += $Prefix + "Cleanup failed; retained owned directory: $own." }
+}
+if ($code -ne 0 -and -not $FromFile) { throw ($failure -join "`n") }
+foreach ($line in $failure) { [Console]::Error.WriteLine($line) }
+if ($FromFile) { exit $code }
+}
+# PowerShell binds the arguments of a script text, but gives '-Switch:$value' in $args as two values. This puts those together again.
+function Invoke-OpenCodeMcpInstallerEntry([object[]]$Arguments) {
+    $pairs = @{}
+    $others = @(for ($i = 0; $i -lt $Arguments.Count; $i++) {
         $name = if ($null -ne $Arguments[$i]) { $Arguments[$i].PSObject.Properties['<CommandParameterName>'] }
-        $attached = $name -and ([string]$Arguments[$i]).EndsWith(':')
-        if ($attached) { $i++ }
-        $value = $null
-        if (-not $name -or $attached) {
-            $value = [Management.Automation.Language.IndexExpressionAst]::new($extent, [Management.Automation.Language.VariableExpressionAst]::new($extent, 'Arguments', $false), [Management.Automation.Language.ConstantExpressionAst]::new($extent, $i))
-        }
-        if ($name) { $elements.Add([Management.Automation.Language.CommandParameterAst]::new($extent, $name.Value, $value, $extent)) }
-        else { $elements.Add($value) }
-    }
-    $command = [Management.Automation.Language.CommandAst]::new($extent, $elements, [Management.Automation.Language.TokenKind]::Unknown, $null)
-    $pipeline = [Management.Automation.Language.PipelineAst]::new($extent, $command)
-    $body = [Management.Automation.Language.StatementBlockAst]::new($extent, [Management.Automation.Language.StatementAst[]]@($pipeline), $null)
-    & ([Management.Automation.Language.ScriptBlockAst]::new($extent, $null, $body, $false).GetScriptBlock())
+        if ($name -and ([string]$Arguments[$i]).EndsWith(':')) { $i++; $pairs[$name.Value] = $Arguments[$i] } else { , $Arguments[$i] }
+    })
+    Invoke-OpenCodeMcpInstaller @others @pairs
 }
-& $OpenCodeMcpInstallerEntry $args
+Invoke-OpenCodeMcpInstallerEntry $args

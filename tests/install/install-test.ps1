@@ -147,12 +147,31 @@ try {
     Write-Host '4. Upgrade: refused on Windows while the server runs, then the second version replaces the first'
     if ($windows) {
         $server = Start-Server
-        try { Assert-Refused (Invoke-Script @($options.version, $next) $second) 'Installation failed during activation' } finally { Stop-Server $server }
+        try {
+            Assert-Refused (Invoke-Script @($options.version, $next) $second) 'Installation failed during activation'
+            Assert-Refused (Invoke-Script @($options.remove)) 'Installation failed during uninstall'
+        } finally { Stop-Server $server }
         Assert ((Get-Installed) -ceq $first) 'An upgrade beside a running server changed it.'
     }
     [void](Install @($options.version, $next) $second)
     Assert ((Get-Installed) -match 'second version') 'The upgrade did not install the second version.'
     if (-not $windows) { Assert (@(Get-ChildItem "$env:HOME/.local/share/opencode-mcp/versions").Count -eq 1) 'The first version is still there.' }
+
+    Write-Host '13. After a run that was stopped halfway, the next one installs and removes the rests'
+    $own = if ($windows) { "$bin/.opencode-mcp" } else { "$env:HOME/.local/share/opencode-mcp" }
+    foreach ($name in 'staging-rest', 'versions/rest') { [void](New-Item -ItemType Directory "$own/$name"); [IO.File]::WriteAllText("$own/$name/file", 'rest') }
+    Remove-Item $command
+    [void](Install @($options.version, $next) $second)
+    Assert ((Get-Installed) -match 'second version') 'The next run did not install the server.'
+    Assert (-not (Get-ChildItem $own -Recurse -Force -Filter '*rest*')) 'The rests of the stopped run are still there.'
+
+    if (-not $windows) {
+        Write-Host '14. When the PATH cannot be changed, the script says that the server is installed'
+        chmod a-w $env:HOME
+        try { $result = Invoke-Script @($options.version, $next, $options.path) $second } finally { chmod u+w $env:HOME }
+        Assert-Refused $result 'The server is installed, but PATH could not be changed'
+        Assert ((Test-SamePath) -and (Get-Installed) -match 'second version') 'The PATH or the server changed.'
+    }
 
     foreach ($when in 'later', 'with the first installation') {
         Write-Host "5. With the PATH option ($when) a new shell finds the command, and the entries of the user stay"
