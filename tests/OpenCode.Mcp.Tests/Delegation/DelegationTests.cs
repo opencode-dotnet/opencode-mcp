@@ -185,16 +185,20 @@ public sealed partial class DelegationTests : IAsyncDisposable
 
     /// <summary>The user says "stop", so nothing of the task may work on or cost money, also not a subagent or the turn that its end would start.</summary>
     [Test]
-    public async Task Cancel_Should_Stop_The_Turn_Its_Subagents_And_Its_Jobs()
+    [Arguments("ask-user", "HOLD\nSAY part done")]
+    [Arguments("orchestrator", "CALL read {\"path\":\".env\"}\nSAY part done")]
+    public async Task Cancel_Should_Stop_The_Turn_Its_Subagents_And_Its_Jobs(string mode, string part)
     {
+        Configure("{}", mode);
+        await WriteSecretAsync();
         const string shell = """CALL shell {"command":"node -e \"setTimeout(()=>0,60000)\"","description":"build","background":true}""";
-        var subagent = new JsonObject { ["agent"] = "general", ["description"] = "part", ["prompt"] = "HOLD\nSAY part done" };
+        var subagent = new JsonObject { ["agent"] = "general", ["description"] = "part", ["prompt"] = part };
         var report = await DelegateAsync($"CALL subagent {subagent.ToJsonString()}\n{shell}\nHOLD\nSAY late", waitSeconds: 0);
         do
         {
             report = await ReadUntilAsync(report, "background");
         }
-        while (report["background"]!.AsArray().Count < 2);
+        while (report["background"]!.AsArray().Count < 2 || (mode == "orchestrator" && report["requests"] is null));
 
         report = await ReadAsync(await CallToolAsync("cancel", "session_id", (string?)report["session_id"]));
         await Assert.That((string?)report["status"]).IsEqualTo("idle");

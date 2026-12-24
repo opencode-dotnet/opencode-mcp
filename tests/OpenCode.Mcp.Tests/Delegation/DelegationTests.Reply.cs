@@ -76,6 +76,8 @@ public sealed partial class DelegationTests
     [Arguments("cautious", """{"decision":"always"}""", "`once` or `reject`")]
     [Arguments("cautious", """{"answers":{"count":1}}""", "`once` or `reject`")]
     [Arguments("cautious", """{"decision":"once","request_id":"per_other"}""", "[request_not_found]")]
+    [Arguments("cautious, too long", """{"decision":"once"}""", "[request_too_long]")]
+    [Arguments("cautious, too long", """{"decision":"reject"}""", "Sent `reject`")]
     [Arguments("cautious, a question", """{"decision":"once"}""", "Pass `answers`")]
     [Arguments("cautious, a question", """{"answers":{"count":1.5}}""", "[invalid_answer]")]
     public async Task Reply_Should_Send_Only_What_The_User_Has_Let_It(string kind, string answer, string expected)
@@ -84,13 +86,14 @@ public sealed partial class DelegationTests
         using var service = await StartServiceAsync();
         using var user = await ConnectUserAsync();
         var report = await DelegateAsync("SAY first");
-        var id = kind is "cautious" or "cautious, a question" ? (string)report["session_id"]! : await AddSessionAsync(user, "other", Launch.WorkingDirectory, isOurs: kind != "the user's");
+        var id = kind is not ("the user's" or "without the policy") ? (string)report["session_id"]! : await AddSessionAsync(user, "other", Launch.WorkingDirectory, isOurs: kind != "the user's");
         var session = user.Sessions.GetSessionClient(id);
         await session.PromptAsync(new SessionPromptRequest { Text = "HOLD\nSAY done" }, cancellationToken: _guard.Token);
         await Model.WaitUntilHeldAsync(_guard.Token);
+        var file = kind == "cautious, too long" ? new string('x', 5000) + ".env" : "first.env";
         var request = kind == "cautious, a question"
             ? (await session.CreateFormAsync(new SessionFormCreateRequest { Title = "A number", Fields = [new FormIntegerField { Key = "count", Required = true }] }, cancellationToken: _guard.Token)).Form.Id
-            : (await session.CreatePermissionAsync(new SessionPermissionCreateRequest { Action = "read", Resources = ["first.env"] }, cancellationToken: _guard.Token)).Permission.Id;
+            : (await session.CreatePermissionAsync(new SessionPermissionCreateRequest { Action = "read", Resources = [file] }, cancellationToken: _guard.Token)).Permission.Id;
         await session.CreatePermissionAsync(new SessionPermissionCreateRequest { Action = "read", Resources = ["second.env"] }, cancellationToken: _guard.Token);
 
         report = new JsonObject { ["session_id"] = id, ["requests"] = new JsonArray(new JsonObject { ["request_id"] = request }) };
@@ -121,7 +124,28 @@ public sealed partial class DelegationTests
     [Arguments("git *", "gitk", false)]
     [Arguments("src/?.txt", @"src\a.txt", true)]
     [Arguments("*.env", "a.env.example", false)]
-    public async Task IsMatch_Should_Compare_As_OpenCode_Does(string pattern, string text, bool expected) => await Assert.That(AgentReply.IsMatch(pattern, text)).IsEqualTo(expected);
+    [Arguments("git", "git\n", false)]
+    public async Task IsMatch_Should_Compare_As_OpenCode_Does(string pattern, string text, bool expected) => await Assert.That(AgentReply.IsMatch(pattern, text, ignoresCase: false)).IsEqualTo(expected);
+
+    /// <summary>The last rule that fits decides, and whether one fits depends on the system of the OpenCode. A denial on any of them must count.</summary>
+    [Test]
+    [Arguments("Secret/*", "secret/*", true)]
+    [Arguments("secret/*", "other/*", true)]
+    [Arguments("other/*", "secret/*", false)]
+    [Arguments("*", "Secret/*", false)]
+    public async Task IsForbidden_Should_Count_A_Denial_On_Any_System(string denied, string allowed, bool expected)
+    {
+        PermissionRule[] rules = [new() { Action = "edit", Resource = denied, Effect = PermissionEffect.Deny }, new() { Action = "edit", Resource = allowed, Effect = PermissionEffect.Allow }];
+        await Assert.That(AgentReply.IsForbidden(rules, "edit", ["Secret/a"])).IsEqualTo(expected);
+    }
+
+    /// <summary>The calling agent has no window that is too small, so it must see each part of a long command.</summary>
+    [Test]
+    public async Task ShowForAgent_Should_Show_Each_Part()
+    {
+        var parts = Enumerable.Range(1, 12).Select(static number => new string('x', 200 + number)).ToArray();
+        await Assert.That(DialogText.ShowForAgent("shell", parts)).IsEqualTo("shell:\n- " + string.Join("\n- ", parts));
+    }
 
     /// <summary>Answers the first request of a report.</summary>
     private async Task<CallToolResult> ReplyAsync(JsonNode report, string answer)

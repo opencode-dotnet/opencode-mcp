@@ -40,6 +40,11 @@ internal sealed record AgentReply(string RequestId, string? Decision, IDictionar
                     throw new McpException("[invalid_arguments] This is a permission request. Pass `decision`: `once` or `reject`.");
                 }
 
+                if (!isRejected && request.Text.Length > DialogText.LongestForAgent)
+                {
+                    throw new McpException("[request_too_long] The request is too long to show all of it, so you cannot allow it. Pass `reject`, or tell the user to answer in OpenCode.");
+                }
+
                 if (!isRejected && !hasPolicy)
                 {
                     throw new McpException("[policy_not_applicable] The user has set a stricter policy for this server, and this session was started without it. Pass `reject`, or tell the user to answer in OpenCode.");
@@ -80,15 +85,23 @@ internal sealed record AgentReply(string RequestId, string? Decision, IDictionar
             throw new McpException("[invalid_answer] OpenCode did not accept the answer: " + refused.Message, error);
         }
 
-        return $"Sent `{Decision ?? "answers"}` for: {request.Text}";
+        return $"Sent `{Decision ?? "answers"}` for: {DialogText.Show(request.Text, 200)}";
     }
 
-    /// <summary>Compares as OpenCode does: "*" and "?" are open, and "git *" also means "git". Upper and lower case count as the same, which at most forbids more.</summary>
-    public static bool IsMatch(string pattern, string text)
+    /// <summary>Compares as OpenCode does: "*" and "?" are open, and "git *" also means "git".</summary>
+    public static bool IsMatch(string pattern, string text, bool ignoresCase)
     {
         var expression = Regex.Escape(pattern.Replace('\\', '/')).Replace("\\*", ".*", StringComparison.Ordinal).Replace("\\?", ".", StringComparison.Ordinal);
         expression = expression.EndsWith("\\ .*", StringComparison.Ordinal) ? expression[..^4] + "( .*)?" : expression;
-        return Regex.IsMatch(text.Replace('\\', '/'), $"^{expression}$", RegexOptions.IgnoreCase | RegexOptions.Singleline | RegexOptions.CultureInvariant, TimeSpan.FromSeconds(1));
+        return Regex.IsMatch(text.Replace('\\', '/'), $@"^{expression}\z", (ignoresCase ? RegexOptions.IgnoreCase : RegexOptions.None) | RegexOptions.Singleline | RegexOptions.CultureInvariant, TimeSpan.FromSeconds(1));
+    }
+
+    /// <summary>Says whether an agent forbids a part of a request. OpenCode ignores the case on some systems, for actions and for paths each in its own way, so a denial in any way counts.</summary>
+    public static bool IsForbidden(IReadOnlyList<PermissionRule> rules, string action, IReadOnlyList<string> resources)
+    {
+        bool[] ways = [false, true];
+        return ways.Any(inAction => ways.Any(inResource => resources.Any(resource =>
+            rules.LastOrDefault(rule => IsMatch(rule.Action, action, inAction) && IsMatch(rule.Resource, resource, inResource))?.Effect == PermissionEffect.Deny)));
     }
 
     /// <summary>OpenCode puts the rules of the task before those of the subagent's own agent, and so a denial there becomes a question. The calling agent must not say yes to it.</summary>
@@ -97,7 +110,6 @@ internal sealed record AgentReply(string RequestId, string? Decision, IDictionar
         var info = (await session.GetAsync(cancellationToken: cancellationToken).ConfigureAwait(false)).Session;
         var listed = await client.Agents.ListAgentsAsync(new AgentListRequest { Location = new LocationSelector { Directory = info.Location.Directory } }, cancellationToken: cancellationToken).ConfigureAwait(false);
         // Nobody knows what an agent forbids that is not in the list.
-        return listed.Agents.FirstOrDefault(item => item.Id == info.Agent) is not { } agent
-            || request.Resources.Any(resource => agent.Permissions.LastOrDefault(rule => IsMatch(rule.Action, request.Action) && IsMatch(rule.Resource, resource))?.Effect == PermissionEffect.Deny);
+        return listed.Agents.FirstOrDefault(item => item.Id == info.Agent) is not { } agent || IsForbidden(agent.Permissions, request.Action, request.Resources);
     }
 }

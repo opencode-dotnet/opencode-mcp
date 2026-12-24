@@ -69,7 +69,8 @@ internal sealed class SessionWork(OpenCodeClient client, string sessionId, OpenR
             // A turn can start a job and end between two reads of one look, so only a second look that finds nothing is an answer.
             await LookAsync(cancellationToken).ConfigureAwait(false);
             await (step?.Invoke() ?? Task.CompletedTask).ConfigureAwait(false);
-            if (ForAgent.Count > 0)
+            // `cancel` is there to end the one who asks.
+            if (ForAgent.Count > 0 && step is null)
             {
                 return false;
             }

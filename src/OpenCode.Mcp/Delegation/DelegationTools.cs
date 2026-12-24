@@ -195,7 +195,7 @@ internal sealed class DelegationTools(OpenCodeConnection connection, ProductIden
                         : await work.WaitAsync(left, cancellationToken).ConfigureAwait(false);
                     notes.AddRange(before.Where(item => work.ForAgent.All(left => left.RequestId != item.RequestId)).Select(static item => $"Settled together with your answer: {item.Text}"));
                     var report = await SessionReport.ReadAsync(client, sessionId, work, ended, notes, time.GetUtcNow(), page, cancellationToken).ConfigureAwait(false);
-                    return stops && !ended ? report with { Next = "Something still works. Call `cancel` again, or tell the user to stop it in OpenCode." } : report;
+                    return stops && !ended ? report with { Status = "running", Requests = null, Next = "Something still works. Call `cancel` again, or tell the user to stop it in OpenCode." } : report;
                 }).ConfigureAwait(false);
             }
             catch (McpException error) when (first is null && error.InnerException is OpenCodeTransportException or ObjectDisposedException)
