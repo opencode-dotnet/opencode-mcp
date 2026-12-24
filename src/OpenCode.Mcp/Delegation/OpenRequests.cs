@@ -1,4 +1,5 @@
 using System.Text.Json;
+using ModelContextProtocol;
 using OpenCode.Mcp.Hosting.Models;
 using OpenCode.Sdk;
 using OpenCode.Sdk.Models;
@@ -8,10 +9,11 @@ namespace OpenCode.Mcp.Delegation;
 /// <summary>Brings OpenCode's permission requests and questions to an end, because each of them would hold its session for ever. Without the user nothing is allowed, except in the mode that the user has set for it.</summary>
 /// <param name="client">The client of the session's OpenCode.</param>
 /// <param name="isOurs">False for a session that the user has started. There only the user's own answer counts.</param>
-/// <param name="mode">Who answers.</param>
-/// <param name="dialog">Asks the user, or null when the call only looks.</param>
+/// <param name="interaction">Who answers.</param>
+/// <param name="dialog">Asks the user, or null in a test.</param>
+/// <param name="isLooking">Whether the call only looks and asks nobody.</param>
 /// <param name="notes">Gets a sentence for each settled one, for the calling model.</param>
-internal sealed class OpenRequests(OpenCodeClient client, bool isOurs, InteractionMode mode, UserDialog? dialog, ICollection<string> notes)
+internal sealed class OpenRequests(OpenCodeClient client, bool isOurs, Interaction interaction, UserDialog? dialog, bool isLooking, ICollection<string> notes)
 {
     /// <summary>With a message OpenCode's model goes on. Without one its turn ends.</summary>
     private const string Refusal = "Nobody has allowed this action, so the request was rejected. Continue without it.";
@@ -26,16 +28,28 @@ internal sealed class OpenRequests(OpenCodeClient client, bool isOurs, Interacti
     /// <summary>Gets what waits for the calling agent.</summary>
     public List<AgentRequest> ForAgent { get; } = [];
 
-    /// <summary>Gets whether the calling agent answers.</summary>
-    public bool IsForAgent => isOurs && mode == InteractionMode.Orchestrator;
+    /// <summary>Gets whether the calling agent answers questions.</summary>
+    public bool IsForAgent => isOurs && Resolve(interaction.Questions) == InteractionMode.Orchestrator;
 
     /// <summary>Gets whether the next dialog must come in another call. MCP clients end a call that needs something for the eleventh time, and the last question can be asked three times.</summary>
     public bool NeedsNewCall => dialog?.Shown >= 7;
 
-    private bool IsAuto => mode == InteractionMode.Auto;
+    /// <summary>Returns a request that waits for the calling agent.</summary>
+    public AgentRequest Find(string id) => ForAgent.Find(item => item.RequestId == id) ?? throw new McpException(_handled.GetValueOrDefault(id) is { } open ? "[request_not_for_you] " + open
+        : $"[request_not_found] No request with the ID '{id}' is open for you in this session. Somebody can have answered it before. `result` shows what is open.");
+
+    private InteractionMode Resolve(InteractionMode mode)
+    {
+        if (mode != InteractionMode.AskUserOrOrchestrator)
+        {
+            return mode;
+        }
+
+        return dialog?.CanAsk is true ? InteractionMode.AskUser : InteractionMode.Orchestrator;
+    }
 
     /// <summary>Says what becomes of a request that this call leaves open.</summary>
-    private string Hint => (isOurs, mode) switch
+    private string DescribeOpen(InteractionMode mode) => (isOurs, Resolve(mode)) switch
     {
         (true, InteractionMode.AskUser) => "`wait` asks the user, or refuses where this client cannot show dialogs.",
         (true, _) => "`wait` settles it by the interaction mode of the user.",
@@ -63,12 +77,12 @@ internal sealed class OpenRequests(OpenCodeClient client, bool isOurs, Interacti
                 break;
             }
 
-            await HandleAsync(request.Id, Describe(request), () => SettleAsync(session, request, cancellationToken)).ConfigureAwait(false);
+            await HandleAsync(request.Id, Describe(request), interaction.Permissions, () => SettleAsync(session, request, cancellationToken)).ConfigureAwait(false);
         }
 
         while (!NeedsNewCall && (await session.ListFormsAsync(cancellationToken: cancellationToken).ConfigureAwait(false)).Forms is var forms && TakeNew(forms, static item => item.Id) is { } form)
         {
-            await HandleAsync(form.Id, FormDialog.GetName(form), () => SettleAsync(session, form, options: null, cancellationToken)).ConfigureAwait(false);
+            await HandleAsync(form.Id, FormDialog.GetName(form), interaction.Questions, () => SettleAsync(session, form, options: null, cancellationToken)).ConfigureAwait(false);
         }
     }
 
@@ -86,7 +100,7 @@ internal sealed class OpenRequests(OpenCodeClient client, bool isOurs, Interacti
             {
                 if (!NeedsNewCall && _handled.TryAdd(form.Id, null))
                 {
-                    await HandleAsync(form.Id, FormDialog.GetName(form),
+                    await HandleAsync(form.Id, FormDialog.GetName(form), interaction.Questions,
                         () => SettleAsync(client.Sessions.GetSessionClient(form.SessionId), form, new OpenCodeRequestOptions { Location = location }, cancellationToken)).ConfigureAwait(false);
                 }
 
@@ -113,7 +127,7 @@ internal sealed class OpenRequests(OpenCodeClient client, bool isOurs, Interacti
         return next;
     }
 
-    private async Task HandleAsync(string id, string what, Func<Task<string?>> settle)
+    private async Task HandleAsync(string id, string what, InteractionMode mode, Func<Task<string?>> settle)
     {
         try
         {
@@ -123,7 +137,7 @@ internal sealed class OpenRequests(OpenCodeClient client, bool isOurs, Interacti
             }
             else if (!ForAgent.Exists(request => request.RequestId == id))
             {
-                _handled[id] = $"OpenCode waits for an answer: {what}. {Hint}";
+                _handled[id] = $"OpenCode waits for an answer: {what}. {DescribeOpen(mode)}";
             }
         }
         catch (OpenCodeApiException error) when (error.Error is PermissionNotFoundError or FormNotFoundError or FormAlreadySettledError)
@@ -137,7 +151,8 @@ internal sealed class OpenRequests(OpenCodeClient client, bool isOurs, Interacti
     {
         // OpenCode's own `--auto` refuses a request that is marked as required, too. Only a person may allow it.
         var isRequired = request.Metadata?.TryGetValue("required", out var required) is true && required.ValueKind == JsonValueKind.True;
-        if (IsForAgent && !isRequired)
+        var mode = Resolve(interaction.Permissions);
+        if (isOurs && mode == InteractionMode.Orchestrator && !isRequired)
         {
             // The call that waits is in the newest answer. When it is not there, nobody knows what it does.
             var newest = await session.ListMessagesAsync(new SessionMessageListRequest { Limit = 10 }, cancellationToken: cancellationToken).ConfigureAwait(false);
@@ -147,7 +162,7 @@ internal sealed class OpenRequests(OpenCodeClient client, bool isOurs, Interacti
             return null;
         }
 
-        if (dialog is null)
+        if (isLooking || dialog is null)
         {
             return null;
         }
@@ -159,7 +174,7 @@ internal sealed class OpenRequests(OpenCodeClient client, bool isOurs, Interacti
         }
 
         var isAnswered = answer is not null;
-        var isApproved = IsAuto && !isRequired && !await AgentReply.IsForbiddenAsync(client, session, request, cancellationToken).ConfigureAwait(false);
+        var isApproved = mode == InteractionMode.Auto && !isRequired && !await AgentReply.IsForbiddenAsync(client, session, request, cancellationToken).ConfigureAwait(false);
         answer ??= isApproved ? new SessionPermissionReplyRequest { Decision = PermissionReply.Once } : new SessionPermissionReplyRequest { Decision = PermissionReply.Reject, Message = Refusal };
         await session.ReplyToPermissionAsync(request.Id, answer, cancellationToken: cancellationToken).ConfigureAwait(false);
         return (isApproved, answer.Decision == PermissionReply.Reject) switch
@@ -175,14 +190,20 @@ internal sealed class OpenRequests(OpenCodeClient client, bool isOurs, Interacti
     /// <summary>Returns what has become of the question, or null when it stays open.</summary>
     private async Task<string?> SettleAsync(SessionClient session, FormInfo form, OpenCodeRequestOptions? options, CancellationToken cancellationToken)
     {
-        if (IsForAgent && FormDialog.Create(form) is { } fields)
+        // The user sees a dialog where that is possible, and the calling agent can also get a question that is too long for one. That of an MCP server can belong to other work.
+        var schema = FormDialog.Create(form);
+        if ((IsForAgent || (isOurs && schema is null && options is null && interaction.Questions == InteractionMode.AskUserOrOrchestrator)) && FormDialog.Create(form, isForAgent: true) is { } fields)
         {
             var name = FormDialog.ReadText(form.Metadata, "server") is { } server ? $"The MCP server `{DialogText.Show(server, 60)}` asks: " : "";
-            ForAgent.Add(new AgentRequest(form.Id, "question", name + DialogText.Show(FormDialog.ReadText(form.Metadata, "message") ?? form.Title, AgentRequest.LongestText), fields) { Form = form, Options = options });
-            return null;
+            var asked = new AgentRequest(form.Id, "question", name + DialogText.Show(FormDialog.ReadText(form.Metadata, "message") ?? form.Title, AgentRequest.LongestText), fields) { Form = form, Options = options };
+            if (asked.Size <= 2 * AgentRequest.LongestText)
+            {
+                ForAgent.Add(asked);
+                return null;
+            }
         }
 
-        if (dialog is null)
+        if (isLooking || dialog is null)
         {
             return null;
         }
@@ -190,7 +211,7 @@ internal sealed class OpenRequests(OpenCodeClient client, bool isOurs, Interacti
         string? reason = null;
         var given = new List<string>();
         // A client can answer by itself, and then the same wrong answer would come for ever.
-        while (mode == InteractionMode.AskUser && given.Count < 3 && given.Distinct(StringComparer.Ordinal).Count() == given.Count && dialog.CanAsk && FormDialog.Create(form) is { } schema && await dialog.AskAsync(form, schema, reason, cancellationToken).ConfigureAwait(false) is { } answer)
+        while (Resolve(interaction.Questions) == InteractionMode.AskUser && given.Count < 3 && given.Distinct(StringComparer.Ordinal).Count() == given.Count && dialog.CanAsk && schema is not null && await dialog.AskAsync(form, schema, reason, cancellationToken).ConfigureAwait(false) is { } answer)
         {
             if (answer.Count == 0)
             {

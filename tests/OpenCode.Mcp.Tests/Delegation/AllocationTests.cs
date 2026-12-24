@@ -27,7 +27,7 @@ public sealed class AllocationTests
         await using var server = new OpenCodeConnectionTests.OwnOpenCode(requests);
         await using var connection = new OpenCodeConnectionTests.Connection(server);
         var time = new NoTime();
-        var measured = Count(tool, requests, new DelegationTools(connection, new ProductIdentity(), InteractionMode.Orchestrator, SessionPolicy.Inherit, new LostCalls(time), time));
+        var measured = Count(tool, requests, new DelegationTools(connection, new ProductIdentity(), new Interaction(InteractionMode.Orchestrator, InteractionMode.Orchestrator), SessionPolicy.Inherit, new LostCalls(time), time));
 
         await Assert.That(Math.Abs(measured - recorded) * 100).IsLessThanOrEqualTo(recorded * TolerancePercent).Because(string.Create(CultureInfo.InvariantCulture, $"`{tool}` allocates {measured} bytes, and {recorded} are recorded"));
     }
@@ -46,8 +46,8 @@ public sealed class AllocationTests
             {
                 "delegate" => tools.DelegateAsync(null!, "Repair the test.", "/work", waitSeconds: 0),
                 "wait" => tools.WaitAsync(null!, FinishedAtOnce.Session, waitSeconds: 0),
-                "reply" => tools.ReplyAsync(FinishedAtOnce.Session, "per_1", "once"),
-                _ => tools.ReadAsync(FinishedAtOnce.Session),
+                "reply" => tools.ReplyAsync(null!, FinishedAtOnce.Session, "per_1", "once"),
+                _ => tools.ReadAsync(null!, FinishedAtOnce.Session),
             };
             least = Math.Min(least, GC.GetAllocatedBytesForCurrentThread() - before);
             if (!call.IsCompletedSuccessfully)

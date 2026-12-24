@@ -17,6 +17,10 @@ internal sealed record AgentRequest(string RequestId, string Kind, string Text, 
     /// <summary>What the text of one request can have at most.</summary>
     public const int LongestText = 12_000;
 
+    /// <summary>Gets how much the request takes in a result.</summary>
+    [JsonIgnore]
+    public int Size => JsonSerializer.SerializeToUtf8Bytes(this, DelegationJson.Default.AgentRequest).Length;
+
     /// <summary>Gets whether the text does not show everything. Then the calling agent cannot allow it.</summary>
     [JsonIgnore]
     public bool IsCut { get; init; }

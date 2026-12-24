@@ -1,5 +1,4 @@
 using System.Globalization;
-using System.Text.Json;
 using OpenCode.Sdk;
 using OpenCode.Sdk.Models;
 
@@ -63,7 +62,7 @@ internal sealed record SessionReport(string SessionId, string Directory, string 
 
         if (!ended && work.ForAgent.Count > 0)
         {
-            var shown = work.ForAgent.TakeWhile((_, index) => index == 0 || work.ForAgent.Take(index + 1).Sum(static request => JsonSerializer.SerializeToUtf8Bytes(request, DelegationJson.Default.AgentRequest).Length) <= 2 * AgentRequest.LongestText).ToArray();
+            var shown = work.ForAgent.TakeWhile((_, index) => index == 0 || work.ForAgent.Take(index + 1).Sum(static request => request.Size) <= 2 * AgentRequest.LongestText).ToArray();
             if (shown.Length < work.ForAgent.Count)
             {
                 all.Add(string.Create(CultureInfo.InvariantCulture, $"More open requests: {work.ForAgent.Count - shown.Length}. Look at `requests` again after each `reply`."));

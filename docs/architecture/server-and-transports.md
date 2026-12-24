@@ -176,12 +176,15 @@ SDK's source or internals. The code is in `src/OpenCode.Mcp/Delegation/`. These 
   both with each new OpenCode version). A shell that runs is in the list of shells, and a subagent that runs is active. A
   job without that sign for 15 seconds does not count, and `notes` names it. Code mode, images and videos give no sign,
   so they always count.
-- **Who answers OpenCode** (`OpenRequests`, `UserDialog`). The user sets `--interaction-mode ask-user`, the default, `orchestrator` or `auto`. It is never an input of a tool. A wrong value ends the
-  start like a wrong transport; `ask-user-or-orchestrator` is refused too until it exists. `result` and `cancel` answer nothing.
+- **Who answers OpenCode** (`OpenRequests`, `UserDialog`). The user sets `--interaction-mode ask-user`, the default, `orchestrator`, `ask-user-or-orchestrator` or `auto`. `--permission-mode` and `--question-mode` take the same values and win for their kind. None is
+  ever an input of a tool. A wrong value ends the start like a wrong transport. `result` and `cancel` answer nothing.
   - **`ask-user`:** `delegate` and `wait` ask in a dialog of the MCP client (`ElicitAsync`), one after the other. The call waits as long as the dialog is open, also longer than
     `wait_seconds`. Only "accept" together with an offered decision allows something. A closed dialog, or a client without dialogs, refuses with a message in a session that `delegate`
     has started. In a session of the user, also a copy that the user has made of one of ours, it sends nothing, because `claude -p` closes each dialog by itself. When the client gives up on the call, nothing is sent, and
     the next `wait` asks again.
+  - **`ask-user-or-orchestrator`:** as `ask-user` where the client says that it can show dialogs, and as `orchestrator` elsewhere. A dialog that is closed or fails is a no, as in OpenCode's own editor connection, and the
+    calling agent is not asked then. It also gets a question of the task that is too long for a dialog. OpenCode's
+    editor connection cancels such a question; we differ, because the calling agent can still answer it and the question would be lost. A question with hidden fields, or with fields that depend on others, is cancelled in every mode.
   - **`auto`:** as OpenCode's own `run --auto`, in sessions that `delegate` has started: `once` for each request, a refusal for one that is marked as `required`. `notes` names each.
     One difference: OpenCode ends its run at a question that is not from its question tool. Here the question is cancelled with a message and the task goes on, because the calling
     agent can do something with a finished task and the note.

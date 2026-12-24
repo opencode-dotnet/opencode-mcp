@@ -203,6 +203,8 @@ With `--interaction-mode orchestrator` your agent answers OpenCode's permission 
 - **It never gets** what only a person may allow. It does not get a question that seems to ask for a secret either, but that goes by words such as "password" and can miss one. OpenCode goes on without them, and the report says so.
 - **Together with `--session-policy cautious`,** your agent is asked before a shell command or a change of a file, and not you. What you have saved with "Always" is not asked again.
 - **In sessions that you have started yourself** it answers nothing. You answer there.
+- **"Ask me where my client can show it, otherwise my agent"** is `--interaction-mode ask-user-or-orchestrator`. A dialog that you close is a no, and your agent is not asked then. `claude -p` closes each dialog by itself, so use `orchestrator` there.
+- **Permissions and questions can have different modes.** `--permission-mode` and `--question-mode` take the same values and win over `--interaction-mode`. With `--question-mode orchestrator`, for example, you decide what OpenCode may do, and your agent answers what it wants to know.
 
 ### A workflow without questions
 

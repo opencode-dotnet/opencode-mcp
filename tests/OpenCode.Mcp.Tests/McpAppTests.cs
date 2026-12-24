@@ -71,15 +71,17 @@ public sealed class McpAppTests
     [Test]
     [Arguments(McpTransport.Stdio, InteractionMode.AskUser, new[] { "bootstrap_ping", "cancel", "catalog", "delegate", "result", "sessions", "wait" })]
     [Arguments(McpTransport.Stdio, InteractionMode.Orchestrator, new[] { "bootstrap_ping", "cancel", "catalog", "delegate", "reply", "result", "sessions", "wait" })]
+    [Arguments(McpTransport.Stdio, InteractionMode.AskUserOrOrchestrator, new[] { "bootstrap_ping", "cancel", "catalog", "delegate", "reply", "result", "sessions", "wait" })]
     [Arguments(McpTransport.Http, InteractionMode.AskUser, new[] { "bootstrap_ping" })]
     public async Task Configure_Should_Register_Only_The_Tools_That_Work_When_Transport_Is_Selected(McpTransport mode, InteractionMode interaction, string[] expected)
     {
         var builder = new McpHostBuilder().Build();
-        McpApp.Configure(builder, mode, interactionMode: interaction);
+        McpApp.Configure(builder, mode, interaction: new Interaction(InteractionMode.AskUser, interaction));
         using var services = builder.Services.BuildServiceProvider();
         var options = services.GetRequiredService<IOptions<McpServerOptions>>().Value;
         var tools = options.ToolCollection;
         Assert.NotNull(tools);
+        await Assert.That(options.ServerInstructions?.Contains("Permission requests: the user answers", StringComparison.Ordinal) is true).IsEqualTo(interaction != InteractionMode.AskUser);
 
         await Assert.That(tools.Select(static tool => tool.ProtocolTool.Name))
             .IsEquivalentTo(expected);

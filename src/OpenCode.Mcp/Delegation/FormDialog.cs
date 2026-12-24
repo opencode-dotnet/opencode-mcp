@@ -17,15 +17,15 @@ internal static partial class FormDialog
     /// <summary>Names a question in a note. OpenCode's own question tool calls each one "Questions", so its fields say more.</summary>
     public static string GetName(FormInfo form) => DialogText.Show(ReadText(form.Metadata, "kind") == "question" ? string.Join("; ", form.Fields.Select(static field => field.Title ?? field.Key)) : form.Title, 200);
 
-    /// <summary>Creates the fields of the dialog. Returns null for a question that a dialog cannot show, or that asks for a secret.</summary>
-    public static ElicitRequestParams.RequestSchema? Create(FormInfo form)
+    /// <summary>Creates the fields of the dialog. Returns null for a question that a dialog cannot show, or that asks for a secret. The calling agent can read a longer one.</summary>
+    public static ElicitRequestParams.RequestSchema? Create(FormInfo form, bool isForAgent = false)
     {
         var schema = new ElicitRequestParams.RequestSchema { Required = [] };
         foreach (var field in form.Fields)
         {
             // An MCP server can name the secret only in the message of the whole question.
-            var (definition, isRequired, canType) = Convert(field, [form.Title, ReadText(form.Metadata, "message")]);
-            if (definition is null || field.Key is not { } key || schema.Properties.Count >= 10 || !schema.Properties.TryAdd(key, definition))
+            var (definition, isRequired, canType) = Convert(field, [form.Title, ReadText(form.Metadata, "message")], isForAgent ? int.MaxValue : 30);
+            if (definition is null || field.Key is not { } key || schema.Properties.Count >= (isForAgent ? int.MaxValue : 10) || !schema.Properties.TryAdd(key, definition))
             {
                 return null;
             }
@@ -76,11 +76,11 @@ internal static partial class FormDialog
     }
 
     /// <summary>Says how to show a field, whether it needs an answer, and whether the user can type an own one beside the choices.</summary>
-    private static (ElicitRequestParams.PrimitiveSchemaDefinition? Definition, bool IsRequired, bool CanType) Convert(IFormField field, string?[] about) => field switch
+    private static (ElicitRequestParams.PrimitiveSchemaDefinition? Definition, bool IsRequired, bool CanType) Convert(IFormField field, string?[] about, int mostOptions) => field switch
     {
-        FormStringField { Hidden: not true, When: null or [], Options: { Count: > 0 and <= 30 } options } choice =>
+        FormStringField { Hidden: not true, When: null or [], Options: { Count: > 0 } options } choice when options.Count <= mostOptions =>
             (new ElicitRequestParams.TitledSingleSelectEnumSchema { OneOf = Convert(options) }, choice.Required is true, choice.Custom is true && !IsSecret(field, [.. about, .. options.Select(static option => option.Label)])),
-        FormMultiselectField { Hidden: not true, When: null or [], Options: { Count: > 0 and <= 30 } options } choice =>
+        FormMultiselectField { Hidden: not true, When: null or [], Options: { Count: > 0 } options } choice when options.Count <= mostOptions =>
             (new ElicitRequestParams.TitledMultiSelectEnumSchema { Items = new() { AnyOf = Convert(options) } }, choice.Required is true, choice.Custom is true && !IsSecret(field, [.. about, .. options.Select(static option => option.Label)])),
         FormBooleanField { Hidden: not true, When: null or [] } flag => (new ElicitRequestParams.BooleanSchema { Default = flag.Default }, flag.Required is true, false),
         _ when IsSecret(field, about) => default,
