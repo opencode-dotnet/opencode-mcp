@@ -55,7 +55,7 @@ internal sealed record AgentRequest(string RequestId, string Kind, string Text, 
                 && files.EnumerateArray().All(static file => file.TryGetProperty("patch", out _) && !file.TryGetProperty("more", out _)); // It marks a list that OpenCode has not finished.
             text += isKnown ? string.Concat(files.EnumerateArray().SelectMany(static file => $"\n{file.GetProperty("file")} ({file.GetProperty("status")})\n{file.GetProperty("patch")}".Split('\n')).Select(static line => "\n" + ShowAll(line))) : "";
             // The change stands under the new name.
-            text += isKnown && request.Resources.Count > files.GetArrayLength() ? "\nA file is moved: the old one is deleted." : "";
+            text += isKnown ? string.Concat(request.Resources.Except(files.EnumerateArray().Select(static file => file.GetProperty("file").ToString()), StringComparer.Ordinal).Select(static old => $"\nA file is moved: {ShowAll(old)} is deleted.")) : "";
         }
         else if (input is not null)
         {

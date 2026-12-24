@@ -150,9 +150,9 @@ public sealed partial class DelegationTests
         await Assert.That(known.Text).IsEqualTo("shop_order:\n- " + string.Join("\n- ", parts) + "\n- a \u23CE - b\nin /shop\ninput: {\"amount\":999}");
         await Assert.That(known.IsCut).IsFalse();
         await Assert.That(AgentRequest.Create(request, "/shop", call: null).IsCut).IsTrue().Because("nobody knows the inputs");
-        var files = JsonElement.Parse("""[{"file":"new","status":"modified","patch":"+x"}]""");
+        var files = JsonElement.Parse("""[{"file":"new","status":"modified","patch":"+x"},{"file":"new","status":"modified","patch":"+y"}]""");
         var moved = AgentRequest.Create(request with { Action = "edit", Resources = ["old", "new"], Metadata = new Dictionary<string, JsonElement>(StringComparer.Ordinal) { ["files"] = files } }, "/shop", call: null);
-        await Assert.That(moved.Text).IsEqualTo("edit:\n- old\n- new\nin /shop\n\nnew (modified)\n+x\nA file is moved: the old one is deleted.");
+        await Assert.That(moved.Text).IsEqualTo("edit:\n- old\n- new\nin /shop\n\nnew (modified)\n+x\n\nnew (modified)\n+y\nA file is moved: old is deleted.");
     }
 
     /// <summary>A long file is not checked line by line, so the calling agent must not allow it. OpenCode's model learns that smaller steps work. All requests together must fit into a result.</summary>
