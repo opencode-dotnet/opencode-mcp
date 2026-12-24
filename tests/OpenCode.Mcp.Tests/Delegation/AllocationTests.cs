@@ -20,7 +20,7 @@ public sealed class AllocationTests
     [Arguments("wait", 46_512)]
     [Arguments("delegate", 57_312)]
     [Arguments("result", 51_456)]
-    [Arguments("reply", 340_576)]
+    [Arguments("reply", 231_416)]
     public async Task Each_Tool_Should_Allocate_What_Is_Recorded(string tool, long recorded)
     {
         using var requests = new FinishedAtOnce { IsBusy = tool != "result", Asks = tool == "reply" };
