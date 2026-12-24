@@ -20,7 +20,8 @@ internal static partial class FormDialog
         var schema = new ElicitRequestParams.RequestSchema { Required = [] };
         foreach (var field in form.Fields)
         {
-            var (definition, isRequired, canType) = Convert(field);
+            // An MCP server can name the secret only in the message of the whole question.
+            var (definition, isRequired, canType) = Convert(field, [form.Title, ReadText(form.Metadata, "message")]);
             if (definition is null || field.Key is not { } key || schema.Properties.Count >= 10 || !schema.Properties.TryAdd(key, definition))
             {
                 return null;
@@ -72,14 +73,14 @@ internal static partial class FormDialog
     }
 
     /// <summary>Says how to show a field, whether it needs an answer, and whether the user can type an own one beside the choices.</summary>
-    private static (ElicitRequestParams.PrimitiveSchemaDefinition? Definition, bool IsRequired, bool CanType) Convert(IFormField field) => field switch
+    private static (ElicitRequestParams.PrimitiveSchemaDefinition? Definition, bool IsRequired, bool CanType) Convert(IFormField field, string?[] about) => field switch
     {
         FormStringField { Hidden: not true, When: null or [], Options: { Count: > 0 and <= 30 } options } choice =>
-            (new ElicitRequestParams.TitledSingleSelectEnumSchema { OneOf = Convert(options) }, choice.Required is true, choice.Custom is true && !IsSecret(field, options)),
+            (new ElicitRequestParams.TitledSingleSelectEnumSchema { OneOf = Convert(options) }, choice.Required is true, choice.Custom is true && !IsSecret(field, [.. about, .. options.Select(static option => option.Label)])),
         FormMultiselectField { Hidden: not true, When: null or [], Options: { Count: > 0 and <= 30 } options } choice =>
-            (new ElicitRequestParams.TitledMultiSelectEnumSchema { Items = new() { AnyOf = Convert(options) } }, choice.Required is true, choice.Custom is true && !IsSecret(field, options)),
+            (new ElicitRequestParams.TitledMultiSelectEnumSchema { Items = new() { AnyOf = Convert(options) } }, choice.Required is true, choice.Custom is true && !IsSecret(field, [.. about, .. options.Select(static option => option.Label)])),
         FormBooleanField { Hidden: not true, When: null or [] } flag => (new ElicitRequestParams.BooleanSchema { Default = flag.Default }, flag.Required is true, false),
-        _ when IsSecret(field, []) => default,
+        _ when IsSecret(field, about) => default,
         FormStringField { Hidden: not true, When: null or [], Options: null or [] } text => (new ElicitRequestParams.StringSchema(), text.Required is true, false),
         FormNumberField { Hidden: not true, When: null or [] } number => (new ElicitRequestParams.NumberSchema { Default = number.Default }, number.Required is true, false),
         FormIntegerField { Hidden: not true, When: null or [] } number => (new ElicitRequestParams.NumberSchema { Type = "integer", Default = number.Default }, number.Required is true, false),
@@ -90,8 +91,8 @@ internal static partial class FormDialog
         [.. options.Select(static option => new ElicitRequestParams.EnumSchemaOption { Const = option.Value, Title = DialogText.Show(option.Description is null ? option.Label : $"{option.Label}: {option.Description}", 150) })];
 
     /// <summary>An MCP dialog must not ask for a secret. A choice cannot carry one, but a typed answer can. The words are those of OpenCode's own editor connection.</summary>
-    private static bool IsSecret(IFormField field, IReadOnlyList<FormOption> options) =>
-        new[] { field.Key, field.Title, field.Description }.Concat(options.Select(static option => option.Label)).Any(static text => text is not null && Secret().IsMatch(text));
+    private static bool IsSecret(IFormField field, IEnumerable<string?> about) =>
+        about.Concat([field.Key, field.Title, field.Description]).Any(static text => text is not null && Secret().IsMatch(text));
 
     [GeneratedRegex("password|passphrase|secret|token|api[_ -]?key|credential|private[_ -]?key", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, matchTimeoutMilliseconds: 1000)]
     private static partial Regex Secret();

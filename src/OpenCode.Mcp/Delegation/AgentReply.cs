@@ -28,7 +28,7 @@ internal sealed record AgentReply(string RequestId, string? Decision, IDictionar
         }
 
         var request = open.FirstOrDefault(item => item.RequestId == RequestId)
-            ?? throw new McpException($"[request_not_found] Nothing with the ID '{RequestId}' waits for you in this session. It can be answered already. `result` shows what is open.");
+            ?? throw new McpException($"[request_not_found] No request with the ID '{RequestId}' is open for you in this session. Somebody can have answered it before. `result` shows what is open.");
         var isRejected = Decision == PermissionReply.Values.Reject;
         var session = client.Sessions.GetSessionClient(request.Permission?.SessionId ?? request.Form!.SessionId);
         try
@@ -47,15 +47,15 @@ internal sealed record AgentReply(string RequestId, string? Decision, IDictionar
 
                 if (!isRejected && request.IsCut)
                 {
-                    throw new McpException("[request_not_shown] You have not seen all of this request, so you cannot allow it. Pass `reject`, and OpenCode can do it in smaller steps, or tell the user to answer in OpenCode.");
+                    throw new McpException("[request_not_shown] This request is not complete, so you cannot allow it. Pass `decision`: `reject`, or tell the user to answer in OpenCode.");
                 }
 
                 if (!isRejected && permission.SessionId != root.Id && await IsForbiddenAsync(client, session, permission, cancellationToken).ConfigureAwait(false))
                 {
-                    throw new McpException("[forbidden_by_user] The permissions of the subagent that asks forbid this action. Pass `reject`, or tell the user to answer in OpenCode.");
+                    throw new McpException("[forbidden_by_user] The rules of the subagent that asks forbid this action, or nobody can read them. Pass `decision`: `reject`, or tell the user to answer in OpenCode.");
                 }
 
-                var refusal = request.IsCut ? "The agent that gave you the task cannot check all of this. Do it in smaller steps, for example a long file in parts, and call a tool directly and not from a script."
+                var refusal = request.IsCut ? "The agent that gave you the task could not see all of this, so it is refused. Do not repeat it unchanged. If you can, make a large change in parts, or call the tool directly and not from a script. Otherwise continue without it."
                     : "The agent that gave you the task did not allow this action. Continue without it.";
                 await session.ReplyToPermissionAsync(RequestId, new SessionPermissionReplyRequest
                 {
@@ -65,7 +65,7 @@ internal sealed record AgentReply(string RequestId, string? Decision, IDictionar
             }
             else if (isRejected && Answers is null)
             {
-                await session.CancelFormAsync(RequestId, new SessionFormCancelRequest { Message = Message ?? "The agent that gave you the task did not answer. Continue without an answer; make reasonable assumptions and state them." },
+                await session.CancelFormAsync(RequestId, new SessionFormCancelRequest { Message = Message ?? "The agent that gave you the task did not answer. Continue where you can, and state your assumptions. Do not assume that something is allowed, and do not invent a secret." },
                     request.Options, cancellationToken).ConfigureAwait(false);
             }
             else if (Decision is null && Answers is not null)
@@ -79,7 +79,7 @@ internal sealed record AgentReply(string RequestId, string? Decision, IDictionar
         }
         catch (OpenCodeApiException error) when (error.Error is PermissionNotFoundError or FormNotFoundError or FormAlreadySettledError)
         {
-            return $"Settled before your answer, together with another request or by the user in OpenCode: {request.Text}";
+            return $"This was no longer open, and your answer was not used: {request.Text}";
         }
         catch (OpenCodeApiException error) when (error.Error is FormInvalidAnswerError refused)
         {

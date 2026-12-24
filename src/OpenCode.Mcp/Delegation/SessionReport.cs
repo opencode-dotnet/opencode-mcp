@@ -66,10 +66,10 @@ internal sealed record SessionReport(string SessionId, string Directory, string 
             var shown = work.ForAgent.TakeWhile((_, index) => index == 0 || work.ForAgent.Take(index + 1).Sum(static request => JsonSerializer.SerializeToUtf8Bytes(request, DelegationJson.Default.AgentRequest).Length) <= 2 * AgentRequest.LongestText).ToArray();
             if (shown.Length < work.ForAgent.Count)
             {
-                all.Add(string.Create(CultureInfo.InvariantCulture, $"More requests that wait: {work.ForAgent.Count - shown.Length}. They come when these are answered."));
+                all.Add(string.Create(CultureInfo.InvariantCulture, $"More open requests: {work.ForAgent.Count - shown.Length}. Look at `requests` again after each `reply`."));
             }
 
-            report = report with { Status = "input_required", Requests = shown, Next = "OpenCode waits for you. Answer each of `requests` with `reply`, then call `wait`." };
+            report = report with { Status = "input_required", Requests = shown, Next = "OpenCode waits for you. Answer one of `requests` with `reply`, then do what `next` says in the new result." };
         }
 
         report = report with { Changes = await ReadChangesAsync(session, promptId, all, cancellationToken).ConfigureAwait(false) };

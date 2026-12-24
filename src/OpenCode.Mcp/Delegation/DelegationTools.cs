@@ -193,7 +193,7 @@ internal sealed class DelegationTools(OpenCodeConnection connection, ProductIden
                     var ended = stops
                         ? await new SessionCancellation(client, work, TaskStart.Mark, notes).StopAsync(sessionId, left, cancellationToken).ConfigureAwait(false)
                         : await work.WaitAsync(left, cancellationToken).ConfigureAwait(false);
-                    notes.AddRange(before.Where(item => work.ForAgent.All(left => left.RequestId != item.RequestId)).Select(static item => $"Settled together with your answer: {DialogText.Show(item.Text, 200)}"));
+                    notes.AddRange(before.Where(item => work.ForAgent.All(left => left.RequestId != item.RequestId)).Select(static item => $"No longer open after your answer: {DialogText.Show(item.Text, 200)}"));
                     var report = await SessionReport.ReadAsync(client, sessionId, work, ended, notes, time.GetUtcNow(), page, cancellationToken).ConfigureAwait(false);
                     return stops && !ended ? report with { Status = "running", Requests = null, Next = "Something still works. Call `cancel` again, or tell the user to stop it in OpenCode." } : report;
                 }).ConfigureAwait(false);

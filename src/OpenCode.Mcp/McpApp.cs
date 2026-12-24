@@ -20,7 +20,7 @@ public static class McpApp
     private const string UserAnswers = " The user answers its permission requests and questions in dialogs during `delegate` and `wait`. Where this client cannot show dialogs, they are "
         + "refused, and `notes` says which.";
 
-    private const string AgentAnswers = " You answer its permission requests and questions: `delegate` and `wait` return `input_required`, and `reply` answers. Approve only what the user allowed.";
+    private const string AgentAnswers = " When `delegate` or `wait` returns `input_required`, answer OpenCode's requests with `reply`. Approve only what the user allowed.";
 
     /// <summary>Constructs the launcher and forwards caller replacements to each host's composition.</summary>
     /// <param name="errors">The caller-owned selection diagnostic writer.</param>

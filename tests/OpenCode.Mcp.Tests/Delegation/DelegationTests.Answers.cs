@@ -377,11 +377,12 @@ public sealed partial class DelegationTests
     /// </summary>
     [Test]
     [Arguments("ours")]
+    [Arguments("ours", "ask-user")]
     [Arguments("the user's")]
     [Arguments("the user's copy")]
-    public async Task Wait_Should_Not_Approve_In_The_Auto_Mode_What_Only_The_User_Can(string kind)
+    public async Task Wait_Should_Not_Approve_In_The_Auto_Mode_What_Only_The_User_Can(string kind, string mode = "auto")
     {
-        Configure("{}", "auto");
+        Configure("{}", mode);
         using var service = await StartServiceAsync();
         using var user = await ConnectUserAsync();
         var isOurs = kind == "ours";

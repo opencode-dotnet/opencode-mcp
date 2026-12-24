@@ -163,7 +163,7 @@ internal sealed class OpenRequests(OpenCodeClient client, bool isOurs, Interacti
         {
             (true, _) => "Approved without asking, by the interaction mode of the user",
             (_, true) when isAnswered => "Refused by the user",
-            (_, true) when mode != InteractionMode.AskUser => "Refused, because only a person may allow it",
+            (_, true) when isRequired || mode != InteractionMode.AskUser => "Refused, because only a person may allow it",
             (_, true) => "Refused, because nobody answered. The user can allow it in OpenCode's configuration, or let you answer with `--interaction-mode orchestrator`",
             _ => "Allowed by the user",
         };

@@ -45,7 +45,8 @@ public sealed partial class DelegationTests
         await Model.WaitUntilHeldAsync(_guard.Token);
         var session = user.Sessions.GetSessionClient((string)report["session_id"]!);
         await AskForSecretFileAsync(session, isRequired: true);
-        await session.CreateFormAsync(new SessionFormCreateRequest { Title = "The password", Fields = [new FormStringField { Key = "password" }] }, cancellationToken: _guard.Token);
+        await session.CreateFormAsync(new SessionFormCreateRequest { Title = "The password", Fields = [new FormStringField { Key = "value" }] }, cancellationToken: _guard.Token);
+        await session.CreateFormAsync(new SessionFormCreateRequest { Title = "Input", Metadata = new Dictionary<string, JsonElement>(StringComparer.Ordinal) { ["message"] = JsonElement.Parse("\"Enter your password\"") }, Fields = [new FormStringField { Key = "value" }] }, cancellationToken: _guard.Token);
         report = await WaitAsync(report, waitSeconds: 0);
 
         await Assert.That(report["requests"]).IsNull();
@@ -75,7 +76,7 @@ public sealed partial class DelegationTests
     [Arguments("without the policy", """{"decision":"once"}""", "[policy_not_applicable]")]
     [Arguments("without the policy", """{"decision":"reject"}""", "Sent `reject`")]
     [Arguments("cautious", """{"decision":"once"}""", "[request_not_shown]")]
-    [Arguments("cautious", """{"decision":"reject"}""", "Settled together with your answer: read: second.env")]
+    [Arguments("cautious", """{"decision":"reject"}""", "No longer open after your answer: read: second.env")]
     [Arguments("cautious", """{"decision":"always"}""", "`once` or `reject`")]
     [Arguments("cautious", """{"answers":{"count":1}}""", "`once` or `reject`")]
     [Arguments("cautious", """{"decision":"once","request_id":"per_other"}""", "[request_not_found]")]
@@ -156,7 +157,7 @@ public sealed partial class DelegationTests
         await Assert.That(AgentRequest.Create(request with { Action = "edit", Metadata = empty }, "/shop", call: null).IsCut).IsTrue().Because("no change is shown");
         var files = JsonElement.Parse("""[{"file":"new","status":"modified","patch":"+x"},{"file":"new","status":"modified","patch":"+y"}]""");
         var moved = AgentRequest.Create(request with { Action = "edit", Resources = ["old", "new"], Metadata = new Dictionary<string, JsonElement>(StringComparer.Ordinal) { ["files"] = files } }, "/shop", call: null);
-        await Assert.That(moved.Text).IsEqualTo("edit:\n- old\n- new\nin /shop\n\nnew (modified)\n+x\n\nnew (modified)\n+y\nA file is moved: old is deleted.");
+        await Assert.That(moved.Text).IsEqualTo("edit:\n- old\n- new\nin /shop\n\nnew (modified)\n+x\n\nnew (modified)\n+y\nThis also moves a file: old will be gone.");
     }
 
     /// <summary>A long file is not checked line by line, so the calling agent must not allow it. OpenCode's model learns that smaller steps work. All requests together must fit into a result.</summary>
@@ -175,11 +176,11 @@ public sealed partial class DelegationTests
 
         report = await ReadAsync(await CallToolAsync("result", "session_id", (string?)report["session_id"]));
         await Assert.That(report["requests"]!.AsArray().Count).IsEqualTo(2);
-        await Assert.That(Notes(report)).Contains("More requests that wait: 1.");
+        await Assert.That(Notes(report)).Contains("More open requests: 1.");
         await Assert.That(Text(await ReplyAsync(report, """{"decision":"once"}"""))).Contains("[request_not_shown]");
         await ReplyAsync(report, """{"decision":"reject"}""");
         await Assert.That((string?)(await WaitAsync(report))["answer"]).IsEqualTo("done");
-        await Assert.That(Model.Requests.Last()).Contains("in smaller steps");
+        await Assert.That(Model.Requests.Last()).Contains("make a large change in parts");
 
         var script = await DelegateAsync("CALL execute {\"code\":\"await tools.shell({command:'echo a > a.txt',description:'x'})\"}\nSAY done");
         await Assert.That(Text(await ReplyAsync(script, """{"decision":"once"}"""))).Contains("[request_not_shown]").Because("a script does not show the inputs of its calls");

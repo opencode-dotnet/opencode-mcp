@@ -55,14 +55,14 @@ internal sealed record AgentRequest(string RequestId, string Kind, string Text, 
                 && files.EnumerateArray().All(static file => file.TryGetProperty("patch", out _) && !file.TryGetProperty("more", out _)); // It marks a list that OpenCode has not finished.
             text += isKnown ? string.Concat(files.EnumerateArray().SelectMany(static file => $"\n{file.GetProperty("file")} ({file.GetProperty("status")})\n{file.GetProperty("patch")}".Split('\n')).Select(static line => "\n" + ShowAll(line))) : "";
             // The change stands under the new name.
-            text += isKnown ? string.Concat(request.Resources.Except(files.EnumerateArray().Select(static file => file.GetProperty("file").ToString()), StringComparer.Ordinal).Select(static old => $"\nA file is moved: {ShowAll(old)} is deleted.")) : "";
+            text += isKnown ? string.Concat(request.Resources.Except(files.EnumerateArray().Select(static file => file.GetProperty("file").ToString()), StringComparer.Ordinal).Select(static old => $"\nThis also moves a file: {ShowAll(old)} will be gone.")) : "";
         }
         else if (input is not null)
         {
             text += string.Concat(input.Select(static pair => "\n" + ShowAll($"{pair.Key}: {pair.Value}")));
         }
 
-        text += isKnown ? "" : "\n[CUT: OpenCode does not say more about this request]";
+        text += isKnown ? "" : "\n[CUT: This request is not complete, so you cannot allow it]";
         return new AgentRequest(request.Id, "permission", DialogText.Cut(text, LongestText), Answers: null) { Permission = request, IsCut = !isKnown || text.Length > LongestText };
     }
 }
