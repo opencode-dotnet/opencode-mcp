@@ -51,7 +51,7 @@ SOFTWARE.
 
 ### Microsoft.Extensions packages
 
-<!-- native-package: Microsoft.Extensions.AI.Abstractions/10.11.0 -->
+<!-- native-package: Microsoft.Extensions.AI.Abstractions/11.1.0 -->
 <!-- native-package: Microsoft.Extensions.AmbientMetadata.Application/10.10.0 -->
 <!-- native-package: Microsoft.Extensions.Compliance.Abstractions/10.10.0 -->
 <!-- native-package: Microsoft.Extensions.DependencyInjection.AutoActivation/10.10.0 -->
@@ -64,7 +64,7 @@ SOFTWARE.
 <!-- native-package: Microsoft.Extensions.Telemetry/10.10.0 -->
 <!-- native-package: Microsoft.Extensions.Telemetry.Abstractions/10.10.0 -->
 
-Source: `dotnet/extensions`, commits `25f07afa51034e37b334210642d7dc5f191c142d`
+Source: `dotnet/extensions`, commits `ec513f282588f3913b27da41b51bca01c333b3a7`
 (AI.Abstractions) and `02107c65bab30aad9e35b5133ed643eaa77bccd8` (the other packages),
 as identified by their NuGet repository metadata. Both commits carry this `LICENSE`:
 
@@ -139,12 +139,12 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ### Model Context Protocol C# SDK
 
-<!-- native-package: ModelContextProtocol/2.3.1 -->
-<!-- native-package: ModelContextProtocol.Core/2.3.1 -->
-<!-- native-package: ModelContextProtocol.AspNetCore/2.3.1 -->
+<!-- native-package: ModelContextProtocol/2.5.0 -->
+<!-- native-package: ModelContextProtocol.Core/2.5.0 -->
+<!-- native-package: ModelContextProtocol.AspNetCore/2.5.0 -->
 
 Source: `modelcontextprotocol/csharp-sdk`, commit
-`61420937cbef3eab895cafc8a89418811fb71f54`, as identified by the packages.
+`4e4544d127659e0966aeaa404c12932cc0e1572f`, as identified by the packages.
 Copyright (c) 2024-2026 Model Context Protocol a Series of LF Projects, LLC.
 Its `LICENSE` states:
 
@@ -217,12 +217,21 @@ Copyright (c) .NET Foundation and Contributors under the MIT notice reproduced i
 Aspire ServiceDefaults section, and gRPC for .NET to Copyright 2019 The gRPC Authors under
 Apache-2.0. These notices are retained even when the linker removes the corresponding code.
 
-### System.Diagnostics.DiagnosticSource
+### Packages of the .NET runtime distribution
 
-<!-- native-package: System.Diagnostics.DiagnosticSource/11.0.0 -->
+<!-- native-package: Microsoft.Extensions.Caching.Abstractions/11.0.1 -->
+<!-- native-package: Microsoft.Extensions.Configuration.Abstractions/11.0.1 -->
+<!-- native-package: Microsoft.Extensions.DependencyInjection.Abstractions/11.0.1 -->
+<!-- native-package: Microsoft.Extensions.Diagnostics.Abstractions/11.0.1 -->
+<!-- native-package: Microsoft.Extensions.FileProviders.Abstractions/11.0.1 -->
+<!-- native-package: Microsoft.Extensions.Hosting.Abstractions/11.0.1 -->
+<!-- native-package: Microsoft.Extensions.Logging.Abstractions/11.0.1 -->
+<!-- native-package: Microsoft.Extensions.Options/11.0.1 -->
+<!-- native-package: Microsoft.Extensions.Primitives/11.0.1 -->
+<!-- native-package: System.Diagnostics.DiagnosticSource/11.0.1 -->
 
-Copyright © Microsoft Corporation. All rights reserved. MIT licensed. OpenTelemetry brings this package, which
-belongs to the .NET runtime distribution; its complete packaged `THIRD-PARTY-NOTICES.TXT` travels with it, together
+Copyright © Microsoft Corporation. All rights reserved. MIT licensed. The MCP C# SDK and OpenTelemetry bring these packages, which
+belong to the .NET runtime distribution; the complete `THIRD-PARTY-NOTICES.TXT` of each package travels with it, together
 with the MIT license and the third-party notices of the .NET runtime.
 
 ### Apache License, Version 2.0

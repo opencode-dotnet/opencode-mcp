@@ -152,7 +152,7 @@ generated project metadata and the inherited target framework. It preserves the 
 arguments, endpoints, environment and health registration; it replaces no services in the product.
 The CLI lifecycle check separately exercises the normal project-launch path. The test dependency
 graph deliberately contains Aspire's transitive `ModelContextProtocol` 1.4.1 beside directly
-selected Core 2.3.1; no product reference or transitive pin changes that graph. The separate product
+selected Core 2.5.0; no product reference or transitive pin changes that graph. The separate product
 process keeps its own MCP dependency graph.
 
 ServiceDefaults keeps the standard Aspire behaviour: OpenTelemetry logs with formatted messages and
