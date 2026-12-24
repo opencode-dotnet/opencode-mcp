@@ -77,13 +77,13 @@ internal sealed partial class TaskWorktree(OpenCodeClient client, string project
     }
 
     /// <summary>
-    /// Refuses a worktree in which OpenCode would forbid other things than in the user's directory, and returns the denials for the old place. A worktree has only what is committed. We do not carry
-    /// over what is missing, because nobody could say that it is complete.
+    /// Refuses a worktree in which OpenCode would forbid other things than in the user's directory, and returns the rules that close that directory. A worktree has only what is committed. We do not
+    /// carry over what is missing, because nobody could say that it is complete.
     /// </summary>
     public static async Task<PermissionRule[]> CheckAsync(OpenCodeClient client, TimeProvider time, string worktree, string home, CancellationToken cancellationToken)
     {
-        var (agents, here) = await ReadLimitsAsync(client, home, cancellationToken).ConfigureAwait(false);
-        var (_, there) = await ReadLimitsAsync(client, worktree, cancellationToken).ConfigureAwait(false);
+        var here = await ReadLimitsAsync(client, home, cancellationToken).ConfigureAwait(false);
+        var there = await ReadLimitsAsync(client, worktree, cancellationToken).ConfigureAwait(false);
         var different = here.Keys.FirstOrDefault(kind => !here[kind].SequenceEqual(there[kind], StringComparer.Ordinal));
         // A changed plugin has the same name in both places. OpenCode lists the changes only below the directory for which it is asked, and none before it has loaded. Its list without the
         // differences would also be empty when Git fails.
@@ -91,19 +91,26 @@ internal sealed partial class TaskWorktree(OpenCodeClient client, string project
         await new OpenCodeCatalog(client, project.Directory, time).FindAsync(agent: null, model: null, needsAgent: true, cancellationToken).ConfigureAwait(false);
         var changes = (await client.Vcs.GetDiffAsync(new VcsDiffRequest { Location = project, Mode = VcsMode.Working, Context = 0 }, cancellationToken: cancellationToken).ConfigureAwait(false)).Diffs;
         different = changes.Select(static change => change.File).FirstOrDefault(static file => PluginFile().IsMatch(file)) ?? different;
-        return different is null ? [.. CreateRules(agents.SelectMany(static agent => agent.Permissions), home)]
-            : throw new McpException($"[no_worktree] A worktree has only what is committed, and OpenCode would forbid other things there than in '{home}'. Different: {different}. Tell the user, who can commit that or put it into OpenCode's own configuration. Leave `isolation` out only when the user agrees to work in the directory itself.");
+        if (different is not null)
+        {
+            throw new McpException($"[no_worktree] A worktree has only what is committed, and OpenCode would forbid other things there than in '{home}'. Different: {different}. Tell the user, who can commit that or put it into OpenCode's own configuration. Leave `isolation` out only when the user agrees to work in the directory itself.");
+        }
+
+        // Calling models name the project's path in the prompt, and OpenCode's model then changes the files there. Its agents may work anywhere. On macOS the caller can have come through a link.
+        string[] closed = [project.Directory, home[..^FindFolder(home, project.Directory)!.Length]];
+        return [.. closed.Distinct(StringComparer.Ordinal).Select(static path => new PermissionRule { Action = "external_directory", Resource = path + "/*", Effect = PermissionEffect.Deny }),
+            new() { Action = "opencode_session_move", Resource = "*", Effect = PermissionEffect.Deny }];
     }
 
     /// <summary>Reads everything that can forbid something, each kind by the name that the calling model gets.</summary>
-    private static async Task<(IReadOnlyList<AgentInfo> Agents, Dictionary<string, IEnumerable<string>> Limits)> ReadLimitsAsync(OpenCodeClient client, string directory, CancellationToken cancellationToken)
+    private static async Task<Dictionary<string, IEnumerable<string>>> ReadLimitsAsync(OpenCodeClient client, string directory, CancellationToken cancellationToken)
     {
         var place = new LocationSelector { Directory = directory };
         var agents = (await client.Agents.ListAgentsAsync(new AgentListRequest { Location = place }, cancellationToken: cancellationToken).ConfigureAwait(false)).Agents;
         var config = (await client.Config.GetConfigAsync(new ConfigRequest { Location = place }, cancellationToken: cancellationToken).ConfigureAwait(false)).Config;
         var plugins = (await client.Plugins.ListPluginsAsync(new PluginListRequest { Location = place }, cancellationToken: cancellationToken).ConfigureAwait(false)).Plugins;
         var servers = (await client.McpServers.ListMcpServersAsync(new McpListRequest { Location = place }, cancellationToken: cancellationToken).ConfigureAwait(false)).McpServers;
-        return (agents, new(StringComparer.Ordinal)
+        return new(StringComparer.Ordinal)
         {
             ["the agents or their permissions"] = agents.SelectMany(static agent => agent.Permissions.Select(static rule => $"{rule.Action}\n{rule.Resource}\n{rule.Effect.Value}").Prepend(agent.Id)),
             ["the policies"] = config.OfType<ConfigDocument>().SelectMany(static document => document.Info.Policies ?? []).Select(static policy => $"{policy.Action.Value}\n{policy.Resource}\n{policy.Effect.Value}"),
@@ -112,16 +119,8 @@ internal sealed partial class TaskWorktree(OpenCodeClient client, string project
             // A plugin of the project has another path in the worktree, and one that needs an ignored folder does not start there.
             ["the plugins"] = plugins.Select(static plugin => $"{plugin.Id}\n{(plugin.Source as PluginSourcePackage)?.Version}\n{Path.GetFileName((plugin.Source as PluginSourceLocal)?.Path.Replace('\\', '/'))}\n{plugin.State.Status}").Order(StringComparer.Ordinal),
             ["the MCP servers that are switched off"] = servers.Where(static server => server.Status is McpStatusDisabled).Select(static server => server.Name).Order(StringComparer.Ordinal),
-        });
+        };
     }
-
-    /// <summary>
-    /// A rule with a relative path does not fit a file at its old place any more, because that is outside now. So the session denies there what any agent may not do or must ask for. It never allows or
-    /// asks for something, because OpenCode puts its rules behind those of each subagent, and a subagent can be stricter.
-    /// </summary>
-    private static IEnumerable<PermissionRule> CreateRules(IEnumerable<PermissionRule> rules, string home) =>
-        rules.Where(static rule => rule.Effect != PermissionEffect.Allow && !rule.Resource.StartsWith('*') && !Path.IsPathRooted(rule.Resource))
-            .SelectMany(rule => TaskStart.Repeat([rule], ["read", "edit"], home)).Select(rule => rule with { Resource = $"{home}/{rule.Resource}", Effect = PermissionEffect.Deny }).Distinct();
 
     /// <summary>Removes a worktree in which nobody has worked.</summary>
     public Task RemoveAsync() => client.Worktrees.RemoveWorktreeAsync(new WorktreeRemoveRequest { ProjectId = projectId, Directory = root, Force = true }, cancellationToken: CancellationToken.None);

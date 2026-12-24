@@ -87,7 +87,7 @@ public sealed partial class DelegationTests
         await Assert.That(_files.Directory.Exists(_files.Path.Combine(Launch.WorkingDirectory, ".git", "worktrees"))).IsFalse();
     }
 
-    /// <summary>What the user has forbidden with a path inside the project must hold in the worktree and at the old place too, also when nobody is asked. A later change stops the next prompt, not the work.</summary>
+    /// <summary>What the user has forbidden with a path inside the project must hold in the worktree too. The user's own directory is closed, also when nobody is asked and the prompt names it. A later change stops the next prompt, not the work.</summary>
     [Test]
     [Arguments("inherit", "read", "")]
     [Arguments("inherit", "*", "/")]
@@ -100,10 +100,13 @@ public sealed partial class DelegationTests
         await CommitAsync("private/key.txt");
         var key = _files.Path.Combine(Launch.WorkingDirectory, "private", "key.txt");
         var old = new JsonObject { ["path"] = key, ["content"] = "changed" }.ToJsonString();
-        var report = await ReadAsync(await CallToolAsync("delegate", "prompt", $"CALL read {{\"path\":\"private/key.txt\"}}\nCALL read {old}\nCALL write {old}\nCALL write {{\"path\":\"new.txt\",\"content\":\"x\"}}\nSAY done", "directory", Launch.WorkingDirectory + end, "isolation", "worktree"));
+        var shell = new JsonObject { ["command"] = "echo x > made.txt", ["description"] = "a file", ["workdir"] = Launch.WorkingDirectory }.ToJsonString();
+        var move = new JsonObject { ["directory"] = Launch.WorkingDirectory }.ToJsonString();
+        var report = await ReadAsync(await CallToolAsync("delegate", "prompt", $"CALL read {{\"path\":\"private/key.txt\"}}\nCALL read {old}\nCALL write {old}\nCALL shell {shell}\nCALL opencode_session_move {move}\nCALL write {{\"path\":\"new.txt\",\"content\":\"x\"}}\nSAY done", "directory", Launch.WorkingDirectory + end, "isolation", "worktree"));
         await Assert.That((string?)report["answer"]).IsEqualTo("done");
         await Assert.That(string.Concat(Model.Requests)).DoesNotContain("1: first");
-        await Assert.That(await _files.File.ReadAllTextAsync(key, _guard.Token) == "first").IsEqualTo(action == "*").Because("only this rule is about writing too");
+        await Assert.That(await _files.File.ReadAllTextAsync(key, _guard.Token)).IsEqualTo("first");
+        await Assert.That(_files.File.Exists(_files.Path.Combine(Launch.WorkingDirectory, "made.txt"))).IsFalse();
         await Assert.That(_dialogs.Count(static dialog => dialog.Message.EndsWith("edit: new.txt", StringComparison.Ordinal))).IsEqualTo(policy == "cautious" ? 1 : 0);
 
         await WriteAsync("opencode.json", "{}");

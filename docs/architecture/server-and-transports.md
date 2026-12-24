@@ -206,8 +206,9 @@ SDK's source or internals. The code is in `src/OpenCode.Mcp/Delegation/`. These 
   loading lists only a part, so the server waits until its plugins are active, at most five seconds.
 - **A worktree of its own** (`TaskWorktree`). OpenCode makes it from the last commit, and the task works in the same folder of it. Our mark keeps the directory that the caller has named: a follow-up may repeat it, and `sessions` finds it.
   A worktree has only what is committed, so we compare what can forbid something in both places, at the start and before each follow-up: the agents with their rules, the policies, the plugins, the MCP servers that are switched off, and changed
-  files in `.opencode/plugin`. When something differs, it is refused. **We never carry over what is missing,** because nobody could say that it is complete. One thing is said again: what any agent may not read or edit, or must ask for, by a
-  relative path is denied at its old place for the whole session, because that place is outside now. The session never allows or asks for something, because its rules stand behind those of each subagent. `auto`, like `reply`, does not say yes to
+  files in `.opencode/plugin`. When something differs, it is refused. **We never carry over what is missing,** because nobody could say that it is complete.
+  **The user's own directory is closed for the session,** its files, a shell there, and moving the session back. OpenCode's agents may work anywhere, and a prompt that named the project's path led a real model back into it. The rules of the session
+  only deny, because they stand behind those of each subagent. `auto`, like `reply`, does not say yes to
   what the subagent's own agent forbids. When the project has a start script, `cautious` refuses, because OpenCode runs it without asking. We remove a worktree only when its session never started.
 - **A lost answer** (`LostCalls`). When the client gives up on `delegate`, the server remembers the inputs and the session for ten minutes, in memory. The same call again waits for that session and sends nothing. `wait_seconds` does not count as
   an input. Then the call is forgotten, so that the next one is new, and `cancel` forgets it too. Until the prompt is sent the server does not listen to the client giving up, so there is never a session without a known ID.
