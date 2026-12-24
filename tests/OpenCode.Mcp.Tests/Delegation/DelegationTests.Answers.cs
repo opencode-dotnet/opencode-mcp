@@ -211,7 +211,7 @@ public sealed partial class DelegationTests
     }
 
     /// <summary>Adds two MCP servers that ask "How many?" in every call. OpenCode's scripts call "shop", and its model calls "shop_eu" directly.</summary>
-    private async Task AddShopsAsync(string mode = "ask-user", string policy = "inherit")
+    private async Task AddShopsAsync(string mode = "ask-user", string policy = "inherit", string? flags = null)
     {
         const string script = """
             const send = (message) => process.stdout.write(JSON.stringify({ jsonrpc: "2.0", ...message }) + "\\n")
@@ -228,7 +228,7 @@ public sealed partial class DelegationTests
         var file = _files.Path.Combine(Launch.OwnedRoot, "shop.cjs");
         await _files.File.WriteAllTextAsync(file, script.Replace("\\\\n", "\\n", StringComparison.Ordinal), _guard.Token);
         JsonObject Shop(bool isForScripts) => new() { ["type"] = "local", ["command"] = new JsonArray("node", file), ["codemode"] = isForScripts };
-        Configure(new JsonObject { ["mcp"] = new JsonObject { ["servers"] = new JsonObject { ["shop"] = Shop(isForScripts: true), ["shop_eu"] = Shop(isForScripts: false) } } }.ToJsonString(), mode, policy);
+        Configure(new JsonObject { ["mcp"] = new JsonObject { ["servers"] = new JsonObject { ["shop"] = Shop(isForScripts: true), ["shop_eu"] = Shop(isForScripts: false) } } }.ToJsonString(), mode, policy, flags);
     }
 
     /// <summary>In a session of the user a closed dialog refuses nothing, and a yes counts.</summary>
@@ -424,7 +424,7 @@ public sealed partial class DelegationTests
     };
 
     /// <summary>Changes OpenCode's configuration and the options of the server before both start.</summary>
-    private void Configure(string configuration, string mode = "ask-user", string policy = "inherit")
+    private void Configure(string configuration, string mode = "ask-user", string policy = "inherit", string? flags = null)
     {
         var merged = JsonNode.Parse(Model.Configuration)!.AsObject();
         foreach (var (name, value) in JsonNode.Parse(configuration)!.AsObject())
@@ -435,7 +435,7 @@ public sealed partial class DelegationTests
         _launch = Launch with
         {
             Arguments = [.. Launch.Arguments, "--interaction-mode", mode, "--session-policy", policy],
-            Environment = new Dictionary<string, string?>(Launch.Environment, StringComparer.Ordinal) { ["OPENCODE_CONFIG_CONTENT"] = merged.ToJsonString() },
+            Environment = new Dictionary<string, string?>(Launch.Environment, StringComparer.Ordinal) { ["OPENCODE_CONFIG_CONTENT"] = merged.ToJsonString(), ["OPENCODE_FLAGS"] = flags },
         };
     }
 

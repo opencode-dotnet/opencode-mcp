@@ -119,13 +119,14 @@ internal sealed class SessionWork(OpenCodeClient client, string sessionId, OpenR
             await UnlessGoneAsync(id, () => requests.SettleAsync(id, cancellationToken)).ConfigureAwait(false);
         }
 
+        // A script in the background does not say which servers it calls. The user sees whose question it is, but the calling agent could answer for other work.
         var scripts = running.OfType<JobCodeMode>().Select(static job => job.SessionId).ToHashSet(StringComparer.Ordinal);
         foreach (var id in active.Union(scripts, StringComparer.Ordinal))
         {
             if (await FindAsync(id, cancellationToken).ConfigureAwait(false) is { } session)
             {
                 await UnlessGoneAsync(id, () => requests.SettleServersAsync(session.Location.Directory,
-                    async server => scripts.Contains(id) || await IsCallingAsync(session, server, cancellationToken).ConfigureAwait(false), cancellationToken)).ConfigureAwait(false);
+                    async server => (scripts.Contains(id) && !requests.IsForAgent) || await IsCallingAsync(session, server, cancellationToken).ConfigureAwait(false), cancellationToken)).ConfigureAwait(false);
             }
         }
 

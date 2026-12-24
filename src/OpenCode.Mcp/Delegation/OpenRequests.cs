@@ -26,7 +26,8 @@ internal sealed class OpenRequests(OpenCodeClient client, bool isOurs, Interacti
     /// <summary>Gets what waits for the calling agent.</summary>
     public List<AgentRequest> ForAgent { get; } = [];
 
-    private bool IsForAgent => isOurs && mode == InteractionMode.Orchestrator;
+    /// <summary>Gets whether the calling agent answers.</summary>
+    public bool IsForAgent => isOurs && mode == InteractionMode.Orchestrator;
 
     private bool IsAuto => mode == InteractionMode.Auto;
 

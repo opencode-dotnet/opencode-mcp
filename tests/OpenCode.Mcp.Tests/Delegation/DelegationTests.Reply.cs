@@ -51,6 +51,21 @@ public sealed partial class DelegationTests
         await EndAsync(service);
     }
 
+    /// <summary>A script in the background does not say which servers it calls. So the question can belong to the user's other work, and the calling agent must not answer it.</summary>
+    [Test]
+    public async Task Delegate_Should_Not_Route_A_Question_When_Only_A_Background_Script_Works()
+    {
+        await AddShopsAsync("orchestrator", flags: "full_codemode");
+        using var service = await StartServiceAsync();
+        using var user = await ConnectUserAsync();
+        await AskAsUserAsync(user);
+        var report = await DelegateAsync("CALL execute {\"background\":true,\"code\":\"await tools.shell({command:'node -e \\\"setTimeout(()=>0,3000)\\\"',description:'x'})\"}\nSAY done");
+
+        await Assert.That((string?)report["status"]).IsEqualTo("idle").Because(report.ToJsonString(McpJson));
+        await Assert.That(await CountOpenAsync(user)).IsEqualTo(1).Because("the user's own question must stay open");
+        await EndAsync(service);
+    }
+
     /// <summary>The calling agent must not say yes where the user has not let it, and a wrong answer must say what works.</summary>
     [Test]
     [Arguments("the user's", """{"decision":"once"}""", "[user_session]")]
