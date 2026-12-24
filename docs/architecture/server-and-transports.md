@@ -189,7 +189,10 @@ SDK's source or internals. The code is in `src/OpenCode.Mcp/Delegation/`. These 
 - **A session that can only read** (`TaskStart`). Its permission rules deny everything and then allow `read`, `glob`, `grep` and `question`. OpenCode enforces
   them: the rules of the session come after those of the agent, the last match wins, and a denied tool is not offered to its model. So there is no
   shell, no code tool and no subagent. The rules of the agent also hold what the user has forbidden. So what they say about these four actions is said again
-  after the "deny", and such a session keeps its agent. Rules hold for the agent, not for plugins and MCP servers, which start with the directory.
+  after the "deny", and before each follow-up when it has changed. Such a session keeps its agent. Rules hold for the agent, not for plugins and MCP servers, which start with the directory.
+- **The user's own policy** (`--session-policy`, `TaskStart`). `read-only` gives each new session the rules above. `cautious` asks for `shell` and `edit`, says the denials of the agent again, and denies the tools
+  that let something else work or write files without a question (`opencode_session_prompt`, `opencode_worktree_create`, `automation_create`, `automation_update`, `automation_resume`). It does not start together with `auto`. A follow-up needs a session that `delegate` has started with the policy
+  or stricter; we never change the rules of the user's own. A subagent gets the rules of the session after those of its own agent, so under `cautious` a denial of its agent becomes a question.
 - **A follow-up** is queued behind a running turn, because a prompt that joins the turn would share one answer with it. A name of an agent or a model is
   compared with OpenCode's lists first, because OpenCode takes an unknown one and only the turn fails. They change only while the session is idle: OpenCode would use them for the
   running turn at once. A directory that is

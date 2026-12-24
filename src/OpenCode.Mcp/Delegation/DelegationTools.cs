@@ -15,12 +15,12 @@ namespace OpenCode.Mcp.Delegation;
 /// <param name="connection">The shared connection to OpenCode.</param>
 /// <param name="identity">The name and version for our mark on a session.</param>
 /// <param name="mode">Who answers OpenCode.</param>
+/// <param name="policy">What the sessions can do at most.</param>
 /// <param name="time">Measures the waiting.</param>
-internal sealed class DelegationTools(OpenCodeConnection connection, ProductIdentity identity, InteractionMode mode, TimeProvider time)
+internal sealed class DelegationTools(OpenCodeConnection connection, ProductIdentity identity, InteractionMode mode, SessionPolicy policy, TimeProvider time)
 {
     private const int LongestWait = 3600;
     private const int LongestStop = 10;
-    private const string Mark = "opencode_mcp";
 
 #pragma warning disable MEAI001 // Microsoft marks the attribute as experimental. It gives an input the approved name, which our C# naming rules do not allow.
     /// <summary>Starts a session with the task and waits for its answer.</summary>
@@ -95,9 +95,9 @@ internal sealed class DelegationTools(OpenCodeConnection connection, ProductIden
         var client = await connection.GetAsync(cancellationToken).ConfigureAwait(false);
         var mark = new Dictionary<string, JsonElement>(StringComparer.Ordinal)
         {
-            [Mark] = JsonElement.Parse($$"""{"created_by":"{{identity.Name}}","version":"{{identity.Version}}"}"""),
+            [TaskStart.Mark] = JsonElement.Parse($$"""{"created_by":"{{identity.Name}}","version":"{{identity.Version}}"}"""),
         };
-        var id = await UseAsync(client, knownId, () => prepare(new TaskStart(client, mark, time), cancellationToken)).ConfigureAwait(false);
+        var id = await UseAsync(client, knownId, () => prepare(new TaskStart(client, policy, mark, time), cancellationToken)).ConfigureAwait(false);
         var session = client.Sessions.GetSessionClient(id);
         try
         {
@@ -140,8 +140,7 @@ internal sealed class DelegationTools(OpenCodeConnection connection, ProductIden
                 return await UseAsync(client, sessionId, async () =>
                 {
                     var root = await client.Sessions.GetSessionClient(sessionId).GetAsync(cancellationToken: cancellationToken).ConfigureAwait(false);
-                    // OpenCode copies our mark into a copy that the user makes of a session, and into its subagents.
-                    var isOurs = root.Session is { Fork: null, ParentId: null, Metadata: { } metadata } && metadata.ContainsKey(Mark);
+                    var isOurs = TaskStart.IsOurs(root.Session);
                     if (stops && !isOurs)
                     {
                         notes.Add("The session is the user's own, not one that `delegate` has started.");
@@ -151,7 +150,7 @@ internal sealed class DelegationTools(OpenCodeConnection connection, ProductIden
                     var work = new SessionWork(client, sessionId, requests, time);
                     var left = limit - time.GetElapsedTime(start);
                     var ended = stops
-                        ? await new SessionCancellation(client, work, Mark, notes).StopAsync(sessionId, left, cancellationToken).ConfigureAwait(false)
+                        ? await new SessionCancellation(client, work, TaskStart.Mark, notes).StopAsync(sessionId, left, cancellationToken).ConfigureAwait(false)
                         : await work.WaitAsync(left, cancellationToken).ConfigureAwait(false);
                     var report = await SessionReport.ReadAsync(client, sessionId, work, ended, notes, time.GetUtcNow(), page, cancellationToken).ConfigureAwait(false);
                     return stops && !ended ? report with { Next = "Something still works. Call `cancel` again, or tell the user to stop it in OpenCode." } : report;

@@ -2,6 +2,7 @@ using System.IO.Enumeration;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using ModelContextProtocol;
+using OpenCode.Mcp.Hosting.Models;
 using OpenCode.Sdk;
 using OpenCode.Sdk.Models;
 
@@ -9,18 +10,32 @@ namespace OpenCode.Mcp.Delegation;
 
 /// <summary>Prepares the session for a task: a new one, or one that goes on.</summary>
 /// <param name="client">The client of the session's OpenCode.</param>
+/// <param name="policy">What the session can do at most.</param>
 /// <param name="mark">Marks what this server has started, for the metadata.</param>
 /// <param name="time">Measures the waiting.</param>
-internal sealed partial class TaskStart(OpenCodeClient client, IReadOnlyDictionary<string, JsonElement> mark, TimeProvider time)
+internal sealed partial class TaskStart(OpenCodeClient client, SessionPolicy policy, IReadOnlyDictionary<string, JsonElement> mark, TimeProvider time)
 {
+    /// <summary>The name of our mark in the metadata of a session or a prompt.</summary>
+    public const string Mark = "opencode_mcp";
+
     /// <summary>All that a session which only looks can do. What is not named here is denied, also a tool that a later OpenCode brings.</summary>
     private static readonly string[] Looking = ["read", "glob", "grep", "question"];
+
+    /// <summary>What a cautious session asks for.</summary>
+    private static readonly string[] Changing = ["shell", "edit"];
+
+    /// <summary>Begins the rules of a cautious session. The denied tools let something else work or write files, and OpenCode asks nobody for them.</summary>
+    private static readonly PermissionRule[] Cautious =
+        [.. ForAll(PermissionEffect.Deny, "opencode_session_prompt", "opencode_worktree_create", "automation_create", "automation_update", "automation_resume"), .. ForAll(PermissionEffect.Ask, Changing)];
 
     private static readonly PermissionRule DenyAll = new() { Action = "*", Resource = "*", Effect = PermissionEffect.Deny };
 
     /// <summary>Says whether nothing can be changed in a session.</summary>
     public static bool IsReadOnly(SessionInfo session) => session.Permissions is { } rules && rules.Contains(DenyAll)
         && rules.SkipWhile(static rule => rule != DenyAll).Skip(1).All(static rule => Looking.Contains(rule.Action, StringComparer.Ordinal));
+
+    /// <summary>Says whether `delegate` has started a session. OpenCode copies our mark into a copy that the user makes of a session, and into its subagents.</summary>
+    public static bool IsOurs(SessionInfo session) => session is { Fork: null, ParentId: null, Metadata: { } metadata } && metadata.ContainsKey(Mark);
 
     /// <summary>Refuses a path that only this server's own directory would give a meaning.</summary>
     public static void CheckDirectory(string directory)
@@ -36,14 +51,16 @@ internal sealed partial class TaskStart(OpenCodeClient client, IReadOnlyDictiona
     {
         CheckDirectory(directory ?? throw new McpException("[invalid_arguments] Pass `directory` for a new session, or `session_id` for a follow-up."));
 
-        var (agentInfo, modelRef) = await new OpenCodeCatalog(client, directory, time).FindAsync(agent, model, needsAgent: readOnly, cancellationToken).ConfigureAwait(false);
+        readOnly |= policy == SessionPolicy.ReadOnly;
+        var hasRules = readOnly || policy == SessionPolicy.Cautious;
+        var (agentInfo, modelRef) = await new OpenCodeCatalog(client, directory, time).FindAsync(agent, model, needsAgent: hasRules, cancellationToken).ConfigureAwait(false);
         var created = await client.Sessions.CreateSessionAsync(new SessionCreateRequest
         {
             Location = new LocationPublicRef { Directory = directory },
             Metadata = new(mark),
             Agent = agentInfo is null ? default : new(agentInfo.Id),
             Model = modelRef is null ? default : new(modelRef),
-            Permissions = readOnly && agentInfo is not null ? new(CreateReadOnlyRules(agentInfo)) : default,
+            Permissions = hasRules && agentInfo is not null ? new(CreateRules(agentInfo, readOnly)) : default,
         }, cancellationToken: cancellationToken).ConfigureAwait(false);
         return created.Session.Id;
     }
@@ -64,7 +81,13 @@ internal sealed partial class TaskStart(OpenCodeClient client, IReadOnlyDictiona
             throw new McpException("[invalid_arguments] This session can change files, and `read_only` works only for a new one. Leave `session_id` out.");
         }
 
-        var (agentInfo, modelRef) = await new OpenCodeCatalog(client, info.Location.Directory, time).FindAsync(agent, model, needsAgent: false, cancellationToken).ConfigureAwait(false);
+        var hasRules = HasRules(info);
+        if (policy != SessionPolicy.Inherit && !(hasRules && (policy == SessionPolicy.Cautious || IsReadOnly(info))))
+        {
+            throw new McpException("[policy_not_applicable] This session does not have the policy that the user has set for this server. For a new session leave `session_id` out and pass `directory`, or tell the user to go on in OpenCode.");
+        }
+
+        var (agentInfo, modelRef) = await new OpenCodeCatalog(client, info.Location.Directory, time).FindAsync(agent ?? (hasRules ? info.Agent : null), model, needsAgent: hasRules, cancellationToken).ConfigureAwait(false);
         var changesAgent = agentInfo is not null && agentInfo.Id != info.Agent;
         var changesModel = modelRef is not null && modelRef != info.Model;
         if (changesAgent && IsReadOnly(info))
@@ -72,9 +95,18 @@ internal sealed partial class TaskStart(OpenCodeClient client, IReadOnlyDictiona
             throw new McpException($"[invalid_arguments] This session only looks, by the rules of the agent '{info.Agent}', so it keeps that agent. Leave `agent` out, or start a new session.");
         }
 
-        if ((changesAgent || changesModel) && await IsBusyAsync(session, sessionId, cancellationToken).ConfigureAwait(false))
+        // The rules of the session overrule those of the agent, so they must hold what the user has forbidden since then, and what a new agent forbids.
+        // OpenCode reads them at each request, also in the middle of a turn.
+        var rules = hasRules ? CreateRules(agentInfo!, IsReadOnly(info)) : null;
+        var changesRules = rules is not null && !rules.SequenceEqual(info.Permissions!);
+        if ((changesAgent || changesModel || changesRules) && await IsBusyAsync(session, sessionId, cancellationToken).ConfigureAwait(false))
         {
-            throw new McpException("[session_busy] The session is working, and another agent or model would take over the running task. Call `wait` first.");
+            throw new McpException("[session_busy] The session is working, and another agent, another model or changed permissions would take over the running task. Call `wait` first.");
+        }
+
+        if (changesRules)
+        {
+            await session.UpdateAsync(new SessionUpdateRequest { Permissions = new(rules!) }, cancellationToken: cancellationToken).ConfigureAwait(false);
         }
 
         if (changesAgent)
@@ -91,15 +123,21 @@ internal sealed partial class TaskStart(OpenCodeClient client, IReadOnlyDictiona
     }
 
     /// <summary>
-    /// OpenCode applies the rules of a session after those of the agent, and the last match wins. So what the agent's rules say about looking is said again: they
-    /// contain what the user has forbidden.
+    /// OpenCode applies the rules of a session after those of the agent, and the last match wins. So what the agent's rules say about the same actions is said again: they
+    /// contain what the user has forbidden. In a cautious session what they allow is asked.
     /// </summary>
-    private static PermissionRule[] CreateReadOnlyRules(AgentInfo agent) =>
-    [
-        DenyAll,
-        .. Looking.Select(static action => new PermissionRule { Action = action, Resource = "*", Effect = PermissionEffect.Allow }),
-        .. agent.Permissions.SelectMany(static rule => Looking.Where(action => IsAbout(rule, action)).Select(action => rule with { Action = action })),
-    ];
+    private static PermissionRule[] CreateRules(AgentInfo agent, bool isReadOnly) => isReadOnly
+        ? [DenyAll, .. ForAll(PermissionEffect.Allow, Looking), .. Repeat(agent, Looking)]
+        : [.. Cautious, .. Repeat(agent, Changing).Select(static rule => rule.Effect == PermissionEffect.Allow ? rule with { Effect = PermissionEffect.Ask } : rule)];
+
+    private static IEnumerable<PermissionRule> ForAll(PermissionEffect effect, params string[] actions) =>
+        actions.Select(action => new PermissionRule { Action = action, Resource = "*", Effect = effect });
+
+    private static IEnumerable<PermissionRule> Repeat(AgentInfo agent, string[] actions) =>
+        agent.Permissions.SelectMany(rule => actions.Where(action => IsAbout(rule, action)).Select(action => rule with { Action = action }));
+
+    /// <summary>Says whether `delegate` has started a session with rules of its own, for a cautious one or for one that only looks.</summary>
+    private static bool HasRules(SessionInfo session) => IsOurs(session) && (IsReadOnly(session) || session.Permissions?.Take(Cautious.Length).SequenceEqual(Cautious) is true);
 
     /// <summary>Compares as OpenCode does, where "read *" also means "read". It ignores the case only on Windows, so here only a rule that allows nothing does.</summary>
     private static bool IsAbout(PermissionRule rule, string action) =>

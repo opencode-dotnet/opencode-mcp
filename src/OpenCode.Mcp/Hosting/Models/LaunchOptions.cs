@@ -8,6 +8,9 @@ public sealed record LaunchOptions(McpTransport Transport, IReadOnlyList<string>
     /// <summary>Gets who answers OpenCode.</summary>
     public InteractionMode InteractionMode { get; init; }
 
+    /// <summary>Gets what the sessions can do at most.</summary>
+    public SessionPolicy SessionPolicy { get; init; }
+
     /// <summary>Gets the validated credential for the local HTTP host.</summary>
     public HttpBearerToken? HttpToken { get; init; }
 }

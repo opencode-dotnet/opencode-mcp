@@ -23,8 +23,7 @@ The approved design is the list, and only the maintainer takes a row out. The ma
 
 | Step | Tool | What is missing |
 |---|---|---|
-| **1. Who may decide** | All | The user's own policy for all sessions, `cautious` or `read-only` |
-| | `reply` | The whole tool, the choice who answers, the status `input_required` and the open requests with their IDs |
+| **1. Who may decide** | `reply` | The whole tool, the choice who answers, the status `input_required` and the open requests with their IDs |
 | **2. Finding a session** | `sessions` | The whole tool |
 | **3. Several tasks, and long goals** | `delegate` | `isolation`, with a note about a second task in the same directory; `when_busy`; `command`; the same session again after a client gave up on the call |
 | | `result`, `catalog` | The state of a goal; the commands |
