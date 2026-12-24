@@ -136,7 +136,7 @@ internal sealed class OpenRequests(OpenCodeClient client, bool isOurs, Interacti
         var isRequired = request.Metadata?.TryGetValue("required", out var required) is true && required.ValueKind == JsonValueKind.True;
         if (IsForAgent && !isRequired)
         {
-            ForAgent.Add(new AgentRequest(request.Id, "permission", DialogText.ShowForAgent(request.Action, request.Resources), Answers: null) { Permission = request });
+            ForAgent.Add(AgentRequest.Create(request));
             return null;
         }
 
@@ -171,7 +171,7 @@ internal sealed class OpenRequests(OpenCodeClient client, bool isOurs, Interacti
         if (IsForAgent && FormDialog.Create(form) is { } fields)
         {
             var name = FormDialog.ReadText(form.Metadata, "server") is { } server ? $"The MCP server `{DialogText.Show(server, 60)}` asks: " : "";
-            ForAgent.Add(new AgentRequest(form.Id, "question", name + DialogText.Show(FormDialog.ReadText(form.Metadata, "message") ?? form.Title, DialogText.LongestForAgent), fields) { Form = form, Options = options });
+            ForAgent.Add(new AgentRequest(form.Id, "question", name + DialogText.Show(FormDialog.ReadText(form.Metadata, "message") ?? form.Title, AgentRequest.LongestText), fields) { Form = form, Options = options });
             return null;
         }
 

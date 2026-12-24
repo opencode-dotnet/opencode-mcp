@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text.Json;
 using OpenCode.Sdk;
 using OpenCode.Sdk.Models;
 
@@ -62,7 +63,13 @@ internal sealed record SessionReport(string SessionId, string Directory, string 
 
         if (!ended && work.ForAgent.Count > 0)
         {
-            report = report with { Status = "input_required", Requests = [.. work.ForAgent.Take(LongestList)], Next = "OpenCode waits for you. Answer each of `requests` with `reply`, then call `wait`." };
+            var shown = work.ForAgent.TakeWhile((_, index) => index == 0 || work.ForAgent.Take(index + 1).Sum(static request => JsonSerializer.SerializeToUtf8Bytes(request, DelegationJson.Default.AgentRequest).Length) <= 2 * AgentRequest.LongestText).ToArray();
+            if (shown.Length < work.ForAgent.Count)
+            {
+                all.Add(string.Create(CultureInfo.InvariantCulture, $"More requests that wait: {work.ForAgent.Count - shown.Length}. They come when these are answered."));
+            }
+
+            report = report with { Status = "input_required", Requests = shown, Next = "OpenCode waits for you. Answer each of `requests` with `reply`, then call `wait`." };
         }
 
         report = report with { Changes = await ReadChangesAsync(session, promptId, all, cancellationToken).ConfigureAwait(false) };

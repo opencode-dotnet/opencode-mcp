@@ -193,6 +193,7 @@ Add `--session-policy cautious` or `--session-policy read-only` to the command t
 With `--interaction-mode orchestrator` your agent answers OpenCode's permission requests and questions, with the tool `reply`. You see no dialog. This is also the mode for `claude -p`, where nobody sits.
 
 - **It can allow an action once, or refuse it.** It cannot allow something for always. What you have forbidden stays forbidden.
+- **It can allow only what it has seen in full.** It sees each command and the change of each file. When one of them is longer than 12,000 characters, it can only refuse, and OpenCode learns to work in smaller steps.
 - **It never gets** what only a person may allow, or a question that looks like it asks for a secret. OpenCode goes on without them, and the report says so.
 - **Together with `--session-policy cautious`,** OpenCode asks your agent before each shell command and each change of a file, and not you.
 - **In sessions that you have started yourself** it answers nothing. You answer there.

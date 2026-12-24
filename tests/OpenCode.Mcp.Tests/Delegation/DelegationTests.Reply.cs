@@ -11,6 +11,7 @@ public sealed partial class DelegationTests
     [Test]
     [Arguments("""CALL shell {"command":"echo a > a.txt","description":"x"}""", "shell: echo a > a.txt", """{"decision":"once"}""", "a.txt")]
     [Arguments("""CALL shell {"command":"echo a > a.txt","description":"x"}""", "shell: echo a > a.txt", """{"decision":"reject","message":"Take the other way."}""", "Take the other way.")]
+    [Arguments("""CALL write {"path":"a.txt","content":"the new line"}""", "+the new line", """{"decision":"once"}""", "a.txt")]
     [Arguments("""CALL question {"questions":[{"question":"Which one?","header":"Choice","options":[{"label":"A","description":"a"}]}]}""", "Which one?", """{"answers":{"q0_custom":"my own"}}""", "my own")]
     [Arguments("""CALL question {"questions":[{"question":"Which one?","header":"Choice","options":[{"label":"A","description":"a"}]}]}""", "Which one?", """{"decision":"reject","message":"Take what you like."}""", "Take what you like.")]
     [Arguments("CALL shop_eu_order {}", "The MCP server `shop_eu` asks: How many?", """{"answers":{"count":3}}""", "ordered")]
@@ -78,6 +79,7 @@ public sealed partial class DelegationTests
     [Arguments("cautious", """{"decision":"once","request_id":"per_other"}""", "[request_not_found]")]
     [Arguments("cautious, too long", """{"decision":"once"}""", "[request_too_long]")]
     [Arguments("cautious, too long", """{"decision":"reject"}""", "Sent `reject`")]
+    [Arguments("cautious, an unknown change", """{"decision":"once"}""", "[request_too_long]")]
     [Arguments("cautious, a question", """{"decision":"once"}""", "Pass `answers`")]
     [Arguments("cautious, a question", """{"answers":{"count":1.5}}""", "[invalid_answer]")]
     public async Task Reply_Should_Send_Only_What_The_User_Has_Let_It(string kind, string answer, string expected)
@@ -90,10 +92,11 @@ public sealed partial class DelegationTests
         var session = user.Sessions.GetSessionClient(id);
         await session.PromptAsync(new SessionPromptRequest { Text = "HOLD\nSAY done" }, cancellationToken: _guard.Token);
         await Model.WaitUntilHeldAsync(_guard.Token);
-        var file = kind == "cautious, too long" ? new string('x', 5000) + ".env" : "first.env";
+        var file = kind == "cautious, too long" ? new string('x', 13_000) + ".env" : "first.env";
+        var action = kind == "cautious, an unknown change" ? "edit" : "read";
         var request = kind == "cautious, a question"
             ? (await session.CreateFormAsync(new SessionFormCreateRequest { Title = "A number", Fields = [new FormIntegerField { Key = "count", Required = true }] }, cancellationToken: _guard.Token)).Form.Id
-            : (await session.CreatePermissionAsync(new SessionPermissionCreateRequest { Action = "read", Resources = [file] }, cancellationToken: _guard.Token)).Permission.Id;
+            : (await session.CreatePermissionAsync(new SessionPermissionCreateRequest { Action = action, Resources = [file] }, cancellationToken: _guard.Token)).Permission.Id;
         await session.CreatePermissionAsync(new SessionPermissionCreateRequest { Action = "read", Resources = ["second.env"] }, cancellationToken: _guard.Token);
 
         report = new JsonObject { ["session_id"] = id, ["requests"] = new JsonArray(new JsonObject { ["request_id"] = request }) };
@@ -122,6 +125,7 @@ public sealed partial class DelegationTests
     [Arguments("git *", "git", true)]
     [Arguments("git *", "git push", true)]
     [Arguments("git *", "gitk", false)]
+    [Arguments("git  *", "git  status", true)]
     [Arguments("src/?.txt", @"src\a.txt", true)]
     [Arguments("*.env", "a.env.example", false)]
     [Arguments("git", "git\n", false)]
@@ -139,12 +143,38 @@ public sealed partial class DelegationTests
         await Assert.That(AgentReply.IsForbidden(rules, "edit", ["Secret/a"])).IsEqualTo(expected);
     }
 
-    /// <summary>The calling agent has no window that is too small, so it must see each part of a long command.</summary>
+    /// <summary>The calling agent must see each part of a command and each line of a change, and nothing in them may look like a part of its own.</summary>
     [Test]
-    public async Task ShowForAgent_Should_Show_Each_Part()
+    public async Task Create_Should_Show_Everything()
     {
         var parts = Enumerable.Range(1, 12).Select(static number => new string('x', 200 + number)).ToArray();
-        await Assert.That(DialogText.ShowForAgent("shell", parts)).IsEqualTo("shell:\n- " + string.Join("\n- ", parts));
+        var command = AgentRequest.Create(new PermissionRequest { Id = "per_1", SessionId = "ses_1", Action = "shell", Resources = [.. parts, "a\n- b"] });
+        await Assert.That(command.Text).IsEqualTo("shell:\n- " + string.Join("\n- ", parts) + "\n- a \u23CE - b");
+        await Assert.That(command.IsCut).IsFalse();
+    }
+
+    /// <summary>A long file is not checked line by line, so the calling agent must not allow it. OpenCode's model learns that smaller steps work. All requests together must fit into a result.</summary>
+    [Test]
+    public async Task Reply_Should_Not_Allow_A_Change_That_Is_Too_Long()
+    {
+        Configure("{}", "orchestrator", "cautious");
+        var write = new JsonObject { ["path"] = "long.txt", ["content"] = new string('x', 13_000) }.ToJsonString();
+        using var service = await StartServiceAsync();
+        using var user = await ConnectUserAsync();
+        var report = await DelegateAsync($"CALL write {write}\nSAY done");
+        foreach (var file in new[] { "a", "b" })
+        {
+            await user.Sessions.GetSessionClient((string)report["session_id"]!).CreatePermissionAsync(new SessionPermissionCreateRequest { Action = "read", Resources = [new string('x', 11_000) + file + ".env"] }, cancellationToken: _guard.Token);
+        }
+
+        report = await ReadAsync(await CallToolAsync("result", "session_id", (string?)report["session_id"]));
+        await Assert.That(report["requests"]!.AsArray().Count).IsEqualTo(2);
+        await Assert.That(Notes(report)).Contains("More requests that wait: 1.");
+        await Assert.That(Text(await ReplyAsync(report, """{"decision":"once"}"""))).Contains("[request_too_long]");
+        await ReplyAsync(report, """{"decision":"reject"}""");
+        await Assert.That((string?)(await WaitAsync(report))["answer"]).IsEqualTo("done");
+        await Assert.That(Model.Requests.Last()).Contains("in smaller steps");
+        await EndAsync(service);
     }
 
     /// <summary>Answers the first request of a report.</summary>

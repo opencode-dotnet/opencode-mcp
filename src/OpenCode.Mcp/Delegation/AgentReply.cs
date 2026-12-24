@@ -40,9 +40,9 @@ internal sealed record AgentReply(string RequestId, string? Decision, IDictionar
                     throw new McpException("[invalid_arguments] This is a permission request. Pass `decision`: `once` or `reject`.");
                 }
 
-                if (!isRejected && request.Text.Length > DialogText.LongestForAgent)
+                if (!isRejected && request.IsCut)
                 {
-                    throw new McpException("[request_too_long] The request is too long to show all of it, so you cannot allow it. Pass `reject`, or tell the user to answer in OpenCode.");
+                    throw new McpException("[request_too_long] You have not seen all of this request, so you cannot allow it. Pass `reject`, and OpenCode can do it in smaller steps, or tell the user to answer in OpenCode.");
                 }
 
                 if (!isRejected && !hasPolicy)
@@ -55,11 +55,12 @@ internal sealed record AgentReply(string RequestId, string? Decision, IDictionar
                     throw new McpException("[forbidden_by_user] The permissions of the subagent that asks forbid this action. Pass `reject`, or tell the user to answer in OpenCode.");
                 }
 
+                var refusal = request.IsCut ? "The agent that gave you the task cannot check so much at once. Do it in smaller steps, for example a long file in parts."
+                    : "The agent that gave you the task did not allow this action. Continue without it.";
                 await session.ReplyToPermissionAsync(RequestId, new SessionPermissionReplyRequest
                 {
                     Decision = Decision!,
-                    // With a message OpenCode's model goes on. Without one its turn ends.
-                    Message = Message ?? (isRejected ? "The agent that gave you the task did not allow this action. Continue without it." : null),
+                    Message = Message ?? (isRejected ? refusal : null),
                 }, cancellationToken: cancellationToken).ConfigureAwait(false);
             }
             else if (isRejected && Answers is null)

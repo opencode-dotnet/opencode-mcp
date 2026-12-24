@@ -49,12 +49,15 @@ internal sealed partial class TaskStart(OpenCodeClient client, SessionPolicy pol
     /// <summary>Says whether a session has the user's own policy or a stricter one.</summary>
     public static bool HasPolicy(SessionInfo session, SessionPolicy policy) => policy == SessionPolicy.Inherit || (HasRules(session) && (policy == SessionPolicy.Cautious || IsReadOnly(session)));
 
+    /// <summary>A path of Windows begins with a drive or a share.</summary>
+    private static bool IsOnWindows(string path) => !path.StartsWith('/') || path.StartsWith("//", StringComparison.Ordinal);
+
     /// <summary>Says whether a directory is another one or below it, however the two are written.</summary>
     public static bool IsInside(string directory, string root)
     {
         static string Plain(string path) => path.Replace('\\', '/').TrimEnd('/') + "/";
-        // A path of Windows begins with a drive or a share. Windows and macOS ignore the case.
-        return Plain(directory).StartsWith(Plain(root), root.StartsWith('/') && !OperatingSystem.IsMacOS() ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase);
+        // Windows and macOS ignore the case.
+        return Plain(directory).StartsWith(Plain(root), !IsOnWindows(root) && !OperatingSystem.IsMacOS() ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase);
     }
 
     /// <summary>Creates a session and returns its ID.</summary>
@@ -152,7 +155,7 @@ internal sealed partial class TaskStart(OpenCodeClient client, SessionPolicy pol
 
     /// <summary>Compares as OpenCode does, where "read *" also means "read". It ignores the case only when it runs on Windows, and there a directory begins with a drive or a share.</summary>
     private static bool IsAbout(PermissionRule rule, string action, string directory) =>
-        FileSystemName.MatchesSimpleExpression(rule.Action.EndsWith(" *", StringComparison.Ordinal) ? rule.Action[..^2] : rule.Action, action, ignoreCase: !directory.StartsWith('/'));
+        FileSystemName.MatchesSimpleExpression(rule.Action.EndsWith(" *", StringComparison.Ordinal) ? rule.Action[..^2] : rule.Action, action, ignoreCase: IsOnWindows(directory));
 
     /// <summary>A prompt that waits would run with the new agent or model too.</summary>
     private async Task<bool> IsBusyAsync(SessionClient session, string sessionId, CancellationToken cancellationToken) =>

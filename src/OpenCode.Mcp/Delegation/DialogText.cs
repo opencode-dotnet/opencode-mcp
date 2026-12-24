@@ -12,14 +12,9 @@ internal static partial class DialogText
 {
     private const int MostParts = 8;
 
-    /// <summary>A longer text for the calling agent is cut, and so the agent has not seen all of it.</summary>
-    public const int LongestForAgent = 4000;
-
     /// <summary>Makes one line of the text. A line break and a character that nobody can see become visible, and a cut says how much is missing.</summary>
-    public static string Show(string text, int longest = 600)
-    {
-        return Cut(string.Concat(LineBreak().Replace(text, " \u23CE ").EnumerateRunes().Select(static rune => IsHidden(rune) ? Rune.ReplacementChar : rune)), longest);
-    }
+    public static string Show(string text, int longest = 600) =>
+        Cut(string.Concat(LineBreak().Replace(text, " \u23CE ").EnumerateRunes().Select(static rune => IsHidden(rune) ? Rune.ReplacementChar : rune)), longest);
 
     /// <summary>Shows what an action is for. OpenCode names each part of a command by itself, so each one gets its own line, and all together are not longer than one text.</summary>
     public static string Show(string action, IReadOnlyList<string> resources)
@@ -34,14 +29,10 @@ internal static partial class DialogText
         return $"{Show(action, 60)}:{string.Concat(lines)}{rest}";
     }
 
-    /// <summary>Shows an action to the calling agent, which reads a result and no window, and cannot look into OpenCode.</summary>
-    public static string ShowForAgent(string action, IReadOnlyList<string> resources) =>
-        Cut($"{Show(action, int.MaxValue)}:{string.Concat(resources.Select(resource => (resources.Count == 1 ? " " : "\n- ") + Show(resource, int.MaxValue)))}", LongestForAgent);
-
     /// <summary>Says whether a dialog shows the text exactly as it is.</summary>
     public static bool IsShownInFull(string text, int longest) => text.Length <= longest && Show(text, longest) == text;
 
-    private static string Cut(string line, int longest)
+    public static string Cut(string line, int longest)
     {
         if (line.Length <= longest)
         {

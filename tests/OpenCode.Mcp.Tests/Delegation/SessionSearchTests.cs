@@ -27,6 +27,7 @@ public sealed class SessionSearchTests
     [Arguments(@"C:\repos", @"C:\repos\shop", false)]
     [Arguments("/home/a/shop", "/home/a/shop/", true)]
     [Arguments("/home/a", "/", true)]
+    [Arguments(@"\\SERVER\share\shop", "//server/share", true)]
     [Arguments("/home/a/Shop", "/home/a/shop", null)]
     public async Task IsInside_Should_Compare_Directories_And_Not_Text(string directory, string root, bool? expected) =>
         await Assert.That(TaskStart.IsInside(directory, root)).IsEqualTo(expected ?? OperatingSystem.IsMacOS()).Because("only Linux keeps the two cases apart");

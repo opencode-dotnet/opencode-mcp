@@ -181,7 +181,8 @@ SDK's source or internals. The code is in `src/OpenCode.Mcp/Delegation/`. These 
     One difference: OpenCode ends its run at a question that is not from its question tool. Here the question is cancelled with a message and the task goes on, because the calling
     agent can do something with a finished task and the note.
   - **`orchestrator`:** `delegate` and `wait` return `input_required` with `requests`, and `reply` (`AgentReply`) looks at the session again and sends one answer. The tool is in the list only in this mode. The fields of a question are the
-    schema that a dialog would show. What is `required`, a question that no dialog can show, and all in a session of the user's own never go to the agent. `once` needs a session with the user's policy, and for a subagent also the rules
+    schema that a dialog would show. A permission request shows each part of a command and the change of a file (`AgentRequest`), at most 12,000 characters. When something is cut, or OpenCode does not say what changes, `once` is refused.
+    A result has as many requests as fit into 24,000 characters. What is `required`, a question that no dialog can show, and all in a session of the user's own never go to the agent. `once` needs a session with the user's policy, and for a subagent also the rules
     of its own agent, because OpenCode puts the rules of the session after them.
   - **Text from OpenCode's model in a dialog** (`DialogText`) is one line for each part, below our own words. Line breaks and characters that nobody can see become visible, and a cut says how much
     is missing. "Always" is offered only when the dialog can show in full what OpenCode would save.
