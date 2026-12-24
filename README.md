@@ -166,7 +166,7 @@ answer. A longer task returns `running` after a minute, and the agent goes on wi
   `claude -p`, refuse, and the report names it. In a session that you have started yourself they refuse nothing; you answer there.
 - **Go on in the same session.** "Ask OpenCode to add a test for that" continues where the last task ended, also with another agent or model.
   `catalog` lists the ones that work in your project.
-- **"Tell OpenCode to use the other library", while it still works.** Your agent can add that to the running turn, or stop the turn and go on with it. Otherwise it waits until the turn has ended.
+- **"Tell OpenCode to use the other library", while a turn is running.** Your agent can add that to the turn, or stop the turn and send it then. Otherwise it waits until the turn has ended.
 - **"Continue what OpenCode did yesterday on the login test."** `sessions` finds a session by its title or its directory. Your own sessions show only when your agent asks for all.
 - **"Only look, change nothing"** makes a session in which OpenCode can read and search and nothing else: no edits, no shell, no
   subagents. What you have forbidden OpenCode to read stays forbidden. Two limits: it can read other secrets in the project, and
