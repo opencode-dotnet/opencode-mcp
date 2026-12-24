@@ -64,7 +64,7 @@ public sealed partial class DelegationTests
             """, "agent", agent, "read_only", readOnly, .. target]);
 
         await Assert.That(Text(result)).Contains(text);
-        await Assert.That(string.Join('|', _dialogs.Select(static dialog => dialog.Message.Split('\n')[^1]))).IsEqualTo(dialogs);
+        await Assert.That(string.Join('|', _dialogs.Select(static dialog => dialog.Message.Split('\n')[2]))).IsEqualTo(dialogs);
         await Assert.That(string.Join('|', _files.Directory.GetFiles(Launch.WorkingDirectory).Select(_files.Path.GetFileName).Where(static name => name != "private.txt").Order(StringComparer.Ordinal))).IsEqualTo(files);
         await Assert.That(string.Concat(Model.Requests)).DoesNotContain("for the user only");
         Model.Release();
@@ -84,7 +84,7 @@ public sealed partial class DelegationTests
             SAY done
             """);
 
-        await Assert.That(_dialogs.Count(static dialog => dialog.Message.EndsWith("edit: new.txt", StringComparison.Ordinal))).IsEqualTo(expected).Because(Notes(report));
+        await Assert.That(_dialogs.Count(static dialog => dialog.Message.Contains("\n\nedit: new.txt\n", StringComparison.Ordinal))).IsEqualTo(expected).Because(Notes(report));
         await Assert.That(_files.Directory.GetFiles(Launch.WorkingDirectory)).IsEmpty();
         await Assert.That(string.Concat(Model.Requests).Contains("worktree_create", StringComparison.Ordinal)).IsEqualTo(policy == "inherit").Because("it writes files and asks nobody");
     }

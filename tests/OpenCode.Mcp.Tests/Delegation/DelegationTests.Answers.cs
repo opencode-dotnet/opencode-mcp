@@ -77,6 +77,20 @@ public sealed partial class DelegationTests
         await Assert.That(JsonSerializer.Serialize(_dialogs[0].RequestedSchema, McpJson)).Contains("Always allow in this project: `echo *`\"");
     }
 
+    /// <summary>The name of a file alone is little to decide on. A long change must not push the question out of sight.</summary>
+    [Test]
+    [Arguments(1, "+line")]
+    [Arguments(400, "more characters are not shown]")]
+    public async Task Delegate_Should_Show_The_Change_Of_A_File(int lines, string end)
+    {
+        Configure("""{"permissions":[{"action":"edit","resource":"*","effect":"ask"}]}""");
+        AnswerWith("decline", null);
+        await DelegateAsync("CALL write " + new JsonObject { ["path"] = "new.txt", ["content"] = string.Concat(Enumerable.Repeat("line\n", lines)) }.ToJsonString() + "\nSAY done");
+
+        await Assert.That(_dialogs[0].Message).Contains("\n\nedit: new.txt\n\nnew.txt (added)\n").And.Contains("\n+line").And.EndsWith(end);
+        await Assert.That(_dialogs[0].Message.Length).IsLessThan(900);
+    }
+
     /// <summary>OpenCode's model asks, the user chooses, adds an own answer, and the model reads both.</summary>
     [Test]
     public async Task Delegate_Should_Bring_A_Question_To_The_User()

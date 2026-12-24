@@ -159,7 +159,10 @@ public sealed partial class DelegationTests
         await Assert.That(AgentRequest.Create(request with { Action = "edit", Metadata = empty }, "/shop", call: null).IsCut).IsTrue().Because("no change is shown");
         var files = JsonElement.Parse("""[{"file":"new","status":"modified","patch":"+x"},{"file":"new","status":"modified","patch":"+y"}]""");
         var moved = AgentRequest.Create(request with { Action = "edit", Resources = ["old", "new"], Metadata = new Dictionary<string, JsonElement>(StringComparer.Ordinal) { ["files"] = files } }, "/shop", call: null);
-        await Assert.That(moved.Text).IsEqualTo("edit:\n- old\n- new\nin /shop\n\nnew (modified)\n+x\n\nnew (modified)\n+y\nThis also moves a file: old will be gone.");
+        await Assert.That(moved.Text).IsEqualTo("edit:\n- old\n- new\nin /shop\nThis also moves a file: old will be gone.\n\nnew (modified)\n+x\n\nnew (modified)\n+y");
+        files = JsonElement.Parse($$"""[{"file":"new","status":"modified","patch":"+{{new string('x', 900)}}"}]""");
+        var dialog = UserDialog.Describe(moved.Permission! with { Metadata = new Dictionary<string, JsonElement>(StringComparer.Ordinal) { ["files"] = files } });
+        await Assert.That(dialog).StartsWith("edit:\n- old\n- new\nThis also moves a file: old will be gone.\n").And.EndsWith("more characters are not shown]").Because("the user must read that a file disappears");
     }
 
     /// <summary>A long file is not checked line by line, so the calling agent must not allow it. OpenCode's model learns that smaller steps work. All requests together must fit into a result.</summary>

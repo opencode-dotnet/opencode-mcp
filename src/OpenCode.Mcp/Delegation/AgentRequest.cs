@@ -43,7 +43,6 @@ internal sealed record AgentRequest(string RequestId, string Kind, string Text, 
     /// <param name="call">The tool call that has asked, or null when OpenCode does not have it.</param>
     public static AgentRequest Create(PermissionRequest request, string directory, SessionMessageAssistantTool? call)
     {
-        static string ShowAll(string text) => DialogText.Show(text, int.MaxValue);
         var text = new StringBuilder($"{ShowAll(request.Action)}:{string.Concat(request.Resources.Select(resource => (request.Resources.Count == 1 ? " " : "\n- ") + ShowAll(resource)))}\nin {ShowAll(directory)}");
         var input = (request.Metadata, call) switch
         {
@@ -55,20 +54,7 @@ internal sealed record AgentRequest(string RequestId, string Kind, string Text, 
         var isKnown = input is not null;
         if (request.Action == "edit")
         {
-            JsonElement files = default;
-            isKnown = request.Metadata?.TryGetValue("files", out files) is true && files.ValueKind == JsonValueKind.Array && files.GetArrayLength() > 0
-                && files.EnumerateArray().All(static file => file.TryGetProperty("patch", out _) && !file.TryGetProperty("more", out _)); // It marks a list that OpenCode has not finished.
-            foreach (var file in isKnown ? files.EnumerateArray() : default)
-            {
-                text.Append("\n\n").Append(ShowAll($"{file.GetProperty("file")} ({file.GetProperty("status")})"));
-                foreach (var line in file.GetProperty("patch").ToString().Split('\n'))
-                {
-                    text.Append('\n').Append(ShowAll(line));
-                }
-            }
-
-            // The change stands under the new name.
-            text.Append(isKnown ? string.Concat(request.Resources.Except(files.EnumerateArray().Select(static file => file.GetProperty("file").ToString()), StringComparer.Ordinal).Select(static old => $"\nThis also moves a file: {ShowAll(old)} will be gone.")) : "");
+            isKnown = TryShowChange(request, text);
         }
         else if (input is not null)
         {
@@ -78,4 +64,36 @@ internal sealed record AgentRequest(string RequestId, string Kind, string Text, 
         text.Append(isKnown ? "" : "\n[CUT: This request is not complete, so you cannot allow it]");
         return new AgentRequest(request.Id, "permission", DialogText.Cut(text.ToString(), LongestText), Answers: null) { Permission = request, IsCut = !isKnown || text.Length > LongestText };
     }
+
+    /// <summary>Shows the change of the files, or returns null when OpenCode does not show all of it.</summary>
+    public static string? ShowChange(PermissionRequest request)
+    {
+        var text = new StringBuilder();
+        return TryShowChange(request, text) ? text.ToString() : null;
+    }
+
+    private static bool TryShowChange(PermissionRequest request, StringBuilder text)
+    {
+        if (request.Metadata?.TryGetValue("files", out var files) is not true || files.ValueKind != JsonValueKind.Array || files.GetArrayLength() == 0
+            || !files.EnumerateArray().All(static file => file.TryGetProperty("patch", out _) && !file.TryGetProperty("more", out _))) // It marks a list that OpenCode has not finished.
+        {
+            return false;
+        }
+
+        // The change stands under the new name. A long one is cut, and nobody may miss that a file disappears.
+        var moved = request.Resources.Except(files.EnumerateArray().Select(static file => file.GetProperty("file").ToString()), StringComparer.Ordinal).Select(static old => $"\nThis also moves a file: {ShowAll(old)} will be gone.");
+        text.Append(string.Concat(moved));
+        foreach (var file in files.EnumerateArray())
+        {
+            text.Append("\n\n").Append(ShowAll($"{file.GetProperty("file")} ({file.GetProperty("status")})"));
+            foreach (var line in file.GetProperty("patch").ToString().Split('\n'))
+            {
+                text.Append('\n').Append(ShowAll(line));
+            }
+        }
+
+        return true;
+    }
+
+    private static string ShowAll(string text) => DialogText.Show(text, int.MaxValue);
 }
