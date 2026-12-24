@@ -212,7 +212,8 @@ internal sealed partial class TaskStart(OpenCodeClient client, SessionPolicy pol
             _ => old,
         };
 
-    private static IEnumerable<PermissionRule> ForAll(PermissionEffect effect, params string[] actions) =>
+    /// <summary>Makes one rule for each action, whatever it is about.</summary>
+    public static IEnumerable<PermissionRule> ForAll(PermissionEffect effect, params string[] actions) =>
         actions.Select(action => new PermissionRule { Action = action, Resource = "*", Effect = effect });
 
     /// <summary>Says again what the rules say about some actions, each action by its own name.</summary>

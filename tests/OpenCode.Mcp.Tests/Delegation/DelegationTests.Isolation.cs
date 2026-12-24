@@ -101,8 +101,9 @@ public sealed partial class DelegationTests
         var key = _files.Path.Combine(Launch.WorkingDirectory, "private", "key.txt");
         var old = new JsonObject { ["path"] = key, ["content"] = "changed" }.ToJsonString();
         var shell = new JsonObject { ["command"] = "echo x > made.txt", ["description"] = "a file", ["workdir"] = Launch.WorkingDirectory }.ToJsonString();
+        var there = new JsonObject { ["directory"] = Launch.WorkingDirectory, ["prompt"] = "CALL write {\"path\":\"made.txt\",\"content\":\"x\"}\nSAY made" }.ToJsonString();
         var move = new JsonObject { ["directory"] = Launch.WorkingDirectory }.ToJsonString();
-        var report = await ReadAsync(await CallToolAsync("delegate", "prompt", $"CALL read {{\"path\":\"private/key.txt\"}}\nCALL read {old}\nCALL write {old}\nCALL shell {shell}\nCALL opencode_session_move {move}\nCALL write {{\"path\":\"new.txt\",\"content\":\"x\"}}\nSAY done", "directory", Launch.WorkingDirectory + end, "isolation", "worktree"));
+        var report = await ReadAsync(await CallToolAsync("delegate", "prompt", $"CALL read {{\"path\":\"private/key.txt\"}}\nCALL read {old}\nCALL write {old}\nCALL shell {shell}\nCALL opencode_session_move {move}\nCALL opencode_session_create {there}\nCALL write {{\"path\":\"new.txt\",\"content\":\"x\"}}\nSAY done", "directory", Launch.WorkingDirectory + end, "isolation", "worktree"));
         await Assert.That((string?)report["answer"]).IsEqualTo("done");
         await Assert.That(string.Concat(Model.Requests)).DoesNotContain("1: first");
         await Assert.That(await _files.File.ReadAllTextAsync(key, _guard.Token)).IsEqualTo("first");
