@@ -12,7 +12,7 @@ The MCP tools that make this product complete (`../VISION.md`). This file owns t
 | `cancel` | Interrupts the work of a session | Partly: the turn, the subagents, the background jobs and our queued prompts, over stdio | |
 | `requests` | Lists the pending permission requests and questions of a session and its child sessions, and who can answer each | Dropped on 2026-12-22 by the maintainer: `result` shows the open requests | |
 | `reply` | Answers a request that is routed to the calling agent; registered only when the configuration can route one there | Planned | |
-| `sessions` | Lists OpenCode sessions, by default the root sessions created through this server | Planned | |
+| `sessions` | Lists OpenCode sessions, by default the root sessions created through this server | Partly: everything, over stdio only | |
 | `catalog` | Lists the agents, commands and models for a directory | Partly: agents and models, over stdio. Commands come with `command` | |
 
 `bootstrap_ping` stays beside them as the connectivity probe (`server-and-transports.md`).
@@ -24,10 +24,9 @@ The approved design is the list, and only the maintainer takes a row out. The ma
 | Step | Tool | What is missing |
 |---|---|---|
 | **1. Who may decide** | `reply` | The whole tool, the choice who answers, the status `input_required` and the open requests with their IDs |
-| **2. Finding a session** | `sessions` | The whole tool |
-| **3. Several tasks, and long goals** | `delegate` | `isolation`, with a note about a second task in the same directory; `when_busy`; `command`; the same session again after a client gave up on the call |
+| **2. Several tasks, and long goals** | `delegate` | `isolation`, with a note about a second task in the same directory; `when_busy`; `command`; the same session again after a client gave up on the call |
 | | `result`, `catalog` | The state of a goal; the commands |
-| **4. Around it** | All | The URL and password of another OpenCode, the tools over HTTP, progress messages |
+| **3. Around it** | All | The URL and password of another OpenCode, the tools over HTTP, progress messages |
 | | `delegate`, `wait` | The dialogs over HTTP. That server keeps nothing between two calls, so they need a protected state |
 | | All | No result above 24,000 bytes, and 50 seconds as the limit for a call that only reads |
 

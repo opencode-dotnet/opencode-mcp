@@ -16,7 +16,7 @@ You can install the server on six platforms, start it over stdio or HTTP, and ch
 `bootstrap_ping`. It cannot give work to OpenCode yet.
 
 **On `master`, not published:** over stdio, an agent gives OpenCode a task in a new or an existing session with `delegate`, also read-only or with a chosen agent and model from `catalog`, waits with `wait` until
-the task and its background jobs have ended, looks at it with `result`, and stops it with `cancel`. The user answers permission requests and questions in
+the task and its background jobs have ended, looks at it with `result`, stops it with `cancel`, and finds it again with `sessions`. The user answers permission requests and questions in
 dialogs, sets that nobody is asked, or limits every task. Tried with Claude Code 2.1.347 and OpenCode 2.6.7. Not tried yet: Codex, and `--interaction-mode auto` with a real model inside OpenCode. Both come before the first package with these tools.
 
 ## Goal

@@ -90,6 +90,25 @@ internal sealed class DelegationTools(OpenCodeConnection connection, ProductIden
         return await UseAsync(client, sessionId: null, () => new OpenCodeCatalog(client, directory, time).ReadAsync(query, cancellationToken)).ConfigureAwait(false);
     }
 
+    /// <summary>Lists the sessions of the user's OpenCode.</summary>
+    [McpServerTool(Name = "sessions", Title = "OpenCode: find a session", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false)]
+    [Description("List OpenCode sessions, newest first; without `all`, only those started from here. `query` searches the titles.")]
+    public async Task<SessionList> FindAsync(
+        [Description("Words from the title.")] string? query = null,
+        [Description("Absolute path. Only sessions of this project.")] string? directory = null,
+        [Description("Also the user's own sessions.")] bool all = false,
+        [Description("The `next_cursor` of the page before. Pass nothing else with it.")] string? cursor = null,
+        CancellationToken cancellationToken = default)
+    {
+        if (directory is not null)
+        {
+            TaskStart.CheckDirectory(directory);
+        }
+
+        var client = await connection.GetAsync(cancellationToken).ConfigureAwait(false);
+        return await UseAsync(client, sessionId: null, () => new SessionSearch(client).FindAsync(query, directory, all, cursor, cancellationToken)).ConfigureAwait(false);
+    }
+
     private async Task<SessionReport> RunAsync(string prompt, Func<TaskStart, CancellationToken, Task<string>> prepare, string? knownId, McpServer server, int waitSeconds, CancellationToken cancellationToken)
     {
         var client = await connection.GetAsync(cancellationToken).ConfigureAwait(false);

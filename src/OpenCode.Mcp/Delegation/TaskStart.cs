@@ -46,6 +46,14 @@ internal sealed partial class TaskStart(OpenCodeClient client, SessionPolicy pol
         }
     }
 
+    /// <summary>Says whether a directory is another one or below it, however the two are written.</summary>
+    public static bool IsInside(string directory, string root)
+    {
+        static string Plain(string path) => path.Replace('\\', '/').TrimEnd('/') + "/";
+        // A path of Windows begins with a drive or a share. Windows and macOS ignore the case.
+        return Plain(directory).StartsWith(Plain(root), root.StartsWith('/') && !OperatingSystem.IsMacOS() ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase);
+    }
+
     /// <summary>Creates a session and returns its ID.</summary>
     public async Task<string> CreateAsync(string? directory, string? agent, string? model, bool readOnly, CancellationToken cancellationToken)
     {
@@ -148,12 +156,7 @@ internal sealed partial class TaskStart(OpenCodeClient client, SessionPolicy pol
         (await session.ListInboxAsync(cancellationToken: cancellationToken).ConfigureAwait(false)).Inbox.Count > 0
         || (await client.Sessions.GetActiveAsync(cancellationToken: cancellationToken).ConfigureAwait(false)).Active.ContainsKey(sessionId);
 
-    private static bool IsSamePath(string left, string right)
-    {
-        static string Plain(string path) => path.Replace('\\', '/').TrimEnd('/');
-        // A path of Windows begins with a drive or a share, and Windows ignores the case.
-        return string.Equals(Plain(left), Plain(right), right.StartsWith('/') ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase);
-    }
+    private static bool IsSamePath(string left, string right) => IsInside(left, right) && IsInside(right, left);
 
     /// <summary>A path of Windows or of another system, because OpenCode can run on another one than this server.</summary>
     [GeneratedRegex(@"^(?:/|\\\\|[A-Za-z]:[\\/])", RegexOptions.ExplicitCapture | RegexOptions.CultureInvariant, matchTimeoutMilliseconds: 1000)]
