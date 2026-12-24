@@ -137,7 +137,8 @@ internal sealed class OpenRequests(OpenCodeClient client, bool isOurs, Interacti
         if (IsForAgent && !isRequired)
         {
             var message = request.Source is { } source ? (await session.GetMessageAsync(source.MessageId, cancellationToken: cancellationToken).ConfigureAwait(false)).Message as SessionMessageAssistant : null;
-            ForAgent.Add(AgentRequest.Create(request, message?.Content.OfType<SessionMessageAssistantTool>().FirstOrDefault(call => call.Id == request.Source?.Id)));
+            var directory = (await session.GetAsync(cancellationToken: cancellationToken).ConfigureAwait(false)).Session.Location.Directory;
+            ForAgent.Add(AgentRequest.Create(request, directory, message?.Content.OfType<SessionMessageAssistantTool>().FirstOrDefault(call => call.Id == request.Source?.Id)));
             return null;
         }
 

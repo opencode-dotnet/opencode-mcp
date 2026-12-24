@@ -182,7 +182,7 @@ SDK's source or internals. The code is in `src/OpenCode.Mcp/Delegation/`. These 
     agent can do something with a finished task and the note.
   - **`orchestrator`:** `delegate` and `wait` return `input_required` with `requests`, and `reply` (`AgentReply`) looks at the session again and sends one answer. The tool is in the list only in this mode. The fields of a question are the
     schema that a dialog would show. A permission request shows OpenCode's names, and below them the change of a file or the inputs of the
-    tool call that asks (`AgentRequest`), at most 12,000 characters. When something is cut or not known, `once` is refused. A script is such a case, because OpenCode shortens
+    tool call that asks (`AgentRequest`), at most 12,000 characters. **`once` is refused when the agent has not seen the whole request.** What a command or a page does afterwards is not part of it, as for a person at a dialog. A script is such a case, because OpenCode shortens
     the inputs of its calls.
     A result has as many requests as fit into 24,000 characters. What is `required`, a question that no dialog can show, and all in a session of the user's own never go to the agent. `once` needs a session with the user's policy, and for a subagent also the rules
     of its own agent, because OpenCode puts the rules of the session after them.

@@ -34,11 +34,12 @@ internal sealed record AgentRequest(string RequestId, string Kind, string Text, 
 
     /// <summary>Shows everything that a permission request allows. The calling agent reads a result and no window, and cannot look into OpenCode.</summary>
     /// <param name="request">The request. Its short names leave out the directory of a command, the task of a subagent, and what a tool of an MCP server gets.</param>
+    /// <param name="directory">The directory of the session that asks. Its paths are relative to it, and OpenCode can move a session.</param>
     /// <param name="call">The tool call that has asked, or null when OpenCode does not have it.</param>
-    public static AgentRequest Create(PermissionRequest request, SessionMessageAssistantTool? call)
+    public static AgentRequest Create(PermissionRequest request, string directory, SessionMessageAssistantTool? call)
     {
         static string ShowAll(string text) => DialogText.Show(text, int.MaxValue);
-        var text = $"{ShowAll(request.Action)}:{string.Concat(request.Resources.Select(resource => (request.Resources.Count == 1 ? " " : "\n- ") + ShowAll(resource)))}";
+        var text = $"{ShowAll(request.Action)}:{string.Concat(request.Resources.Select(resource => (request.Resources.Count == 1 ? " " : "\n- ") + ShowAll(resource)))}\nin {ShowAll(directory)}";
         var input = (request.Metadata, call) switch
         {
             ({ } metadata, _) when metadata.ContainsKey("input") => metadata,
@@ -53,6 +54,8 @@ internal sealed record AgentRequest(string RequestId, string Kind, string Text, 
             isKnown = request.Metadata?.TryGetValue("files", out files) is true && files.ValueKind == JsonValueKind.Array
                 && files.EnumerateArray().All(static file => file.TryGetProperty("patch", out _) && !file.TryGetProperty("more", out _)); // It marks a list that OpenCode has not finished.
             text += isKnown ? string.Concat(files.EnumerateArray().SelectMany(static file => $"\n{file.GetProperty("file")} ({file.GetProperty("status")})\n{file.GetProperty("patch")}".Split('\n')).Select(static line => "\n" + ShowAll(line))) : "";
+            // The change stands under the new name.
+            text += isKnown && request.Resources.Count > files.GetArrayLength() ? "\nA file is moved: the old one is deleted." : "";
         }
         else if (input is not null)
         {

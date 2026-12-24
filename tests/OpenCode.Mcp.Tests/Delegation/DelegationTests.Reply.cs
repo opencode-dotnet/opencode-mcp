@@ -10,7 +10,7 @@ public sealed partial class DelegationTests
 {
     /// <summary>The user is not there and has let the calling agent answer. It must get all that it needs for the answer, and OpenCode must go on with it.</summary>
     [Test]
-    [Arguments("""CALL shell {"command":"echo a > a.txt","description":"x","workdir":"."}""", "shell: echo a > a.txt\\ncommand: echo a > a.txt\\ndescription: x\\nworkdir: .", """{"decision":"once"}""", "a.txt")]
+    [Arguments("""CALL shell {"command":"echo a > a.txt","description":"x","workdir":"."}""", "command: echo a > a.txt\\ndescription: x\\nworkdir: .", """{"decision":"once"}""", "a.txt")]
     [Arguments("""CALL shell {"command":"echo a > a.txt","description":"x"}""", "shell: echo a > a.txt", """{"decision":"reject","message":"Take the other way."}""", "Take the other way.")]
     [Arguments("""CALL write {"path":"a.txt","content":"the new line"}""", "+the new line", """{"decision":"once"}""", "a.txt")]
     [Arguments("""CALL question {"questions":[{"question":"Which one?","header":"Choice","options":[{"label":"A","description":"a"}]}]}""", "Which one?", """{"answers":{"q0_custom":"my own"}}""", "my own")]
@@ -24,6 +24,7 @@ public sealed partial class DelegationTests
         var report = await DelegateAsync(step + "\nSAY done", waitSeconds: 3600);
         await Assert.That((string?)report["status"]).IsEqualTo("input_required").Because("the agent must not wait for itself");
         await Assert.That(report["requests"]!.AsArray().Single()!.ToJsonString(McpJson)).Contains(text);
+        await Assert.That(((string)report["requests"]![0]!["text"]!).Contains("\nin " + Launch.WorkingDirectory, StringComparison.Ordinal)).IsEqualTo((string?)report["requests"]![0]!["kind"] == "permission");
 
         await ReadAsync(await ReplyAsync(report, answer));
         await Assert.That((string?)(await WaitAsync(report))["answer"]).IsEqualTo("done");
@@ -145,10 +146,13 @@ public sealed partial class DelegationTests
     {
         var parts = Enumerable.Range(1, 12).Select(static number => new string('x', 200 + number)).ToArray();
         var request = new PermissionRequest { Id = "per_1", SessionId = "ses_1", Action = "shop_order", Resources = [.. parts, "a\n- b"] };
-        var known = AgentRequest.Create(request with { Metadata = new Dictionary<string, JsonElement>(StringComparer.Ordinal) { ["input"] = JsonElement.Parse("""{"amount":999}""") } }, call: null);
-        await Assert.That(known.Text).IsEqualTo("shop_order:\n- " + string.Join("\n- ", parts) + "\n- a \u23CE - b\ninput: {\"amount\":999}");
+        var known = AgentRequest.Create(directory: "/shop", request: request with { Metadata = new Dictionary<string, JsonElement>(StringComparer.Ordinal) { ["input"] = JsonElement.Parse("""{"amount":999}""") } }, call: null);
+        await Assert.That(known.Text).IsEqualTo("shop_order:\n- " + string.Join("\n- ", parts) + "\n- a \u23CE - b\nin /shop\ninput: {\"amount\":999}");
         await Assert.That(known.IsCut).IsFalse();
-        await Assert.That(AgentRequest.Create(request, call: null).IsCut).IsTrue().Because("nobody knows the inputs");
+        await Assert.That(AgentRequest.Create(request, "/shop", call: null).IsCut).IsTrue().Because("nobody knows the inputs");
+        var files = JsonElement.Parse("""[{"file":"new","status":"modified","patch":"+x"}]""");
+        var moved = AgentRequest.Create(request with { Action = "edit", Resources = ["old", "new"], Metadata = new Dictionary<string, JsonElement>(StringComparer.Ordinal) { ["files"] = files } }, "/shop", call: null);
+        await Assert.That(moved.Text).IsEqualTo("edit:\n- old\n- new\nin /shop\n\nnew (modified)\n+x\nA file is moved: the old one is deleted.");
     }
 
     /// <summary>A long file is not checked line by line, so the calling agent must not allow it. OpenCode's model learns that smaller steps work. All requests together must fit into a result.</summary>
