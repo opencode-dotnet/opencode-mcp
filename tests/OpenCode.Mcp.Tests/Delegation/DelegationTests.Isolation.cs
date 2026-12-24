@@ -69,6 +69,7 @@ public sealed partial class DelegationTests
     [Arguments("opencode.json", "{}", """{"mcp":{"servers":{"shop":{"type":"local","command":["node"],"disabled":true}}}}""", "Different: the MCP servers that are switched off.")]
     [Arguments("opencode.json", """{"plugins":["./a",{"package":"./guard","options":{"strict":false}}]}""", """{"plugins":["./a",{"package":"./guard","options":{"strict":true}}]}""", "Different: the plugins of the configuration, or their options.")]
     [Arguments(".opencode/plugin/guard.js", Plugin, Plugin + "// new", "Different: .opencode/plugin/guard.js.")]
+    [Arguments(".OPENCODE/Plugins/guard.js", Plugin, Plugin + "// new", "Different: .OPENCODE/Plugins/guard.js.")]
     [Arguments(".opencode/plugin/guard.js", null, Plugin, "Different: the plugins.")]
     [Arguments(".opencode/plugin/guard.js", Slow, Slow, "[opencode_loading]")]
     public async Task Delegate_Should_Refuse_A_Worktree_With_Other_Limits(string file, string? before, string after, string expected)

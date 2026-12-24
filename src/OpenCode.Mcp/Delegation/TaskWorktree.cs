@@ -129,6 +129,6 @@ internal sealed partial class TaskWorktree(OpenCodeClient client, string project
     private static string? GetMarkedHome(SessionInfo session) =>
         TaskStart.IsOurs(session) && session.Metadata![TaskStart.Mark] is { ValueKind: JsonValueKind.Object } mark && mark.TryGetProperty(HomeKey, out var home) ? home.GetString() : null;
 
-    [GeneratedRegex(@"(?:^|/)\.opencode/plugins?/", RegexOptions.CultureInvariant, matchTimeoutMilliseconds: 1000)]
+    [GeneratedRegex(@"(?:^|/)\.opencode/plugins?/", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, matchTimeoutMilliseconds: 1000)]
     private static partial Regex PluginFile();
 }
