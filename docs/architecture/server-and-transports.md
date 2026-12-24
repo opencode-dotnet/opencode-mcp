@@ -182,8 +182,10 @@ SDK's source or internals. The code is in `src/OpenCode.Mcp/Delegation/`. These 
     agent can do something with a finished task and the note.
   - **Text from OpenCode's model in a dialog** (`DialogText`) is one line for each part, below our own words. Line breaks and characters that nobody can see become visible, and a cut says how much
     is missing. "Always" is offered only when the dialog can show in full what OpenCode would save.
-  - **A question** that has too many fields, a field that depends on another, or one that is worded like a secret is cancelled with a note. One of an MCP server belongs to no
-    session in OpenCode, so it is not seen here, and the task waits for it.
+  - **A question** that has too many fields, a field that depends on another, or one that is worded like a secret is cancelled with a note.
+  - **A question of an MCP server that OpenCode uses** belongs to a directory in OpenCode and not to a session. It is shown only while a session of the task is calling a tool of that server. A
+    script tells its open calls; one in the background does not, so it counts for every server (only behind OpenCode's switch `full_codemode`, which is off). When other work calls the same server
+    in the same directory at that moment, nothing tells the two apart.
 - **A session that can only read** (`TaskStart`). Its permission rules deny everything and then allow `read`, `glob`, `grep` and `question`. OpenCode enforces
   them: the rules of the session come after those of the agent, the last match wins, and a denied tool is not offered to its model. So there is no
   shell, no code tool and no subagent. The rules of the agent also hold what the user has forbidden. So what they say about these four actions is said again

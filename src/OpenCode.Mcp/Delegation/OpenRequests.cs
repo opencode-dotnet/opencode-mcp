@@ -59,7 +59,33 @@ internal sealed class OpenRequests(OpenCodeClient client, bool isOurs, Interacti
 
         while ((await session.ListFormsAsync(cancellationToken: cancellationToken).ConfigureAwait(false)).Forms is var forms && TakeNew(forms, static item => item.Id) is { } form)
         {
-            await HandleAsync(form.Id, DialogText.Show(form.Title, 200), () => SettleAsync(session, form, cancellationToken)).ConfigureAwait(false);
+            await HandleAsync(form.Id, DialogText.Show(form.Title, 200), () => SettleAsync(session, form, options: null, cancellationToken)).ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>Settles the questions of the MCP servers that work for the task. OpenCode ties them to a directory and not to a session.</summary>
+    /// <param name="directory">The directory.</param>
+    /// <param name="isOfTask">Whether the task uses the server of this name at the moment.</param>
+    /// <param name="cancellationToken">The client has given up.</param>
+    public async Task SettleServersAsync(string directory, Func<string, Task<bool>> isOfTask, CancellationToken cancellationToken)
+    {
+        var location = new LocationSelector { Directory = directory };
+        var forms = (await client.Forms.ListFormsAsync(new FormListRequest { Location = location }, cancellationToken: cancellationToken).ConfigureAwait(false)).Forms;
+        foreach (var form in forms.Where(static form => form.SessionId == "global"))
+        {
+            if (FormDialog.ReadText(form.Metadata, "server") is { } server && await isOfTask(server).ConfigureAwait(false))
+            {
+                if (_handled.TryAdd(form.Id, null))
+                {
+                    await HandleAsync(form.Id, DialogText.Show(form.Title, 200),
+                        () => SettleAsync(client.Sessions.GetSessionClient(form.SessionId), form, new OpenCodeRequestOptions { Location = location }, cancellationToken)).ConfigureAwait(false);
+                }
+
+                if (_handled[form.Id] is { } open && !Open.Contains(open))
+                {
+                    Open.Add(open);
+                }
+            }
         }
     }
 
@@ -124,7 +150,7 @@ internal sealed class OpenRequests(OpenCodeClient client, bool isOurs, Interacti
     }
 
     /// <summary>Returns what has become of the question, or null when it stays open.</summary>
-    private async Task<string?> SettleAsync(SessionClient session, FormInfo form, CancellationToken cancellationToken)
+    private async Task<string?> SettleAsync(SessionClient session, FormInfo form, OpenCodeRequestOptions? options, CancellationToken cancellationToken)
     {
         if (dialog is null)
         {
@@ -138,13 +164,13 @@ internal sealed class OpenRequests(OpenCodeClient client, bool isOurs, Interacti
         {
             if (answer.Count == 0)
             {
-                await session.CancelFormAsync(form.Id, new SessionFormCancelRequest { Message = NoAnswer }, cancellationToken: cancellationToken).ConfigureAwait(false);
+                await session.CancelFormAsync(form.Id, new SessionFormCancelRequest { Message = NoAnswer }, options, cancellationToken).ConfigureAwait(false);
                 return "The user did not answer a question, and OpenCode went on";
             }
 
             try
             {
-                await session.ReplyToFormAsync(form.Id, new SessionFormReplyRequest { Answer = answer }, cancellationToken: cancellationToken).ConfigureAwait(false);
+                await session.ReplyToFormAsync(form.Id, new SessionFormReplyRequest { Answer = answer }, options, cancellationToken).ConfigureAwait(false);
                 return "Answered by the user";
             }
             catch (OpenCodeApiException error) when (error.Error is FormInvalidAnswerError refused)
@@ -159,7 +185,7 @@ internal sealed class OpenRequests(OpenCodeClient client, bool isOurs, Interacti
             return null;
         }
 
-        await session.CancelFormAsync(form.Id, new SessionFormCancelRequest { Message = NoAnswer }, cancellationToken: cancellationToken).ConfigureAwait(false);
+        await session.CancelFormAsync(form.Id, new SessionFormCancelRequest { Message = NoAnswer }, options, cancellationToken).ConfigureAwait(false);
         return FormDialog.ReadText(form.Metadata, "kind") == "websearch.provider"
             ? "OpenCode went on without searching the web. The user can allow it in OpenCode's configuration, \"websearch\": { \"provider\": \"random\" }"
             : "Nobody could answer a question, and OpenCode went on";

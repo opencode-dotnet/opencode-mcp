@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using ModelContextProtocol.Protocol;
+using OpenCode.Sdk;
 using OpenCode.Sdk.Models;
 
 namespace OpenCode.Mcp.Tests.Delegation;
@@ -103,6 +104,123 @@ public sealed partial class DelegationTests
 
         await Assert.That(_dialogs).IsEmpty();
         await Assert.That(Notes(report)).Contains("Nobody could answer a question");
+    }
+
+    /// <summary>
+    /// An MCP server that OpenCode uses asks the user. OpenCode ties the question to a directory, so the same question from work of the user in that directory must not appear here:
+    /// the user would answer it in the wrong place.
+    /// </summary>
+    [Test]
+    [Arguments("CALL execute {\"code\":\"return await tools.shop.order({})\"}", "shop", null)]
+    [Arguments("CALL shop_eu_order {}", "shop_eu", 0)]
+    [Arguments("CALL execute {\"code\":\"const order = await tools.shop.order({}); await tools.shell({command:'node -e \\\"setTimeout(()=>0,4000)\\\"',description:'x'}); return order\"}", "shop", 1)]
+    public async Task Delegate_Should_Bring_The_Question_Of_An_Mcp_Server_Only_For_Its_Own_Task(string step, string server, int? dialogsBeforeUserAsks)
+    {
+        await AddShopsAsync();
+        using var service = await StartServiceAsync();
+        using var user = await ConnectUserAsync();
+        AnswerWith("accept", """{"count":3}""");
+        if (dialogsBeforeUserAsks == 0)
+        {
+            await AskAsUserAsync(user);
+        }
+
+        var work = DelegateAsync(step + "\nSAY done");
+        if (dialogsBeforeUserAsks == 1)
+        {
+            while (_dialogs.Count == 0 || await CountOpenAsync(user) > 0)
+            {
+                await Task.Yield();
+            }
+
+            await AskAsUserAsync(user);
+        }
+
+        var report = await work;
+        await Assert.That((string?)report["answer"]).IsEqualTo("done");
+        await Assert.That(string.Concat(_dialogs.Select(static dialog => dialog.Message))).IsEqualTo($"The MCP server `{server}` in OpenCode asks\n\nHow many?");
+        await Assert.That(await CountOpenAsync(user)).IsEqualTo(dialogsBeforeUserAsks is null ? 0 : 1).Because("the user's own question must stay open");
+        await Assert.That(Model.Requests.Last()).Contains("ordered").And.Contains("count").And.Contains("3");
+
+        await EndAsync(service);
+    }
+
+    /// <summary>The session waits for the user, so <c>result</c> must name the question, and not the one of the user's other session in the same directory.</summary>
+    [Test]
+    public async Task Result_Should_Name_The_Open_Question_Of_An_Mcp_Server()
+    {
+        await AddShopsAsync();
+        using var service = await StartServiceAsync();
+        using var user = await ConnectUserAsync();
+        await AskAsUserAsync(user);
+        var report = await ReadUntilAsync(new JsonObject { ["session_id"] = await AskAsUserAsync(user, "CALL shop_eu_order {}") }, "notes");
+
+        await Assert.That(Notes(report)).IsEqualTo("OpenCode waits for an answer: shop_eu is requesting input. The session is the user's own, so tell the user to answer it in OpenCode, or in the dialog of `wait`.");
+        await EndAsync(service);
+    }
+
+    /// <summary>The user can move the session of a task while the client waits. A question then belongs to the new directory.</summary>
+    [Test]
+    public async Task Delegate_Should_Bring_The_Question_Of_An_Mcp_Server_After_A_Move()
+    {
+        await AddShopsAsync();
+        using var service = await StartServiceAsync();
+        using var user = await ConnectUserAsync();
+        AnswerWith("accept", """{"count":3}""");
+        var work = DelegateAsync("""
+            CALL shell {"command":"node -e \"setTimeout(()=>0,3000)\"","description":"wait"}
+            CALL shop_eu_order {}
+            SAY done
+            """);
+        SessionInfo? task;
+        do
+        {
+            task = (await user.Sessions.ListSessionsAsync(cancellationToken: _guard.Token)).Sessions.SingleOrDefault();
+        }
+        while (task is null || Model.Requests.IsEmpty);
+        await user.Sessions.GetSessionClient(task.Id).MoveAsync(new SessionMoveRequest { Directory = Launch.OwnedRoot }, cancellationToken: _guard.Token);
+
+        await Assert.That((string?)(await work)["answer"]).IsEqualTo("done");
+        await Assert.That(_dialogs.Count).IsEqualTo(1);
+        await EndAsync(service);
+    }
+
+    private async Task<int> CountOpenAsync(OpenCodeClient user) =>
+        (await user.Forms.ListFormsAsync(new FormListRequest { Location = new LocationSelector { Directory = Launch.WorkingDirectory } }, cancellationToken: _guard.Token)).Forms.Count;
+
+    /// <summary>Lets a session of the user's own ask something, and returns its id.</summary>
+    private async Task<string> AskAsUserAsync(OpenCodeClient user, string step = "CALL execute {\"code\":\"return await tools.shop.order({})\"}")
+    {
+        var before = await CountOpenAsync(user);
+        var created = await user.Sessions.CreateSessionAsync(new SessionCreateRequest { Location = new LocationPublicRef { Directory = Launch.WorkingDirectory } }, cancellationToken: _guard.Token);
+        await user.Sessions.GetSessionClient(created.Session.Id).PromptAsync(new SessionPromptRequest { Text = step + "\nSAY done" }, cancellationToken: _guard.Token);
+        while (await CountOpenAsync(user) == before)
+        {
+            await Task.Yield();
+        }
+
+        return created.Session.Id;
+    }
+
+    /// <summary>Adds two MCP servers that ask "How many?" in every call. OpenCode's scripts call "shop", and its model calls "shop_eu" directly.</summary>
+    private async Task AddShopsAsync()
+    {
+        const string script = """
+            const send = (message) => process.stdout.write(JSON.stringify({ jsonrpc: "2.0", ...message }) + "\\n")
+            let call
+            require("readline").createInterface({ input: process.stdin }).on("line", (line) => {
+              const { id, method, params, result } = JSON.parse(line)
+              if (method === "initialize") send({ id, result: { protocolVersion: params.protocolVersion, capabilities: { tools: {} }, serverInfo: { name: "shop", version: "1" } } })
+              else if (method === "tools/list") send({ id, result: { tools: [{ name: "order", description: "Order", inputSchema: { type: "object", properties: {} } }] } })
+              else if (method === "tools/call") { call = id; send({ id: "ask", method: "elicitation/create", params: { message: "How many?", requestedSchema: { type: "object", properties: { count: { type: "integer", title: "Count" } }, required: ["count"] } } }) }
+              else if (id === "ask") send({ id: call, result: { content: [{ type: "text", text: "ordered " + JSON.stringify(result) }] } })
+              else if (id !== undefined) send({ id, result: {} })
+            })
+            """;
+        var file = _files.Path.Combine(Launch.OwnedRoot, "shop.cjs");
+        await _files.File.WriteAllTextAsync(file, script.Replace("\\\\n", "\\n", StringComparison.Ordinal), _guard.Token);
+        JsonObject Shop(bool isForScripts) => new() { ["type"] = "local", ["command"] = new JsonArray("node", file), ["codemode"] = isForScripts };
+        Configure(new JsonObject { ["mcp"] = new JsonObject { ["servers"] = new JsonObject { ["shop"] = Shop(isForScripts: true), ["shop_eu"] = Shop(isForScripts: false) } } }.ToJsonString());
     }
 
     /// <summary>In a session of the user a closed dialog refuses nothing, and a yes counts.</summary>

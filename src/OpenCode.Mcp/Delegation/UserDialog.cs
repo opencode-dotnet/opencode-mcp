@@ -55,8 +55,10 @@ internal sealed class UserDialog(McpServer server, string directory)
     /// <param name="cancellationToken">The client has given up.</param>
     public async Task<IReadOnlyDictionary<string, FormValue>?> AskAsync(FormInfo form, ElicitRequestParams.RequestSchema schema, string? reason, CancellationToken cancellationToken)
     {
+        var name = FormDialog.ReadText(form.Metadata, "server");
+        var title = name is null ? $"OpenCode asks a question in {DialogText.Show(directory, 200)}" : $"The MCP server `{DialogText.Show(name, 60)}` in OpenCode asks";
         var again = reason is null ? "" : $"\n\nOpenCode did not accept the last answer: {DialogText.Show(reason, 200)}";
-        var result = await ShowAsync($"OpenCode asks a question in {DialogText.Show(directory, 200)}{again}\n\n{DialogText.Show(form.Title)}", schema, cancellationToken).ConfigureAwait(false);
+        var result = await ShowAsync($"{title}{again}\n\n{DialogText.Show(FormDialog.ReadText(form.Metadata, "message") ?? form.Title)}", schema, cancellationToken).ConfigureAwait(false);
         return result.Action switch
         {
             "accept" when FormDialog.ReadAnswer(form, result.Content) is { Count: > 0 } answer => answer,
