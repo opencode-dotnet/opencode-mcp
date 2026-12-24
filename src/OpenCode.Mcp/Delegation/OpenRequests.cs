@@ -136,9 +136,11 @@ internal sealed class OpenRequests(OpenCodeClient client, bool isOurs, Interacti
         var isRequired = request.Metadata?.TryGetValue("required", out var required) is true && required.ValueKind == JsonValueKind.True;
         if (IsForAgent && !isRequired)
         {
-            var message = request.Source is { } source ? (await session.GetMessageAsync(source.MessageId, cancellationToken: cancellationToken).ConfigureAwait(false)).Message as SessionMessageAssistant : null;
+            // The call that waits is in the newest answer. When it is not there, nobody knows what it does.
+            var newest = await session.ListMessagesAsync(new SessionMessageListRequest { Limit = 10 }, cancellationToken: cancellationToken).ConfigureAwait(false);
+            var calls = newest.Messages.OfType<SessionMessageAssistant>().Where(message => message.Id == request.Source?.MessageId).SelectMany(static message => message.Content).OfType<SessionMessageAssistantTool>();
             var directory = (await session.GetAsync(cancellationToken: cancellationToken).ConfigureAwait(false)).Session.Location.Directory;
-            ForAgent.Add(AgentRequest.Create(request, directory, message?.Content.OfType<SessionMessageAssistantTool>().FirstOrDefault(call => call.Id == request.Source?.Id)));
+            ForAgent.Add(AgentRequest.Create(request, directory, calls.FirstOrDefault(call => call.Id == request.Source?.Id)));
             return null;
         }
 

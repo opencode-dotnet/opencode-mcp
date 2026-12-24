@@ -51,7 +51,7 @@ internal sealed record AgentRequest(string RequestId, string Kind, string Text, 
         if (request.Action == "edit")
         {
             JsonElement files = default;
-            isKnown = request.Metadata?.TryGetValue("files", out files) is true && files.ValueKind == JsonValueKind.Array
+            isKnown = request.Metadata?.TryGetValue("files", out files) is true && files.ValueKind == JsonValueKind.Array && files.GetArrayLength() > 0
                 && files.EnumerateArray().All(static file => file.TryGetProperty("patch", out _) && !file.TryGetProperty("more", out _)); // It marks a list that OpenCode has not finished.
             text += isKnown ? string.Concat(files.EnumerateArray().SelectMany(static file => $"\n{file.GetProperty("file")} ({file.GetProperty("status")})\n{file.GetProperty("patch")}".Split('\n')).Select(static line => "\n" + ShowAll(line))) : "";
             // The change stands under the new name.

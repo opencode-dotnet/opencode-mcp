@@ -79,6 +79,7 @@ public sealed partial class DelegationTests
     [Arguments("cautious", """{"decision":"always"}""", "`once` or `reject`")]
     [Arguments("cautious", """{"answers":{"count":1}}""", "`once` or `reject`")]
     [Arguments("cautious", """{"decision":"once","request_id":"per_other"}""", "[request_not_found]")]
+    [Arguments("cautious, an unknown call", """{"decision":"once"}""", "[request_not_shown]")]
     [Arguments("cautious, a question", """{"decision":"once"}""", "Pass `answers`")]
     [Arguments("cautious, a question", """{"answers":{"count":1.5}}""", "[invalid_answer]")]
     public async Task Reply_Should_Send_Only_What_The_User_Has_Let_It(string kind, string answer, string expected)
@@ -91,9 +92,10 @@ public sealed partial class DelegationTests
         var session = user.Sessions.GetSessionClient(id);
         await session.PromptAsync(new SessionPromptRequest { Text = "HOLD\nSAY done" }, cancellationToken: _guard.Token);
         await Model.WaitUntilHeldAsync(_guard.Token);
+        var source = kind == "cautious, an unknown call" ? new PermissionSourceTool { Type = "tool", MessageId = "msg_none", Id = "call_none" } : null;
         var request = kind == "cautious, a question"
             ? (await session.CreateFormAsync(new SessionFormCreateRequest { Title = "A number", Fields = [new FormIntegerField { Key = "count", Required = true }] }, cancellationToken: _guard.Token)).Form.Id
-            : (await session.CreatePermissionAsync(new SessionPermissionCreateRequest { Action = "read", Resources = ["first.env"] }, cancellationToken: _guard.Token)).Permission.Id;
+            : (await session.CreatePermissionAsync(new SessionPermissionCreateRequest { Action = "read", Resources = ["first.env"], Source = source }, cancellationToken: _guard.Token)).Permission.Id;
         await session.CreatePermissionAsync(new SessionPermissionCreateRequest { Action = "read", Resources = ["second.env"] }, cancellationToken: _guard.Token);
 
         report = new JsonObject { ["session_id"] = id, ["requests"] = new JsonArray(new JsonObject { ["request_id"] = request }) };
@@ -150,6 +152,8 @@ public sealed partial class DelegationTests
         await Assert.That(known.Text).IsEqualTo("shop_order:\n- " + string.Join("\n- ", parts) + "\n- a \u23CE - b\nin /shop\ninput: {\"amount\":999}");
         await Assert.That(known.IsCut).IsFalse();
         await Assert.That(AgentRequest.Create(request, "/shop", call: null).IsCut).IsTrue().Because("nobody knows the inputs");
+        var empty = new Dictionary<string, JsonElement>(StringComparer.Ordinal) { ["files"] = JsonElement.Parse("[]") };
+        await Assert.That(AgentRequest.Create(request with { Action = "edit", Metadata = empty }, "/shop", call: null).IsCut).IsTrue().Because("no change is shown");
         var files = JsonElement.Parse("""[{"file":"new","status":"modified","patch":"+x"},{"file":"new","status":"modified","patch":"+y"}]""");
         var moved = AgentRequest.Create(request with { Action = "edit", Resources = ["old", "new"], Metadata = new Dictionary<string, JsonElement>(StringComparer.Ordinal) { ["files"] = files } }, "/shop", call: null);
         await Assert.That(moved.Text).IsEqualTo("edit:\n- old\n- new\nin /shop\n\nnew (modified)\n+x\n\nnew (modified)\n+y\nA file is moved: old is deleted.");
