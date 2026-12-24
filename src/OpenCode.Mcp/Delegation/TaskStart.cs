@@ -211,6 +211,15 @@ internal sealed partial class TaskStart(OpenCodeClient client, SessionPolicy pol
             return;
         }
 
+        var commands = await new OpenCodeCatalog(client, directory, time).ListCommandsAsync(cancellationToken).ConfigureAwait(false);
+        var found = commands.FirstOrDefault(item => item.Name == command)
+            ?? throw new McpException($"[unknown_command] OpenCode lists no command '{command}' here, only: {string.Join(", ", commands.Select(static item => item.Name))}.");
+        // OpenCode's own goal has no shell parts, and each of its turns asks as always. A goal of the user takes its place in the list and has another description.
+        if (found is { Name: "goal", Description: "keep working until an objective is met [pause|resume|clear]" })
+        {
+            return;
+        }
+
         // A denial counts in any spelling, because the directory does not always say on which system OpenCode runs.
         var last = agent!.Permissions.Concat(rules ?? []).LastOrDefault(rule => rule.Effect == PermissionEffect.Allow ? rule.Resource == "*" && IsAbout(rule, "shell", IsOnWindows(directory)) : IsAbout(rule, "shell", ignoresCase: true));
         // The policies of the configuration count before all rules.
@@ -218,12 +227,6 @@ internal sealed partial class TaskStart(OpenCodeClient client, SessionPolicy pol
             && (policy.Action == ConfigInfoPoliciesAction.ToolUse || policy.Action == ConfigInfoPoliciesAction.ExperimentalToolAuto) && !OtherTool().IsMatch(policy.Resource)))
         {
             throw new McpException($"[command_not_allowed] A command can run a shell without asking, so it needs a session that may run every shell command. This one may not. Tell the user, who can look at `/{command}` and its arguments and then run it in OpenCode.");
-        }
-
-        var commands = await new OpenCodeCatalog(client, directory, time).ListCommandsAsync(cancellationToken).ConfigureAwait(false);
-        if (commands.All(item => item.Name != command))
-        {
-            throw new McpException($"[unknown_command] OpenCode lists no command '{command}' here, only: {string.Join(", ", commands.Select(static item => item.Name))}.");
         }
     }
 

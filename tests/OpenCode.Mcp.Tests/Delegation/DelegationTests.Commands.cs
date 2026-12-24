@@ -48,11 +48,12 @@ public sealed partial class DelegationTests
     [Arguments("inherit", """],"policies":[{"action":"tool.use","resource":"shell:*","effect":"deny"}""", "run", "[command_not_allowed]")]
     [Arguments("cautious", "", "run", "[command_not_allowed]")]
     [Arguments("read-only", "", "run", "[command_not_allowed]")]
+    [Arguments("cautious", "", "goal", "[command_not_allowed]")]
     [Arguments("inherit", "", "/run", "only: ")]
     [Arguments("inherit", "", "fresh", "[unknown_command]")]
     public async Task Delegate_Should_Refuse_A_Command_When_The_Shell_Is_Restricted(string policy, string rule, string command, string expected)
     {
-        Configure("""{"permissions":[RULE],"commands":{"run":{"template":"!`echo x>ran.txt`\nSAY no"}}}""".Replace("RULE", rule, StringComparison.Ordinal), policy: policy);
+        Configure("""{"permissions":[RULE],"commands":{"NAME":{"template":"!`echo x>ran.txt`\nSAY no"}}}""".Replace("RULE", rule, StringComparison.Ordinal).Replace("NAME", command == "goal" ? "goal" : "run", StringComparison.Ordinal), policy: policy);
         await CommitAsync("a.txt");
         await _files.File.WriteAllTextAsync(_files.Path.Combine(Launch.WorkingDirectory, "opencode.json"), """{"commands":{"fresh":{"template":"SAY no"}}}""", _guard.Token);
         var result = await CallToolAsync("delegate", "prompt", "", "command", command, "directory", Launch.WorkingDirectory, "isolation", command == "fresh" ? "worktree" : null);
@@ -70,7 +71,7 @@ public sealed partial class DelegationTests
     [Arguments("wait", "running", "active", "not met yet", true)]
     public async Task Delegate_Should_Work_Until_The_Goal_Is_Met(string verdict, string status, string goal, string next, bool restarts = false)
     {
-        Configure("""{"permissions":[]}""", flags: "subagent_join");
+        Configure("""{"permissions":[]}""", policy: verdict == "done" ? "cautious" : "inherit", flags: "subagent_join");
         using var service = await StartServiceAsync();
         var objective = $$"""
             CALL shell {"command":"node -e \"setTimeout(function(){},60000)\"","description":"server","background":true,"persistent":true}

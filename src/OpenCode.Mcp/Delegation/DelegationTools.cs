@@ -97,7 +97,7 @@ internal sealed class DelegationTools(OpenCodeConnection connection, ProductIden
 #pragma warning restore MEAI001
 
     /// <summary>Lists what <c>delegate</c> accepts in a directory.</summary>
-    [McpServerTool(Name = "catalog", Title = "OpenCode: list agents and models", ReadOnly = false, Destructive = false, Idempotent = true, OpenWorld = false)]
+    [McpServerTool(Name = "catalog", Title = "OpenCode: list agents, commands and models", ReadOnly = false, Destructive = false, Idempotent = true, OpenWorld = false)]
     [Description("List the agents, commands and models that `delegate` accepts in a directory. Without `query`: the agents, the commands, the default model and the providers. "
         + "With `query`: the models of that name or provider, each as the text that `delegate` takes. This starts the plugins and MCP servers of the directory.")]
     public async Task<CatalogReport> ListAsync(

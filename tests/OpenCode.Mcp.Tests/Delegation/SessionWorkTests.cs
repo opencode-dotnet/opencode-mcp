@@ -63,6 +63,10 @@ public sealed class SessionWorkTests
         await Assert.That(lost.TryTake(call, out _)).IsTrue();
         lost.Add(call, Task.FromResult("ses_task"));
         await Assert.That(lost.TryTake(call, out _)).IsFalse();
+
+        lost = new LostCalls(TimeProvider.System);
+        lost.Add(call, Task.FromException<string>(new InvalidOperationException()));
+        await Assert.That(lost.TryTake(call, out _)).IsFalse().Because("the next call must be a real one");
     }
 
     /// <summary>An hour passes between two looks at it.</summary>
