@@ -135,7 +135,7 @@ internal sealed class DelegationTools(OpenCodeConnection connection, ProductIden
         }
         else
         {
-            notes.Add("The same call was given up before it had an answer, and this is its session. To do the task anew, call `delegate` again with the same inputs.");
+            notes.Add("This client stopped waiting for the same call before, and this is its session. Nothing was sent again. To do the task once more, call `delegate` again with the same inputs.");
         }
 
         await using var givenUp = cancellationToken.Register(() => lost.Add(call, id)).ConfigureAwait(false);

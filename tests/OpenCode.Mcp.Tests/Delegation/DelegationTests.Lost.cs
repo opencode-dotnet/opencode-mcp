@@ -31,7 +31,7 @@ public sealed partial class DelegationTests
 
         var report = await DelegateAsync("HOLD\n" + prompt, waitSeconds: 50);
         await Assert.That((string?)report["session_id"] == id).IsEqualTo(sessions == 1);
-        await Assert.That(Notes(report).Contains("given up", StringComparison.Ordinal)).IsEqualTo(sessions == 1);
+        await Assert.That(Notes(report).Contains("stopped waiting", StringComparison.Ordinal)).IsEqualTo(sessions == 1);
         await Assert.That((string?)report["answer"]).IsEqualTo(prompt[4..]);
         await Assert.That((await ReadAsync(await CallToolAsync("sessions")))["sessions"]!.AsArray().Count).IsEqualTo(sessions);
 
