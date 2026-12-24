@@ -83,6 +83,13 @@ public sealed class TransportSelectorTests
         await Assert.That(caught.Message.Contains("does not exist yet", StringComparison.Ordinal)).IsEqualTo(arguments[^1] == "orchestrator");
     }
 
+    /// <summary>A policy that does not work must not look as if it were on.</summary>
+    [Test]
+    [Arguments("readonly", "'inherit', 'cautious' or 'read-only'")]
+    [Arguments("cautious", "asks nobody")]
+    public async Task Parse_Should_Refuse_A_Policy_That_Does_Not_Exist_Or_Fit(string policy, string reason) =>
+        await Assert.That(() => TransportSelector.Parse(["--interaction-mode", "auto", "--session-policy", policy])).ThrowsExactly<ArgumentException>().WithMessageContaining(reason, StringComparison.Ordinal);
+
     /// <summary>A missing list is distinct from an invalid element.</summary>
     [Test]
     public async Task Parse_Should_Throw_ArgumentNullException_When_List_Is_Null()

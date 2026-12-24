@@ -40,11 +40,12 @@ public static class McpApp
     /// <param name="mode">The validated transport selection.</param>
     /// <param name="overrideServices">Optional replacements applied after production registrations.</param>
     /// <param name="interactionMode">Who answers OpenCode.</param>
+    /// <param name="sessionPolicy">What the sessions can do at most.</param>
     /// <exception cref="ArgumentNullException"><paramref name="builder"/> is null.</exception>
     /// <exception cref="InvalidOperationException">The product assembly has no informational version.</exception>
     public static void Configure(
         IHostApplicationBuilder builder, McpTransport mode, Action<IServiceCollection>? overrideServices = null,
-        InteractionMode interactionMode = InteractionMode.AskUser)
+        InteractionMode interactionMode = InteractionMode.AskUser, SessionPolicy sessionPolicy = SessionPolicy.Inherit)
     {
         ArgumentNullException.ThrowIfNull(builder);
         builder.Logging.ClearProviders();
@@ -70,6 +71,7 @@ public static class McpApp
         {
             mcp.WithStdioServerTransport().WithTools<DelegationTools>(DelegationJson.CreateToolOptions());
             builder.Services.Add(new ServiceDescriptor(typeof(InteractionMode), interactionMode));
+            builder.Services.Add(new ServiceDescriptor(typeof(SessionPolicy), sessionPolicy));
             builder.Services.AddSingleton<OpenCodeConnection>();
             builder.Services.TryAddSingleton(TimeProvider.System);
         }

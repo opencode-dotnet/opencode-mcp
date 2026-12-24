@@ -25,6 +25,7 @@
 - `delegate` continues a session with `session_id`, takes an `agent` and a `model`, and starts a session that can only read with `read_only`. `catalog` lists the agents and models of a directory.
 - The report has the changed files, the cost with the subagents, and the rest of a long answer. `result` goes back to earlier turns.
 - You answer OpenCode's permission requests and questions in dialogs of your MCP client, also those of an MCP server that OpenCode uses. Where a client cannot show dialogs they are refused, OpenCode goes on without, and the report says what was refused. With `--interaction-mode auto` nobody is asked: what you have not forbidden is allowed once, and questions are cancelled.
+- With `--session-policy cautious` OpenCode asks you before each shell command and each change of a file, and with `read-only` every task only looks. Your agent cannot change it.
 - `OpenCodeDotNet.Mcp.any`, a package that runs on the .NET 10 runtime. The SDK selects it on a machine without a native package.
 - Native packages for Alpine Linux, `OpenCodeDotNet.Mcp.linux-musl-x64` and `OpenCodeDotNet.Mcp.linux-musl-arm64`. The SDK selects them there. Before, it installed the package for other Linux systems, and the command did not start.
 - Over standard input and output, the server also answers clients that start with the older MCP handshake, `initialize`, such as Zed. Before, it refused them. Local HTTP still needs a client of MCP `2026-07-28`.

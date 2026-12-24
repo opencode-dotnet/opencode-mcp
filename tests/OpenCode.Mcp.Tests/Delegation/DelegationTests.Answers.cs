@@ -420,8 +420,8 @@ public sealed partial class DelegationTests
         return await answer(token);
     };
 
-    /// <summary>Changes OpenCode's configuration and the mode of the server before both start.</summary>
-    private void Configure(string configuration, string mode = "ask-user")
+    /// <summary>Changes OpenCode's configuration and the options of the server before both start.</summary>
+    private void Configure(string configuration, string mode = "ask-user", string policy = "inherit")
     {
         var merged = JsonNode.Parse(Model.Configuration)!.AsObject();
         foreach (var (name, value) in JsonNode.Parse(configuration)!.AsObject())
@@ -431,7 +431,7 @@ public sealed partial class DelegationTests
 
         _launch = Launch with
         {
-            Arguments = [.. Launch.Arguments, "--interaction-mode", mode],
+            Arguments = [.. Launch.Arguments, "--interaction-mode", mode, "--session-policy", policy],
             Environment = new Dictionary<string, string?>(Launch.Environment, StringComparer.Ordinal) { ["OPENCODE_CONFIG_CONTENT"] = merged.ToJsonString() },
         };
     }

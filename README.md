@@ -176,6 +176,17 @@ answer. A longer task returns `running` after a minute, and the agent goes on wi
 - **A single call can last long in Claude Code.** One of 20 minutes came back (`claude -p`, version 2.1.347). For Codex we have not
   measured it.
 
+### A limit for every task
+
+Add `--session-policy cautious` or `--session-policy read-only` to the command of the server. Your agent cannot change it, only make a single task stricter.
+
+- **`cautious`:** OpenCode asks you before each shell command and each change of a file, also where your OpenCode configuration allows it. What you have forbidden stays forbidden.
+  It does not start together with `--interaction-mode auto`.
+- **`read-only`:** every task only looks.
+- **With both, your agent cannot continue a session that was started without the policy.** It can still wait for one and read its result.
+- **`cautious` does not cover the tools of your own MCP servers in OpenCode.** One that writes a file or runs something does it without a question.
+- **A subagent that may not edit can ask you for it under `cautious`.** Say no if you do not want that.
+
 ### A workflow without questions
 
 Two programs ask you, so you need both halves:

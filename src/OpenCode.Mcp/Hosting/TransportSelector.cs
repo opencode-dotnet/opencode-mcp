@@ -15,6 +15,7 @@ public static class TransportSelector
         ArgumentNullException.ThrowIfNull(arguments);
         const string invalidTransport = "Select 'stdio' or 'http' once using '--transport <value>'.";
         const string invalidMode = "Select 'ask-user' or 'auto' once using '--interaction-mode <value>'.";
+        const string invalidPolicy = "Select 'inherit', 'cautious' or 'read-only' once using '--session-policy <value>'.";
         if (arguments.Any(static argument => argument is null))
         {
             throw new ArgumentException(invalidTransport, nameof(arguments));
@@ -34,7 +35,15 @@ public static class TransportSelector
             "orchestrator" => throw new ArgumentException("The interaction mode 'orchestrator' does not exist yet. " + invalidMode, nameof(arguments)),
             _ => throw new ArgumentException(invalidMode, nameof(arguments)),
         };
-        return new LaunchOptions(transport, rest.AsReadOnly()) { InteractionMode = mode };
+        var policy = Take(rest, "--session-policy", invalidPolicy) switch
+        {
+            null or "inherit" => SessionPolicy.Inherit,
+            "cautious" when mode == InteractionMode.Auto => throw new ArgumentException("'--session-policy cautious' asks you before a change, and '--interaction-mode auto' asks nobody. Use only one of them.", nameof(arguments)),
+            "cautious" => SessionPolicy.Cautious,
+            "read-only" => SessionPolicy.ReadOnly,
+            _ => throw new ArgumentException(invalidPolicy, nameof(arguments)),
+        };
+        return new LaunchOptions(transport, rest.AsReadOnly()) { InteractionMode = mode, SessionPolicy = policy };
     }
 
     /// <summary>Removes an option with its value, and returns the value. The host would read the option in more forms than this server allows.</summary>
