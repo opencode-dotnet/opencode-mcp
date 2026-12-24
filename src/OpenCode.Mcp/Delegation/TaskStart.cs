@@ -13,7 +13,8 @@ namespace OpenCode.Mcp.Delegation;
 /// <param name="policy">What the session can do at most.</param>
 /// <param name="mark">Marks what this server has started, for the metadata.</param>
 /// <param name="time">Measures the waiting.</param>
-internal sealed partial class TaskStart(OpenCodeClient client, SessionPolicy policy, IReadOnlyDictionary<string, JsonElement> mark, TimeProvider time)
+/// <param name="notes">Gets a sentence for what the calling model must know.</param>
+internal sealed partial class TaskStart(OpenCodeClient client, SessionPolicy policy, IReadOnlyDictionary<string, JsonElement> mark, TimeProvider time, ICollection<string> notes)
 {
     /// <summary>The name of our mark in the metadata of a session or a prompt.</summary>
     public const string Mark = "opencode_mcp";
@@ -80,7 +81,7 @@ internal sealed partial class TaskStart(OpenCodeClient client, SessionPolicy pol
     }
 
     /// <summary>Checks that a follow-up asks for nothing that only a new session can have, changes the agent and the model from now on, and returns its ID.</summary>
-    public async Task<string> ContinueAsync(string sessionId, string? directory, string? agent, string? model, bool readOnly, CancellationToken cancellationToken)
+    public async Task<string> ContinueAsync(string sessionId, string? directory, string? agent, string? model, bool readOnly, bool restarts, CancellationToken cancellationToken)
     {
         var session = client.Sessions.GetSessionClient(sessionId);
         var info = (await session.GetAsync(cancellationToken: cancellationToken).ConfigureAwait(false)).Session;
@@ -113,9 +114,15 @@ internal sealed partial class TaskStart(OpenCodeClient client, SessionPolicy pol
         // OpenCode reads them at each request, also in the middle of a turn.
         var rules = hasRules ? CreateRules(agentInfo!, IsReadOnly(info), info.Location.Directory) : null;
         var changesRules = rules is not null && !rules.SequenceEqual(info.Permissions!);
-        if ((changesAgent || changesModel || changesRules) && await IsBusyAsync(session, sessionId, cancellationToken).ConfigureAwait(false))
+        if ((changesAgent || changesModel || changesRules) && await IsBusyAsync(session, sessionId, restarts, cancellationToken).ConfigureAwait(false))
         {
             throw new McpException("[session_busy] The session is working, and another agent, another model or changed permissions would take over the running task. Call `wait` first.");
+        }
+
+        // What comes next can meet the end of the old turn. OpenCode keeps it for the new one.
+        if (restarts && (await session.InterruptAsync(cancellationToken: cancellationToken).ConfigureAwait(false)).Interrupt.Interrupted)
+        {
+            notes.Add(IsOurs(info) ? "The running turn was stopped." : "The running turn was stopped. The session is the user's own, not one that `delegate` has started.");
         }
 
         if (changesRules)
@@ -157,10 +164,10 @@ internal sealed partial class TaskStart(OpenCodeClient client, SessionPolicy pol
     private static bool IsAbout(PermissionRule rule, string action, string directory) =>
         FileSystemName.MatchesSimpleExpression(rule.Action.EndsWith(" *", StringComparison.Ordinal) ? rule.Action[..^2] : rule.Action, action, ignoreCase: IsOnWindows(directory));
 
-    /// <summary>A prompt that waits would run with the new agent or model too.</summary>
-    private async Task<bool> IsBusyAsync(SessionClient session, string sessionId, CancellationToken cancellationToken) =>
+    /// <summary>A prompt that waits would run with the new agent or model too. A turn does not count when it is stopped first.</summary>
+    private async Task<bool> IsBusyAsync(SessionClient session, string sessionId, bool restarts, CancellationToken cancellationToken) =>
         (await session.ListInboxAsync(cancellationToken: cancellationToken).ConfigureAwait(false)).Inbox.Count > 0
-        || (await client.Sessions.GetActiveAsync(cancellationToken: cancellationToken).ConfigureAwait(false)).Active.ContainsKey(sessionId);
+        || (!restarts && (await client.Sessions.GetActiveAsync(cancellationToken: cancellationToken).ConfigureAwait(false)).Active.ContainsKey(sessionId));
 
     private static bool IsSamePath(string left, string right) => IsInside(left, right) && IsInside(right, left);
 
