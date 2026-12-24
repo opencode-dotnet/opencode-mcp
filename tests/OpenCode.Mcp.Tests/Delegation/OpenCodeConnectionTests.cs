@@ -16,7 +16,7 @@ public sealed class OpenCodeConnectionTests
         using var requests = new Requests();
         await using var server = new OwnOpenCode(requests);
         await using var connection = new Connection(server);
-        var tools = new DelegationTools(connection, new ProductIdentity(), InteractionMode.AskUser, SessionPolicy.Inherit, TimeProvider.System);
+        var tools = new DelegationTools(connection, new ProductIdentity(), InteractionMode.AskUser, SessionPolicy.Inherit, new LostCalls(TimeProvider.System), TimeProvider.System);
         var other = tools.WaitAsync(null!, "ses_other");
         await requests.WaitForOtherTaskAsync(CancellationToken.None);
 

@@ -204,6 +204,8 @@ SDK's source or internals. The code is in `src/OpenCode.Mcp/Delegation/`. These 
   compared with OpenCode's lists first, because OpenCode takes an unknown one and only the turn fails. They change only while the session is idle: OpenCode would use them for the
   running turn at once. A directory that is
   loading lists only a part, so the server waits until its plugins are active, at most five seconds.
+- **A lost answer** (`LostCalls`). When the client gives up on `delegate`, the server remembers the inputs and the session for ten minutes, in memory. The same call again waits for that session and sends nothing. `wait_seconds` does not count as
+  an input. Then the call is forgotten, so that the next one is new, and `cancel` forgets it too. Until the prompt is sent the server does not listen to the client giving up, so there is never a session without a known ID.
 - **The list of sessions** (`SessionSearch`). OpenCode cannot filter by our mark, and it compares a directory letter by letter. So the server reads up to ten pages, compares both itself, and says when older sessions are left.
   A page ends with a page of OpenCode, and `next_cursor` carries OpenCode's cursor together with `all` and `directory`. `running` also counts subagents and background jobs, in one look for the whole list.
 - **Changed files** come from OpenCode's snapshots, which exist only in a Git repository. Without them `notes` says that nothing was recorded.

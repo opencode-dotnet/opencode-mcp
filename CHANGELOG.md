@@ -26,6 +26,7 @@
 - `delegate` continues a session with `session_id`, takes an `agent` and a `model`, and starts a session that can only read with `read_only`. `catalog` lists the agents and models of a directory.
 - `when_busy` says what happens to a follow-up while a turn is running: it waits for the end (`queue`, the default), joins the turn (`steer`), or stops it first (`restart`).
 - `sessions` finds OpenCode sessions by title or directory: those that `delegate` has started, or with `all` also your own. Archived sessions and subagents are left out.
+- When the client stops waiting before `delegate` answers, the same call within ten minutes returns the session that was started, as long as this server runs. Only `wait_seconds` may differ.
 - The report has the changed files, the cost with the subagents, and the rest of a long answer. `result` goes back to earlier turns.
 - You answer OpenCode's permission requests and questions in dialogs of your MCP client, also those of an MCP server that OpenCode uses. Where a client cannot show dialogs they are refused, OpenCode goes on without, and the report says what was refused. With `--interaction-mode auto` nobody is asked: what you have not forbidden is allowed once, and questions are cancelled.
 - With `--interaction-mode orchestrator` your agent answers OpenCode's permission requests and questions, with the tool `reply`. It can allow an action once, but never save an "Always". In sessions that you have started yourself you answer.
