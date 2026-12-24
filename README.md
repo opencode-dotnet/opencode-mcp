@@ -181,6 +181,7 @@ answer. A longer task returns `running` after a minute, and the agent goes on wi
 Add `--session-policy cautious` or `--session-policy read-only` to the command of the server. Your agent cannot change it, only make a single task stricter.
 
 - **`cautious`:** OpenCode asks you before each shell command and each change of a file, also where your OpenCode configuration allows it. What you have forbidden stays forbidden.
+  What you have allowed with "Always" in a dialog, for this project, is not asked again. The dialog shows what that covers, for example `echo *`.
   It does not start together with `--interaction-mode auto`. OpenCode cannot start automations or create worktrees with its own tools then, because these ask nobody.
 - **`read-only`:** every task only looks.
 - **With both, your agent cannot continue a session that was started without the policy.** It can still wait for one and read its result.
