@@ -24,9 +24,9 @@ internal sealed partial class TaskStart(OpenCodeClient client, SessionPolicy pol
     /// <summary>What a cautious session asks for.</summary>
     private static readonly string[] Changing = ["shell", "edit"];
 
-    /// <summary>Begins the rules of a cautious session. With the denied tools it could let another session work, and nobody would be asked.</summary>
+    /// <summary>Begins the rules of a cautious session. The denied tools let something else work or write files, and OpenCode asks nobody for them.</summary>
     private static readonly PermissionRule[] Cautious =
-        [.. ForAll(PermissionEffect.Deny, "opencode_session_prompt", "automation_create", "automation_update"), .. ForAll(PermissionEffect.Ask, Changing)];
+        [.. ForAll(PermissionEffect.Deny, "opencode_session_prompt", "opencode_worktree_create", "automation_create", "automation_update", "automation_resume"), .. ForAll(PermissionEffect.Ask, Changing)];
 
     private static readonly PermissionRule DenyAll = new() { Action = "*", Resource = "*", Effect = PermissionEffect.Deny };
 

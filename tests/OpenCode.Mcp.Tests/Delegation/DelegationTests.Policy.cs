@@ -16,6 +16,7 @@ public sealed partial class DelegationTests
     [Arguments("cautious", "older cautious", "build", false, "done", "shell: echo a > a.txt|edit: new.txt", "a.txt|new.txt")]
     [Arguments("cautious", "older cautious", "careful", false, "done", "shell: echo a > a.txt", "a.txt")]
     [Arguments("cautious", "older read_only", "build", false, "done", "", "")]
+    [Arguments("read-only", "older read_only", "build", false, "done", "", "")]
     [Arguments("inherit", "older read_only", "build", false, "done", "", "")]
     [Arguments("inherit", "older cautious", "build", false, "done", "", "a.txt|new.txt")]
     [Arguments("cautious", "older cautious, working", "build", false, "[session_busy]", "", "")]
@@ -36,7 +37,7 @@ public sealed partial class DelegationTests
         {
             static PermissionRule Rule(string action, PermissionEffect effect) => new() { Action = action, Resource = "*", Effect = effect };
             PermissionRule[] rules = session == "older read_only" ? [Rule("*", PermissionEffect.Deny), Rule("read", PermissionEffect.Allow)]
-                : [Rule("opencode_session_prompt", PermissionEffect.Deny), Rule("automation_create", PermissionEffect.Deny), Rule("automation_update", PermissionEffect.Deny), Rule("shell", PermissionEffect.Ask), Rule("edit", PermissionEffect.Ask)];
+                : [.. "opencode_session_prompt opencode_worktree_create automation_create automation_update automation_resume".Split(' ').Select(static action => Rule(action, PermissionEffect.Deny)), Rule("shell", PermissionEffect.Ask), Rule("edit", PermissionEffect.Ask)];
             var created = await user.Sessions.CreateSessionAsync(new SessionCreateRequest
             {
                 Location = new LocationPublicRef { Directory = Launch.WorkingDirectory },
@@ -68,10 +69,7 @@ public sealed partial class DelegationTests
         await EndAsync(service);
     }
 
-    /// <summary>
-    /// A limit of OpenCode: it gives a subagent the rules of the session that started it, after those of the subagent's own agent. So the user is asked for what that agent may not do. When this
-    /// test fails because nobody is asked, OpenCode has repaired it, and the README must no longer say it.
-    /// </summary>
+    /// <summary>OpenCode gives a subagent the rules of the session after those of its own agent. When this test fails because nobody is asked, OpenCode has repaired it, and the README must no longer say it.</summary>
     [Test]
     [Arguments("inherit", 0)]
     [Arguments("cautious", 1)]
@@ -86,5 +84,6 @@ public sealed partial class DelegationTests
 
         await Assert.That(_dialogs.Count(static dialog => dialog.Message.EndsWith("edit: new.txt", StringComparison.Ordinal))).IsEqualTo(expected).Because(Notes(report));
         await Assert.That(_files.Directory.GetFiles(Launch.WorkingDirectory)).IsEmpty();
+        await Assert.That(string.Concat(Model.Requests).Contains("worktree_create", StringComparison.Ordinal)).IsEqualTo(policy == "inherit").Because("it writes files and asks nobody");
     }
 }
