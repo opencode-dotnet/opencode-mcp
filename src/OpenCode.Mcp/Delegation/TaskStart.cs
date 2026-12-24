@@ -62,7 +62,7 @@ internal sealed partial class TaskStart(OpenCodeClient client, SessionPolicy pol
     }
 
     /// <summary>Creates a session and returns its ID.</summary>
-    public async Task<string> CreateAsync(string? directory, string? agent, string? model, bool readOnly, string? isolation, CancellationToken cancellationToken)
+    public async Task<string> CreateAsync(string? directory, string? agent, string? model, bool readOnly, string? command, string? isolation, CancellationToken cancellationToken)
     {
         CheckDirectory(directory ?? throw new McpException("[invalid_arguments] Pass `directory` for a new session, or `session_id` for a follow-up."));
 
@@ -73,20 +73,28 @@ internal sealed partial class TaskStart(OpenCodeClient client, SessionPolicy pol
         }
 
         var needsRules = readOnly || policy == SessionPolicy.Cautious || isolation is not null;
-        var (agentInfo, modelRef) = await new OpenCodeCatalog(client, directory, time).FindAsync(agent, model, needsRules, cancellationToken).ConfigureAwait(false);
+        var (agentInfo, modelRef) = await new OpenCodeCatalog(client, directory, time).FindAsync(agent, model, needsRules || command is not null, cancellationToken).ConfigureAwait(false);
+        var rules = needsRules ? CreateRules(agentInfo!, readOnly, policy == SessionPolicy.Cautious, old: [], directory) : [];
+        await CheckCommandAsync(command, agentInfo, rules, directory, cancellationToken).ConfigureAwait(false);
         await NameOthersAsync(directory, isolation, cancellationToken).ConfigureAwait(false);
         var worktree = isolation is null ? null : await TaskWorktree.CreateAsync(client, policy, directory, cancellationToken).ConfigureAwait(false);
         try
         {
             // What is only in the uncommitted configuration is not there.
-            var old = worktree is null ? [] : await CheckWorktreeAsync(agentInfo!.Id, model, worktree.Directory, worktree.Home, cancellationToken).ConfigureAwait(false);
+            if (worktree is not null)
+            {
+                var old = await CheckWorktreeAsync(agentInfo!.Id, model, worktree.Directory, worktree.Home, cancellationToken).ConfigureAwait(false);
+                rules = CreateRules(agentInfo, readOnly, policy == SessionPolicy.Cautious, old, worktree.Home);
+                await CheckCommandAsync(command, agentInfo, rules, worktree.Directory, cancellationToken).ConfigureAwait(false);
+            }
+
             var created = await client.Sessions.CreateSessionAsync(new SessionCreateRequest
             {
                 Location = new LocationPublicRef { Directory = worktree?.Directory ?? directory },
                 Metadata = new(worktree is null ? mark : TaskWorktree.AddHome(mark, worktree.Home)),
                 Agent = agentInfo is null ? default : new(agentInfo.Id),
                 Model = modelRef is null ? default : new(modelRef),
-                Permissions = needsRules && agentInfo is not null ? new(CreateRules(agentInfo, readOnly, policy == SessionPolicy.Cautious, old, worktree?.Home ?? directory)) : default,
+                Permissions = needsRules ? new(rules) : default,
             }, cancellationToken: cancellationToken).ConfigureAwait(false);
             return created.Session.Id;
         }
@@ -119,14 +127,15 @@ internal sealed partial class TaskStart(OpenCodeClient client, SessionPolicy pol
     }
 
     /// <summary>Checks that a follow-up asks for nothing that only a new session can have, changes the agent and the model from now on, and returns its ID.</summary>
-    public async Task<string> ContinueAsync(string sessionId, string? directory, string? agent, string? model, bool readOnly, string? isolation, bool restarts, CancellationToken cancellationToken)
+    public async Task<string> ContinueAsync(string sessionId, string? directory, string? agent, string? model, bool readOnly, string? command, string? isolation, bool restarts, CancellationToken cancellationToken)
     {
         var session = client.Sessions.GetSessionClient(sessionId);
         var info = (await session.GetAsync(cancellationToken: cancellationToken).ConfigureAwait(false)).Session;
         CheckFollowUp(info, directory, readOnly, isolation);
         var home = TaskWorktree.GetHome(info);
         var hasRules = HasRules(info) || TaskWorktree.IsIsolated(info);
-        var (agentInfo, modelRef) = await new OpenCodeCatalog(client, home, time).FindAsync(agent ?? (hasRules ? info.Agent : null), model, needsAgent: hasRules, cancellationToken).ConfigureAwait(false);
+        var needsAgent = hasRules || command is not null;
+        var (agentInfo, modelRef) = await new OpenCodeCatalog(client, home, time).FindAsync(agent ?? (needsAgent ? info.Agent : null), model, needsAgent, cancellationToken).ConfigureAwait(false);
         var changesAgent = agentInfo is not null && agentInfo.Id != info.Agent;
         var changesModel = modelRef is not null && modelRef != info.Model;
         if (changesAgent && IsReadOnly(info))
@@ -139,9 +148,10 @@ internal sealed partial class TaskStart(OpenCodeClient client, SessionPolicy pol
         var old = TaskWorktree.IsIsolated(info) ? await CheckWorktreeAsync(agentInfo!.Id, model: null, info.Location.Directory, home, cancellationToken).ConfigureAwait(false) : [];
         var rules = hasRules ? CreateRules(agentInfo!, IsReadOnly(info), HasRules(info), old, home) : null;
         var changesRules = rules is not null && !rules.SequenceEqual(info.Permissions!);
-        if ((changesAgent || changesModel || changesRules) && await IsBusyAsync(session, sessionId, restarts, cancellationToken).ConfigureAwait(false))
+        await CheckCommandAsync(command, agentInfo, rules ?? info.Permissions, info.Location.Directory, cancellationToken).ConfigureAwait(false);
+        if ((changesAgent || changesModel || changesRules || command is not null) && await IsBusyAsync(session, sessionId, restarts, cancellationToken).ConfigureAwait(false))
         {
-            throw new McpException("[session_busy] The session is working, and another agent, another model or changed permissions would take over the running task. Call `wait` first.");
+            throw new McpException("[session_busy] A turn is running or a prompt waits, and a command, another agent or model, or changed permissions must not meet it. Call `wait` first. Only when no prompt waits and the user wants to stop the turn: `when_busy`: `restart`.");
         }
 
         // What comes next can meet the end of the old turn. OpenCode keeps it for the new one.
@@ -173,6 +183,48 @@ internal sealed partial class TaskStart(OpenCodeClient client, SessionPolicy pol
     {
         await new OpenCodeCatalog(client, directory, time).FindAsync(agent, model, needsAgent: true, cancellationToken).ConfigureAwait(false);
         return await TaskWorktree.CheckAsync(client, time, directory, home, cancellationToken).ConfigureAwait(false);
+    }
+
+    private async Task<IEnumerable<ConfigInfoPolicies>> ReadPoliciesAsync(string directory, CancellationToken cancellationToken) =>
+        (await client.Config.GetConfigAsync(new ConfigRequest { Location = new LocationSelector { Directory = directory } }, cancellationToken: cancellationToken).ConfigureAwait(false)).Config
+            .OfType<ConfigDocument>().SelectMany(static document => document.Info.Policies ?? []);
+
+    /// <summary>Runs one of the user's commands. It can bring an agent and a model of its own, and OpenCode does not say so before. Then they work instead of those of the call.</summary>
+    public async Task<SessionInfo> RunCommandAsync(SessionClient session, string command, string text, CancellationToken cancellationToken)
+    {
+        var before = (await session.GetAsync(cancellationToken: cancellationToken).ConfigureAwait(false)).Session;
+        await session.RunCommandAsync(new SessionCommandRequest { Name = command, Text = text }, cancellationToken: cancellationToken).ConfigureAwait(false);
+        var after = (await session.GetAsync(cancellationToken: cancellationToken).ConfigureAwait(false)).Session;
+        if ((before.Agent is not null && after.Agent != before.Agent) || (before.Model is not null && after.Model != before.Model))
+        {
+            notes.Add($"The agent or the model of the session has changed with the command. From now on it uses the agent '{after.Agent}' and the model '{after.Model?.ProviderId}/{after.Model?.Id}{(after.Model?.Variant is { } variant ? "#" + variant : "")}'.");
+        }
+
+        return after;
+    }
+
+    /// <summary>A command can have shell parts, and OpenCode runs them without asking, with the text of the calling model in them. So the session must be allowed to run everything already.</summary>
+    private async Task CheckCommandAsync(string? command, AgentInfo? agent, IReadOnlyList<PermissionRule>? rules, string directory, CancellationToken cancellationToken)
+    {
+        if (command is null)
+        {
+            return;
+        }
+
+        // A denial counts in any spelling, because the directory does not always say on which system OpenCode runs.
+        var last = agent!.Permissions.Concat(rules ?? []).LastOrDefault(rule => rule.Effect == PermissionEffect.Allow ? rule.Resource == "*" && IsAbout(rule, "shell", IsOnWindows(directory)) : IsAbout(rule, "shell", ignoresCase: true));
+        // The policies of the configuration count before all rules.
+        if (last?.Effect != PermissionEffect.Allow || (await ReadPoliciesAsync(directory, cancellationToken).ConfigureAwait(false)).Any(static policy => policy.Effect != ConfigInfoPoliciesEffect.Allow
+            && (policy.Action == ConfigInfoPoliciesAction.ToolUse || policy.Action == ConfigInfoPoliciesAction.ExperimentalToolAuto) && !OtherTool().IsMatch(policy.Resource)))
+        {
+            throw new McpException($"[command_not_allowed] A command can run a shell without asking, so it needs a session that may run every shell command. This one may not. Tell the user, who can look at `/{command}` and its arguments and then run it in OpenCode.");
+        }
+
+        var commands = await new OpenCodeCatalog(client, directory, time).ListCommandsAsync(cancellationToken).ConfigureAwait(false);
+        if (commands.All(item => item.Name != command))
+        {
+            throw new McpException($"[unknown_command] OpenCode lists no command '{command}' here, only: {string.Join(", ", commands.Select(static item => item.Name))}.");
+        }
     }
 
     /// <summary>Refuses what only a new session can have, and a session without the policy of the user.</summary>
@@ -218,14 +270,14 @@ internal sealed partial class TaskStart(OpenCodeClient client, SessionPolicy pol
 
     /// <summary>Says again what the rules say about some actions, each action by its own name.</summary>
     public static IEnumerable<PermissionRule> Repeat(IReadOnlyList<PermissionRule> rules, string[] actions, string directory) =>
-        rules.SelectMany(rule => actions.Where(action => IsAbout(rule, action, directory)).Select(action => rule with { Action = action }));
+        rules.SelectMany(rule => actions.Where(action => IsAbout(rule, action, IsOnWindows(directory))).Select(action => rule with { Action = action }));
 
     /// <summary>Says whether `delegate` has started a session with rules of its own, for a cautious one or for one that only looks.</summary>
     private static bool HasRules(SessionInfo session) => IsOurs(session) && (IsReadOnly(session) || session.Permissions?.Take(Cautious.Length).SequenceEqual(Cautious) is true);
 
     /// <summary>Compares as OpenCode does, where "read *" also means "read". It ignores the case only when it runs on Windows, and there a directory begins with a drive or a share.</summary>
-    private static bool IsAbout(PermissionRule rule, string action, string directory) =>
-        FileSystemName.MatchesSimpleExpression(rule.Action.EndsWith(" *", StringComparison.Ordinal) ? rule.Action[..^2] : rule.Action, action, ignoreCase: IsOnWindows(directory));
+    private static bool IsAbout(PermissionRule rule, string action, bool ignoresCase) =>
+        FileSystemName.MatchesSimpleExpression(rule.Action.EndsWith(" *", StringComparison.Ordinal) ? rule.Action[..^2] : rule.Action, action, ignoresCase);
 
     /// <summary>A prompt that waits would run with the new agent or model too. A turn does not count when it is stopped first.</summary>
     private async Task<bool> IsBusyAsync(SessionClient session, string sessionId, bool restarts, CancellationToken cancellationToken) =>
@@ -233,6 +285,10 @@ internal sealed partial class TaskStart(OpenCodeClient client, SessionPolicy pol
         || (!restarts && (await client.Sessions.GetActiveAsync(cancellationToken: cancellationToken).ConfigureAwait(false)).Active.ContainsKey(sessionId));
 
     private static bool IsSamePath(string left, string right) => IsInside(left, right) && IsInside(right, left);
+
+    /// <summary>A policy names the tool and what it gets, for example "webfetch:*". Everything that could be about the shell is no other tool.</summary>
+    [GeneratedRegex(@"^(?!shell:)[\w-]+:", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, matchTimeoutMilliseconds: 1000)]
+    private static partial Regex OtherTool();
 
     /// <summary>A path of Windows or of another system, because OpenCode can run on another one than this server.</summary>
     [GeneratedRegex(@"^(?:/|\\\\|[A-Za-z]:[\\/])", RegexOptions.ExplicitCapture | RegexOptions.CultureInvariant, matchTimeoutMilliseconds: 1000)]

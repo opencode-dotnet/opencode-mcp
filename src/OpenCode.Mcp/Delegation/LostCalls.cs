@@ -8,20 +8,27 @@ internal sealed class LostCalls(TimeProvider time)
 {
     private static readonly TimeSpan Memory = TimeSpan.FromMinutes(10);
 
-    private readonly ConcurrentDictionary<DelegateCall, (string SessionId, long Since)> _calls = new();
+    private readonly ConcurrentDictionary<DelegateCall, (Task<string> SessionId, long Since)> _calls = new();
 
-    /// <summary>Remembers the session of a call.</summary>
-    public void Add(DelegateCall call, string sessionId) => _calls[call] = (sessionId, time.GetTimestamp());
+    /// <summary>Remembers the session of a call, which OpenCode can still be starting.</summary>
+    public void Add(DelegateCall call, Task<string> sessionId) => _calls[call] = (sessionId, time.GetTimestamp());
 
-    /// <summary>Returns the session of the same call and forgets it, so that the next one is new.</summary>
-    public string? Take(DelegateCall call) => _calls.TryRemove(call, out var found) && time.GetElapsedTime(found.Since) < Memory ? found.SessionId : null;
+    /// <summary>Finds the session of the same call and forgets it, so that the next one is new.</summary>
+    public bool TryTake(DelegateCall call, out Task<string>? sessionId)
+    {
+        sessionId = _calls.TryRemove(call, out var found) && (!found.SessionId.IsCompleted || time.GetElapsedTime(found.Since) < Memory) ? found.SessionId : null;
+        return sessionId is not null;
+    }
 
     /// <summary>Forgets a session that was stopped on purpose.</summary>
-    public void Forget(string sessionId)
+    public async Task ForgetAsync(string sessionId)
     {
-        foreach (var call in _calls.Where(item => item.Value.SessionId == sessionId))
+        foreach (var call in _calls.Where(static item => item.Value.SessionId.IsCompletedSuccessfully))
         {
-            _calls.TryRemove(call);
+            if (await call.Value.SessionId.WaitAsync(Memory, time).ConfigureAwait(false) == sessionId)
+            {
+                _calls.TryRemove(call);
+            }
         }
     }
 }

@@ -37,17 +37,45 @@ public sealed class SessionWorkTests
         await Assert.That(time.GetElapsedTime(0)).IsEqualTo(TimeSpan.FromSeconds(43 + 15 + 0.5));
     }
 
-    /// <summary>Another client can leave a message that starts no turn, and the task must not wait for it.</summary>
+    /// <summary>Another client can leave a message that starts no turn, and the task must not wait for it. The goal must be there when the directory has loaded, and it can be switched off or gone.</summary>
     [Test]
-    public async Task WaitAsync_Should_End_When_A_Message_Waits_And_Starts_Nothing()
+    [Arguments("""{"output":{"status":"paused"}}""", "paused")]
+    [Arguments(Unavailable, null)]
+    [Arguments("""{"_tag":"LocationNotFoundError","message":"gone","location":{"directory":"/work"}}""", null)]
+    public async Task WaitAsync_Should_End_When_A_Message_Waits_And_Starts_Nothing(string goal, string? status)
     {
-        using var handler = new QuietOpenCode { HasMessage = true };
+        using var handler = new QuietOpenCode { HasMessage = true, Goal = goal };
         using var client = new OpenCodeClient(new OpenCodeClientOptions { Endpoint = new Uri("http://127.0.0.1:1"), HttpHandler = handler });
         var work = new SessionWork(client, "ses_task", new OpenRequests(client, isOurs: true, new Interaction(InteractionMode.AskUser, InteractionMode.AskUser), dialog: null, isLooking: true, []), TimeProvider.System);
 
         await Assert.That(await work.WaitAsync(TimeSpan.FromSeconds(30), CancellationToken.None)).IsTrue();
         await Assert.That(work.Waiting).IsEqualTo(1);
+        await Assert.That(work.Goal?.Status).IsEqualTo(status);
     }
+
+    /// <summary>The shell parts of a command can need longer than the ten minutes for which a call is remembered, and they must not run twice.</summary>
+    [Test]
+    public async Task TryTake_Should_Find_A_Call_That_Still_Starts()
+    {
+        var lost = new LostCalls(new HourlyClock());
+        var call = new DelegateCall("", null, null, null, null, false, "release", null, "queue");
+        lost.Add(call, new TaskCompletionSource<string>().Task);
+        await Assert.That(lost.TryTake(call, out _)).IsTrue();
+        lost.Add(call, Task.FromResult("ses_task"));
+        await Assert.That(lost.TryTake(call, out _)).IsFalse();
+    }
+
+    /// <summary>An hour passes between two looks at it.</summary>
+    private sealed class HourlyClock : TimeProvider
+    {
+        private long _seconds;
+
+        public override long TimestampFrequency => 1;
+
+        public override long GetTimestamp() => _seconds += 3600;
+    }
+
+    private const string Unavailable = """{"_tag":"RpcError","type":"rpc.unavailable","message":"off"}""";
 
     /// <summary>The user can have many tasks. They share one stream, none looks because of another one, and one that has ended or was given up does not go on listening.</summary>
     [Test]
@@ -100,6 +128,9 @@ public sealed class SessionWorkTests
     {
         private readonly TaskCompletionSource _onlyEvents = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
+        /// <summary>Gets how often only events have helped.</summary>
+        public int Stops { get; private set; }
+
         public Task WaitForOnlyEventsAsync() => _onlyEvents.Task.WaitAsync(TimeSpan.FromMinutes(1));
 
         public override long GetTimestamp() => base.GetTimestamp() * speed;
@@ -108,6 +139,7 @@ public sealed class SessionWorkTests
         {
             if (dueTime == TimeSpan.FromSeconds(2))
             {
+                Stops++;
                 _onlyEvents.TrySetResult();
             }
 
@@ -143,6 +175,7 @@ public sealed class SessionWorkTests
         private readonly Pipe _events = new();
         private int _jobLists;
         private int _looks;
+        private int _loads;
 
         public string? LateJob { get; init; }
 
@@ -169,6 +202,8 @@ public sealed class SessionWorkTests
             }
         }
 
+        public string Goal { get; init; } = Unavailable;
+
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             var path = request.RequestUri!.AbsolutePath;
@@ -187,11 +222,13 @@ public sealed class SessionWorkTests
                 "/api/session/active" => """{"data":{"ses_gone":{"type":"running"}}}""",
                 "/api/session/ses_gone" => """{"_tag":"SessionNotFoundError","sessionID":"ses_gone","message":"gone"}""",
                 "/api/session/ses_task/inbox" when HasMessage => """{"data":[{"type":"left","id":"msg_left"}]}""",
+                "/api/plugin" when _loads++ > 0 || LateJob is not null => """{"location":{"directory":"/work"},"data":[{"id":"opencode.goal","source":{"type":"internal"},"features":{},"state":{"status":"active"}}]}""",
+                "/api/rpc/opencode.goal/get" => _loads > 1 ? Goal : Unavailable,
                 "/api/session" => """{"data":[],"cursor":{}}""",
                 "/api/session/ses_task" or "/api/session/ses_other" => """{"data":{"id":"ses_task","projectID":"p","cost":0,"tokens":{"input":0,"output":0,"reasoning":0,"cache":{"read":0,"write":0}},"time":{"created":1,"updated":1},"location":{"directory":"/work"}}}""",
                 _ => """{"location":{"directory":"/work"},"data":[]}""",
             };
-            return Task.FromResult(new HttpResponseMessage(body.Contains("_tag", StringComparison.Ordinal) ? HttpStatusCode.NotFound : HttpStatusCode.OK) { Content = new StringContent(body, null, "application/json"), RequestMessage = request });
+            return Task.FromResult(new HttpResponseMessage(body switch { Unavailable => HttpStatusCode.BadRequest, _ when body.Contains("_tag", StringComparison.Ordinal) => HttpStatusCode.NotFound, _ => HttpStatusCode.OK }) { Content = new StringContent(body, null, "application/json"), RequestMessage = request });
         }
     }
 }

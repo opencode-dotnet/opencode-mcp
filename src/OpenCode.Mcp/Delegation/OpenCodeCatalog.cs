@@ -4,7 +4,7 @@ using OpenCode.Sdk.Models;
 
 namespace OpenCode.Mcp.Delegation;
 
-/// <summary>The agents and models that a directory offers: all of them for the calling model, or one by its name.</summary>
+/// <summary>The agents, commands and models that a directory offers: all of them for the calling model, or one by its name.</summary>
 /// <param name="client">The client of the OpenCode that serves the directory.</param>
 /// <param name="directory">The directory.</param>
 /// <param name="time">Measures the waiting.</param>
@@ -26,13 +26,13 @@ internal sealed class OpenCodeCatalog(OpenCodeClient client, string directory, T
         if (query is not null)
         {
             var found = models.Where(model => Name(model).Contains(query, StringComparison.OrdinalIgnoreCase) || model.Name.Contains(query, StringComparison.OrdinalIgnoreCase)).ToArray();
-            return new CatalogReport(null, null, null, [.. found.Take(MostModels).Select(static model => new CatalogModel(Name(model), model.Name,
+            return new CatalogReport(null, null, null, null, [.. found.Take(MostModels).Select(static model => new CatalogModel(Name(model), model.Name,
                 model.Variants.Count == 0 ? null : [.. model.Variants.Select(static variant => variant.Id)], model.Limit.Context))], found.Length > MostModels ? found.Length - MostModels : null, notes);
         }
 
         var agents = await ListAgentsAsync(cancellationToken).ConfigureAwait(false);
         var standard = await client.LanguageModels.GetDefaultAsync(new ModelDefaultRequest { Location = _location }, cancellationToken: cancellationToken).ConfigureAwait(false);
-        return new CatalogReport([.. agents.Select(static agent => new CatalogAgent(agent.Id, agent.Description))], standard.Default is { } model ? Name(model) : null,
+        return new CatalogReport([.. agents.Select(static agent => new CatalogAgent(agent.Id, agent.Description))], [.. (await ListCommandsAsync(cancellationToken).ConfigureAwait(false)).Select(static command => new CatalogCommand(command.Name, command.Description))], standard.Default is { } model ? Name(model) : null,
             [.. models.Select(static model => model.ProviderId).Distinct(StringComparer.Ordinal)], null, null, notes);
     }
 
@@ -81,11 +81,15 @@ internal sealed class OpenCodeCatalog(OpenCodeClient client, string directory, T
         return (found, new ModelRef { ProviderId = chosen.ProviderId, Id = chosen.Id, Variant = variant });
     }
 
+    /// <summary>Lists the commands of OpenCode, of its plugins and of the user.</summary>
+    public async Task<IReadOnlyList<CommandInfo>> ListCommandsAsync(CancellationToken cancellationToken) =>
+        (await client.Commands.ListCommandsAsync(new CommandListRequest { Location = _location }, cancellationToken: cancellationToken).ConfigureAwait(false)).Commands;
+
     private static string Name(ModelInfo model) => $"{model.ProviderId}/{model.Id}";
 
     /// <summary>A directory that OpenCode opens for the first time lists only some of its agents and models until its plugins are active, and no plugin before that.</summary>
     /// <returns>False when the time was up before.</returns>
-    private async Task<bool> WaitUntilLoadedAsync(CancellationToken cancellationToken)
+    public async Task<bool> WaitUntilLoadedAsync(CancellationToken cancellationToken)
     {
         var start = time.GetTimestamp();
         while ((await client.Plugins.ListPluginsAsync(new PluginListRequest { Location = _location }, cancellationToken: cancellationToken).ConfigureAwait(false)).Plugins.Count == 0)

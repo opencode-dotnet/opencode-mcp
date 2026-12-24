@@ -71,7 +71,8 @@ internal sealed class ScriptedModel : IAsyncDisposable
         var start = messages.ToList().FindLastIndex(static message => Text(message).Contains("SAY ", StringComparison.Ordinal) && (string?)message!["role"] == "user");
         // OpenCode also asks for a title, without a script.
         var steps = start < 0 ? ["SAY title"] : Text(messages[start]).Split('\n');
-        var calls = steps.Where(static step => step.StartsWith("CALL ", StringComparison.Ordinal)).ToArray();
+        // OpenCode asks with the whole goal in the question whether it is met, and wants no call then.
+        var calls = steps.Where(step => step.StartsWith("CALL ", StringComparison.Ordinal) && !steps[0].Contains("the reviewer for", StringComparison.Ordinal)).ToArray();
         var done = messages.Skip(start + 1).Count(static message => (string?)message!["role"] == "tool");
         JsonObject delta;
         if (done < calls.Length)

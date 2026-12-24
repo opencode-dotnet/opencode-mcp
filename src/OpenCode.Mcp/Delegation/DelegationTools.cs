@@ -38,13 +38,14 @@ internal sealed class DelegationTools(OpenCodeConnection connection, ProductIden
         [Description("Only when the user names an OpenCode agent. `catalog` lists them.")] string? agent = null,
         [Description("Only when the user names a model. Copy it from `catalog`: `provider/model` or `provider/model#variant`.")] string? model = null,
         [AIParameterName("read_only"), Description("OpenCode changes nothing. It can still read secrets in the project. New session only.")] bool readOnly = false,
+        [Description("One of the user's OpenCode commands, without `/`. `catalog` lists them. `prompt` becomes its arguments. `goal` only when the user asks for one: it can work for hours.")] string? command = null,
         [Description("Work in a separate Git worktree that starts at the last commit, without uncommitted changes. For several tasks in one repository at the same time. New session only. One of: `worktree`.")] string? isolation = null,
         [AIParameterName("when_busy"), Description("When the session is still working: `queue` runs the prompt after the current turn, `steer` adds it to the current turn, `restart` stops the current turn first. "
             + "One of: `queue`, `steer`, `restart`. Default: `queue`.")] string whenBusy = "queue",
         [AIParameterName("wait_seconds"), Description("How long to wait for the answer, at most 3600.")] int waitSeconds = 60,
         CancellationToken cancellationToken = default) =>
         whenBusy is not ("queue" or "steer" or "restart") ? throw new McpException($"[invalid_arguments] `when_busy` is `queue`, `steer` or `restart`, not '{whenBusy}'.")
-            : RunAsync(new DelegateCall(prompt, directory, sessionId, agent, model, readOnly, isolation, whenBusy), server, waitSeconds, cancellationToken);
+            : RunAsync(new DelegateCall(prompt, directory, sessionId, agent, model, readOnly, command, isolation, whenBusy), server, waitSeconds, cancellationToken);
 
     /// <summary>Waits for a session that a call has left running.</summary>
     [McpServerTool(Name = "wait", Title = "OpenCode: wait for a session", ReadOnly = false, Destructive = false, Idempotent = true, OpenWorld = false)]
@@ -97,7 +98,7 @@ internal sealed class DelegationTools(OpenCodeConnection connection, ProductIden
 
     /// <summary>Lists what <c>delegate</c> accepts in a directory.</summary>
     [McpServerTool(Name = "catalog", Title = "OpenCode: list agents and models", ReadOnly = false, Destructive = false, Idempotent = true, OpenWorld = false)]
-    [Description("List the agents and models that `delegate` accepts in a directory. Without `query`: the agents, the default model and the providers. "
+    [Description("List the agents, commands and models that `delegate` accepts in a directory. Without `query`: the agents, the commands, the default model and the providers. "
         + "With `query`: the models of that name or provider, each as the text that `delegate` takes. This starts the plugins and MCP servers of the directory.")]
     public async Task<CatalogReport> ListAsync(
         [Description("Absolute path of the project.")] string directory,
@@ -131,19 +132,15 @@ internal sealed class DelegationTools(OpenCodeConnection connection, ProductIden
     private async Task<SessionReport> RunAsync(DelegateCall call, McpServer server, int waitSeconds, CancellationToken cancellationToken)
     {
         var notes = new List<string>();
-        var id = lost.Take(call);
-        if (id is null)
-        {
-            // A client that gives up now must not leave a session that nobody knows.
-            id = await SendAsync(call, notes, CancellationToken.None).ConfigureAwait(false);
-        }
-        else
+        if (lost.TryTake(call, out var sending))
         {
             notes.Add("This client stopped waiting for the same call before, and this is its session. Nothing was sent again. To do the task once more, call `delegate` again with the same inputs.");
         }
 
-        await using var givenUp = cancellationToken.Register(() => lost.Add(call, id)).ConfigureAwait(false);
-        return await ReportAsync(id, waitSeconds, server, cancellationToken, said: notes).ConfigureAwait(false);
+        // A client that gives up now must not leave a session that nobody knows, and a command can need minutes until it has started.
+        sending ??= SendAsync(call, notes, CancellationToken.None);
+        await using var givenUp = cancellationToken.Register(() => lost.Add(call, sending)).ConfigureAwait(false);
+        return await ReportAsync(await sending.ConfigureAwait(false), waitSeconds, server, cancellationToken, said: notes).ConfigureAwait(false);
     }
 
     /// <summary>Sends the task to a new session or to the one of the call, and returns its ID.</summary>
@@ -156,11 +153,17 @@ internal sealed class DelegationTools(OpenCodeConnection connection, ProductIden
         };
         var start = new TaskStart(client, policy, mark, time, notes);
         var id = await UseAsync(client, call.SessionId, () => call.SessionId is null
-            ? start.CreateAsync(call.Directory, call.Agent, call.Model, call.ReadOnly, call.Isolation, cancellationToken)
-            : start.ContinueAsync(call.SessionId, call.Directory, call.Agent, call.Model, call.ReadOnly, call.Isolation, call.WhenBusy == "restart", cancellationToken)).ConfigureAwait(false);
+            ? start.CreateAsync(call.Directory, call.Agent, call.Model, call.ReadOnly, call.Command, call.Isolation, cancellationToken)
+            : start.ContinueAsync(call.SessionId, call.Directory, call.Agent, call.Model, call.ReadOnly, call.Command, call.Isolation, call.WhenBusy == "restart", cancellationToken)).ConfigureAwait(false);
         var session = client.Sessions.GetSessionClient(id);
         try
         {
+            if (call.Command is not null)
+            {
+                await UseAsync(client, id, () => start.RunCommandAsync(session, call.Command, call.Prompt, cancellationToken)).ConfigureAwait(false);
+                return id;
+            }
+
             // Queued by default, because a prompt that joins a running turn shares one answer with it. After a stop it must run before the prompts that wait already.
             var request = new SessionPromptRequest { Text = call.Prompt, Metadata = mark, Delivery = new(call.WhenBusy == "queue" ? SessionInboxDelivery.Queue : SessionInboxDelivery.Steer) };
             await UseAsync(client, id, () => session.PromptAsync(request, cancellationToken: cancellationToken)).ConfigureAwait(false);
@@ -203,7 +206,7 @@ internal sealed class DelegationTools(OpenCodeConnection connection, ProductIden
                     var isOurs = TaskStart.IsOurs(root.Session);
                     if (stops)
                     {
-                        lost.Forget(sessionId);
+                        await lost.ForgetAsync(sessionId).ConfigureAwait(false);
                     }
 
                     if (stops && !isOurs)

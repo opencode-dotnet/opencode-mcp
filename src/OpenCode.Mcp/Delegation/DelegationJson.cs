@@ -11,6 +11,7 @@ namespace OpenCode.Mcp.Delegation;
 [JsonSerializable(typeof(CatalogReport))]
 [JsonSerializable(typeof(SessionList))]
 [JsonSerializable(typeof(Dictionary<string, string>))]
+[JsonSerializable(typeof(SessionGoal))]
 internal sealed partial class DelegationJson : JsonSerializerContext
 {
     /// <summary>Creates the options for the inputs and results of the tools.</summary>
