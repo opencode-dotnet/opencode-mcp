@@ -37,11 +37,14 @@ internal sealed class DelegationTools(OpenCodeConnection connection, ProductIden
         [Description("Only when the user names an OpenCode agent. `catalog` lists them.")] string? agent = null,
         [Description("Only when the user names a model. Copy it from `catalog`: `provider/model` or `provider/model#variant`.")] string? model = null,
         [AIParameterName("read_only"), Description("OpenCode changes nothing. It can still read secrets in the project. New session only.")] bool readOnly = false,
+        [AIParameterName("when_busy"), Description("When the session is still working: `queue` runs the prompt after the current turn, `steer` adds it to the current turn, `restart` stops the current turn first. "
+            + "One of: `queue`, `steer`, `restart`. Default: `queue`.")] string whenBusy = "queue",
         [AIParameterName("wait_seconds"), Description("How long to wait for the answer, at most 3600.")] int waitSeconds = 60,
         CancellationToken cancellationToken = default) =>
-        RunAsync(prompt, (start, token) => sessionId is null
-            ? start.CreateAsync(directory, agent, model, readOnly, token)
-            : start.ContinueAsync(sessionId, directory, agent, model, readOnly, token), sessionId, server, waitSeconds, cancellationToken);
+        whenBusy is not ("queue" or "steer" or "restart") ? throw new McpException($"[invalid_arguments] `when_busy` is `queue`, `steer` or `restart`, not '{whenBusy}'.")
+            : RunAsync(prompt, (start, token) => sessionId is null
+                ? start.CreateAsync(directory, agent, model, readOnly, token)
+                : start.ContinueAsync(sessionId, directory, agent, model, readOnly, whenBusy == "restart", token), sessionId, whenBusy, server, waitSeconds, cancellationToken);
 
     /// <summary>Waits for a session that a call has left running.</summary>
     [McpServerTool(Name = "wait", Title = "OpenCode: wait for a session", ReadOnly = false, Destructive = false, Idempotent = true, OpenWorld = false)]
@@ -122,19 +125,20 @@ internal sealed class DelegationTools(OpenCodeConnection connection, ProductIden
         return await UseAsync(client, sessionId: null, () => new SessionSearch(client).FindAsync(query, directory, all, cursor, cancellationToken)).ConfigureAwait(false);
     }
 
-    private async Task<SessionReport> RunAsync(string prompt, Func<TaskStart, CancellationToken, Task<string>> prepare, string? knownId, McpServer server, int waitSeconds, CancellationToken cancellationToken)
+    private async Task<SessionReport> RunAsync(string prompt, Func<TaskStart, CancellationToken, Task<string>> prepare, string? knownId, string whenBusy, McpServer server, int waitSeconds, CancellationToken cancellationToken)
     {
         var client = await connection.GetAsync(cancellationToken).ConfigureAwait(false);
         var mark = new Dictionary<string, JsonElement>(StringComparer.Ordinal)
         {
             [TaskStart.Mark] = JsonElement.Parse($$"""{"created_by":"{{identity.Name}}","version":"{{identity.Version}}"}"""),
         };
-        var id = await UseAsync(client, knownId, () => prepare(new TaskStart(client, policy, mark, time), cancellationToken)).ConfigureAwait(false);
+        var notes = new List<string>();
+        var id = await UseAsync(client, knownId, () => prepare(new TaskStart(client, policy, mark, time, notes), cancellationToken)).ConfigureAwait(false);
         var session = client.Sessions.GetSessionClient(id);
         try
         {
-            // Queued, because a prompt that joins a running turn would share one answer with it.
-            var request = new SessionPromptRequest { Text = prompt, Metadata = mark, Delivery = new(SessionInboxDelivery.Queue) };
+            // Queued by default, because a prompt that joins a running turn shares one answer with it. After a stop it must run before the prompts that wait already.
+            var request = new SessionPromptRequest { Text = prompt, Metadata = mark, Delivery = new(whenBusy == "queue" ? SessionInboxDelivery.Queue : SessionInboxDelivery.Steer) };
             await UseAsync(client, id, () => session.PromptAsync(request, cancellationToken: cancellationToken)).ConfigureAwait(false);
         }
         catch (McpException error) when (knownId is null && error.InnerException is OpenCodeApiException { Error: LocationNotFoundError })
@@ -144,14 +148,14 @@ internal sealed class DelegationTools(OpenCodeConnection connection, ProductIden
             throw;
         }
 
-        return await ReportAsync(id, waitSeconds, server, cancellationToken).ConfigureAwait(false);
+        return await ReportAsync(id, waitSeconds, server, cancellationToken, said: notes).ConfigureAwait(false);
     }
 
     private async Task<SessionReport> ReportAsync(string sessionId, int waitSeconds, McpServer? server, CancellationToken cancellationToken, bool stops = false,
-        ResultPage? page = null, AgentReply? reply = null)
+        ResultPage? page = null, AgentReply? reply = null, IReadOnlyList<string>? said = null)
     {
         var limit = TimeSpan.FromSeconds(Math.Clamp(waitSeconds, 0, LongestWait));
-        var notes = new List<string>();
+        List<string> notes = [.. said ?? []];
         if (waitSeconds > LongestWait)
         {
             notes.Add($"`wait_seconds` was cut to {LongestWait}.");
