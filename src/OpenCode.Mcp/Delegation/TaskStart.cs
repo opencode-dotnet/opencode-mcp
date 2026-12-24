@@ -71,7 +71,7 @@ internal sealed partial class TaskStart(OpenCodeClient client, SessionPolicy pol
             Metadata = new(mark),
             Agent = agentInfo is null ? default : new(agentInfo.Id),
             Model = modelRef is null ? default : new(modelRef),
-            Permissions = hasRules && agentInfo is not null ? new(CreateRules(agentInfo, readOnly)) : default,
+            Permissions = hasRules && agentInfo is not null ? new(CreateRules(agentInfo, readOnly, directory)) : default,
         }, cancellationToken: cancellationToken).ConfigureAwait(false);
         return created.Session.Id;
     }
@@ -108,7 +108,7 @@ internal sealed partial class TaskStart(OpenCodeClient client, SessionPolicy pol
 
         // The rules of the session overrule those of the agent, so they must hold what the user has forbidden since then, and what a new agent forbids.
         // OpenCode reads them at each request, also in the middle of a turn.
-        var rules = hasRules ? CreateRules(agentInfo!, IsReadOnly(info)) : null;
+        var rules = hasRules ? CreateRules(agentInfo!, IsReadOnly(info), info.Location.Directory) : null;
         var changesRules = rules is not null && !rules.SequenceEqual(info.Permissions!);
         if ((changesAgent || changesModel || changesRules) && await IsBusyAsync(session, sessionId, cancellationToken).ConfigureAwait(false))
         {
@@ -137,22 +137,22 @@ internal sealed partial class TaskStart(OpenCodeClient client, SessionPolicy pol
     /// OpenCode applies the rules of a session after those of the agent, and the last match wins. So what the agent's rules say about the same actions is said again: they
     /// contain what the user has forbidden. In a cautious session what they allow is asked.
     /// </summary>
-    private static PermissionRule[] CreateRules(AgentInfo agent, bool isReadOnly) => isReadOnly
-        ? [DenyAll, .. ForAll(PermissionEffect.Allow, Looking), .. Repeat(agent, Looking)]
-        : [.. Cautious, .. Repeat(agent, Changing).Select(static rule => rule.Effect == PermissionEffect.Allow ? rule with { Effect = PermissionEffect.Ask } : rule)];
+    private static PermissionRule[] CreateRules(AgentInfo agent, bool isReadOnly, string directory) => isReadOnly
+        ? [DenyAll, .. ForAll(PermissionEffect.Allow, Looking), .. Repeat(agent, Looking, directory)]
+        : [.. Cautious, .. Repeat(agent, Changing, directory).Select(static rule => rule.Effect == PermissionEffect.Allow ? rule with { Effect = PermissionEffect.Ask } : rule)];
 
     private static IEnumerable<PermissionRule> ForAll(PermissionEffect effect, params string[] actions) =>
         actions.Select(action => new PermissionRule { Action = action, Resource = "*", Effect = effect });
 
-    private static IEnumerable<PermissionRule> Repeat(AgentInfo agent, string[] actions) =>
-        agent.Permissions.SelectMany(rule => actions.Where(action => IsAbout(rule, action)).Select(action => rule with { Action = action }));
+    private static IEnumerable<PermissionRule> Repeat(AgentInfo agent, string[] actions, string directory) =>
+        agent.Permissions.SelectMany(rule => actions.Where(action => IsAbout(rule, action, directory)).Select(action => rule with { Action = action }));
 
     /// <summary>Says whether `delegate` has started a session with rules of its own, for a cautious one or for one that only looks.</summary>
     private static bool HasRules(SessionInfo session) => IsOurs(session) && (IsReadOnly(session) || session.Permissions?.Take(Cautious.Length).SequenceEqual(Cautious) is true);
 
-    /// <summary>Compares as OpenCode does, where "read *" also means "read". It ignores the case only on Windows, so here only a rule that allows nothing does.</summary>
-    private static bool IsAbout(PermissionRule rule, string action) =>
-        FileSystemName.MatchesSimpleExpression(rule.Action.EndsWith(" *", StringComparison.Ordinal) ? rule.Action[..^2] : rule.Action, action, ignoreCase: rule.Effect != PermissionEffect.Allow);
+    /// <summary>Compares as OpenCode does, where "read *" also means "read". It ignores the case only when it runs on Windows, and there a directory begins with a drive or a share.</summary>
+    private static bool IsAbout(PermissionRule rule, string action, string directory) =>
+        FileSystemName.MatchesSimpleExpression(rule.Action.EndsWith(" *", StringComparison.Ordinal) ? rule.Action[..^2] : rule.Action, action, ignoreCase: !directory.StartsWith('/'));
 
     /// <summary>A prompt that waits would run with the new agent or model too.</summary>
     private async Task<bool> IsBusyAsync(SessionClient session, string sessionId, CancellationToken cancellationToken) =>
