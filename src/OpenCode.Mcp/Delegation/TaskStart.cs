@@ -84,7 +84,7 @@ internal sealed partial class TaskStart(OpenCodeClient client, SessionPolicy pol
         var hasRules = HasRules(info);
         if (policy != SessionPolicy.Inherit && !(hasRules && (policy == SessionPolicy.Cautious || IsReadOnly(info))))
         {
-            throw new McpException("[policy_not_applicable] The user has set a stricter policy for this server, and `delegate` has not started this session with it. Leave `session_id` out for a new session, or tell the user to go on in OpenCode.");
+            throw new McpException("[policy_not_applicable] This session does not have the policy that the user has set for this server. For a new session leave `session_id` out and pass `directory`, or tell the user to go on in OpenCode.");
         }
 
         var (agentInfo, modelRef) = await new OpenCodeCatalog(client, info.Location.Directory, time).FindAsync(agent ?? (hasRules ? info.Agent : null), model, needsAgent: hasRules, cancellationToken).ConfigureAwait(false);

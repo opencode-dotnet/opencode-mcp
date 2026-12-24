@@ -38,7 +38,7 @@ public static class TransportSelector
         var policy = Take(rest, "--session-policy", invalidPolicy) switch
         {
             null or "inherit" => SessionPolicy.Inherit,
-            "cautious" when mode == InteractionMode.Auto => throw new ArgumentException("'--session-policy cautious' asks you before a change, and '--interaction-mode auto' asks nobody. Use only one of them.", nameof(arguments)),
+            "cautious" when mode == InteractionMode.Auto => throw new ArgumentException("'--session-policy cautious' asks before a command or a change, and '--interaction-mode auto' allows them without asking. Use only one of them.", nameof(arguments)),
             "cautious" => SessionPolicy.Cautious,
             "read-only" => SessionPolicy.ReadOnly,
             _ => throw new ArgumentException(invalidPolicy, nameof(arguments)),

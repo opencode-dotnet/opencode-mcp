@@ -86,7 +86,7 @@ public sealed class TransportSelectorTests
     /// <summary>A policy that does not work must not look as if it were on.</summary>
     [Test]
     [Arguments("readonly", "'inherit', 'cautious' or 'read-only'")]
-    [Arguments("cautious", "asks nobody")]
+    [Arguments("cautious", "without asking")]
     public async Task Parse_Should_Refuse_A_Policy_That_Does_Not_Exist_Or_Fit(string policy, string reason) =>
         await Assert.That(() => TransportSelector.Parse(["--interaction-mode", "auto", "--session-policy", policy])).ThrowsExactly<ArgumentException>().WithMessageContaining(reason, StringComparison.Ordinal);
 

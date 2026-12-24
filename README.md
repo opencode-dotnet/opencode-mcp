@@ -178,15 +178,14 @@ answer. A longer task returns `running` after a minute, and the agent goes on wi
 
 ### A limit for every task
 
-Add `--session-policy cautious` or `--session-policy read-only` to the command of the server. Your agent cannot change it, only make a single task stricter.
+Add `--session-policy cautious` or `--session-policy read-only` to the command that starts `opencode-mcp`. Your agent can make a single task stricter, but never looser.
 
-- **`cautious`:** OpenCode asks you before each shell command and each change of a file, also where your OpenCode configuration allows it. What you have forbidden stays forbidden.
-  What you have allowed with "Always" in a dialog, for this project, is not asked again. The dialog shows what that covers, for example `echo *`.
-  It does not start together with `--interaction-mode auto`. OpenCode cannot start automations or create worktrees with its own tools then, because these ask nobody.
+- **`cautious`:** OpenCode asks you before it runs a shell command or changes a file, also where your OpenCode configuration allows it. What you have forbidden stays forbidden, and what you have allowed with "Always" is not asked again.
+  The dialog shows what "Always" covers, for example `echo *`. It does not start together with `--interaction-mode auto`, and OpenCode's own tools for automations and worktrees are blocked, because they ask nobody.
 - **`read-only`:** every task only looks.
-- **With both, your agent cannot continue a session that was started without the policy.** It can still wait for one and read its result.
-- **`cautious` does not cover the tools of your own MCP servers in OpenCode.** One that writes a file or runs something does it without a question.
-- **A subagent that may not edit can ask you for it under `cautious`.** Say no if you do not want that.
+- **With either one, your agent can only continue sessions that `delegate` has started with the same or a stricter policy.** It can still wait for the others and read their results.
+- **`cautious` adds no question for the tools of your own MCP servers in OpenCode.** Their own rules hold. One that you allow can write a file or run something without asking.
+- **Under `cautious`, a subagent whose own rules forbid changes can still ask you for one.** Say no to keep it that way.
 
 ### A workflow without questions
 
