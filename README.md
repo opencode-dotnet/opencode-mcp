@@ -188,6 +188,15 @@ Add `--session-policy cautious` or `--session-policy read-only` to the command t
 - **`cautious` adds no question for the tools of your own MCP servers in OpenCode.** Their own rules hold. One that you allow can write a file or run something without asking.
 - **Under `cautious`, a subagent whose own rules forbid changes can still ask you for one.** Say no to keep it that way.
 
+### Your agent answers for you
+
+With `--interaction-mode orchestrator` your agent answers OpenCode's permission requests and questions, with the tool `reply`. You see no dialog. This is also the mode for `claude -p`, where nobody sits.
+
+- **It can allow an action once, or refuse it.** It cannot allow something for always. What you have forbidden stays forbidden.
+- **It never gets** what only a person may allow, or a question that looks like it asks for a secret. OpenCode goes on without them, and the report says so.
+- **Together with `--session-policy cautious`,** OpenCode asks your agent before each shell command and each change of a file, and not you.
+- **In sessions that you have started yourself** it answers nothing. You answer there.
+
 ### A workflow without questions
 
 Two programs ask you, so you need both halves:

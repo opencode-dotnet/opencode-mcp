@@ -46,6 +46,9 @@ internal sealed partial class TaskStart(OpenCodeClient client, SessionPolicy pol
         }
     }
 
+    /// <summary>Says whether a session has the user's own policy or a stricter one.</summary>
+    public static bool HasPolicy(SessionInfo session, SessionPolicy policy) => policy == SessionPolicy.Inherit || (HasRules(session) && (policy == SessionPolicy.Cautious || IsReadOnly(session)));
+
     /// <summary>Says whether a directory is another one or below it, however the two are written.</summary>
     public static bool IsInside(string directory, string root)
     {
@@ -90,7 +93,7 @@ internal sealed partial class TaskStart(OpenCodeClient client, SessionPolicy pol
         }
 
         var hasRules = HasRules(info);
-        if (policy != SessionPolicy.Inherit && !(hasRules && (policy == SessionPolicy.Cautious || IsReadOnly(info))))
+        if (!HasPolicy(info, policy))
         {
             throw new McpException("[policy_not_applicable] This session does not have the policy that the user has set for this server. For a new session leave `session_id` out and pass `directory`, or tell the user to go on in OpenCode.");
         }

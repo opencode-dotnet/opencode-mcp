@@ -47,6 +47,9 @@ internal sealed class SessionWork(OpenCodeClient client, string sessionId, OpenR
     /// <summary>Gets a sentence for each request that waits for the user.</summary>
     public IEnumerable<string> OpenRequests => requests.Open;
 
+    /// <summary>Gets what waits for the calling agent.</summary>
+    public IReadOnlyList<AgentRequest> ForAgent => requests.ForAgent;
+
     private bool IsWorking => HasTurn || Jobs.Any(static job => !IsPersistent(job));
 
     /// <summary>The agent marks a shell as persistent when it is meant to outlive the task.</summary>
@@ -66,6 +69,11 @@ internal sealed class SessionWork(OpenCodeClient client, string sessionId, OpenR
             // A turn can start a job and end between two reads of one look, so only a second look that finds nothing is an answer.
             await LookAsync(cancellationToken).ConfigureAwait(false);
             await (step?.Invoke() ?? Task.CompletedTask).ConfigureAwait(false);
+            if (ForAgent.Count > 0)
+            {
+                return false;
+            }
+
             quietLooks = IsWorking ? 0 : quietLooks + 1;
             if (quietLooks == 2)
             {

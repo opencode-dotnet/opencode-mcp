@@ -14,7 +14,7 @@ public static class TransportSelector
     {
         ArgumentNullException.ThrowIfNull(arguments);
         const string invalidTransport = "Select 'stdio' or 'http' once using '--transport <value>'.";
-        const string invalidMode = "Select 'ask-user' or 'auto' once using '--interaction-mode <value>'.";
+        const string invalidMode = "Select 'ask-user', 'orchestrator' or 'auto' once using '--interaction-mode <value>'.";
         const string invalidPolicy = "Select 'inherit', 'cautious' or 'read-only' once using '--session-policy <value>'.";
         if (arguments.Any(static argument => argument is null))
         {
@@ -32,7 +32,8 @@ public static class TransportSelector
         {
             null or "ask-user" => InteractionMode.AskUser,
             "auto" => InteractionMode.Auto,
-            "orchestrator" => throw new ArgumentException("The interaction mode 'orchestrator' does not exist yet. " + invalidMode, nameof(arguments)),
+            "orchestrator" => InteractionMode.Orchestrator,
+            "ask-user-or-orchestrator" => throw new ArgumentException("The interaction mode 'ask-user-or-orchestrator' does not exist yet. " + invalidMode, nameof(arguments)),
             _ => throw new ArgumentException(invalidMode, nameof(arguments)),
         };
         var policy = Take(rest, "--session-policy", invalidPolicy) switch

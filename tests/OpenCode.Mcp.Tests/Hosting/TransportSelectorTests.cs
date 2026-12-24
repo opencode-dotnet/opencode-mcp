@@ -58,6 +58,7 @@ public sealed class TransportSelectorTests
     [Test]
     [Arguments(new[] { "--transport", "stdio", "--interaction-mode", "auto", "--a" }, InteractionMode.Auto)]
     [Arguments(new[] { "--interaction-mode", "ask-user", "--a" }, InteractionMode.AskUser)]
+    [Arguments(new[] { "--interaction-mode", "orchestrator", "--a" }, InteractionMode.Orchestrator)]
     [Arguments(new[] { "--a" }, InteractionMode.AskUser)]
     public async Task Parse_Should_Select_Who_Answers(IReadOnlyList<string> arguments, InteractionMode expected)
     {
@@ -74,13 +75,13 @@ public sealed class TransportSelectorTests
     [Arguments((object)new[] { "--interaction-mode" })]
     [Arguments((object)new[] { "--interaction-mode", "auto", "--interaction-mode", "ask-user" })]
     [Arguments((object)new[] { "--interaction-mode", "auto", "--interaction-mode=ask-user" })]
-    [Arguments((object)new[] { "--interaction-mode", "orchestrator" })]
+    [Arguments((object)new[] { "--interaction-mode", "ask-user-or-orchestrator" })]
     public async Task Parse_Should_Refuse_A_Mode_That_Does_Not_Exist(IReadOnlyList<string> arguments)
     {
         var caught = await Assert.That(() => TransportSelector.Parse(arguments)).ThrowsExactly<ArgumentException>();
 
-        await Assert.That(caught!.Message).Contains("'ask-user' or 'auto'");
-        await Assert.That(caught.Message.Contains("does not exist yet", StringComparison.Ordinal)).IsEqualTo(arguments[^1] == "orchestrator");
+        await Assert.That(caught!.Message).Contains("'ask-user', 'orchestrator' or 'auto'");
+        await Assert.That(caught.Message.Contains("does not exist yet", StringComparison.Ordinal)).IsEqualTo(arguments[^1] == "ask-user-or-orchestrator");
     }
 
     /// <summary>A policy that does not work must not look as if it were on.</summary>

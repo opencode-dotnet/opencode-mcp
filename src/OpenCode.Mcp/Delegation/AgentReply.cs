@@ -1,0 +1,103 @@
+using System.Text.Json;
+using System.Text.RegularExpressions;
+using ModelContextProtocol;
+using OpenCode.Sdk;
+using OpenCode.Sdk.Models;
+
+namespace OpenCode.Mcp.Delegation;
+
+/// <summary>What the calling agent answers to a request of OpenCode.</summary>
+/// <param name="RequestId">The request.</param>
+/// <param name="Decision"><c>once</c>, <c>reject</c>, or null for answers.</param>
+/// <param name="Answers">The answers to a question.</param>
+/// <param name="Message">The reason, for OpenCode's model.</param>
+internal sealed record AgentReply(string RequestId, string? Decision, IDictionary<string, JsonElement>? Answers, string? Message)
+{
+    /// <summary>Checks the answer against what is open, and sends it.</summary>
+    /// <param name="client">The client of the session's OpenCode.</param>
+    /// <param name="open">What waits for the calling agent in the session and its subagents.</param>
+    /// <param name="root">The session.</param>
+    /// <param name="hasPolicy">Whether the session has the user's own policy.</param>
+    /// <param name="cancellationToken">The client has given up.</param>
+    /// <returns>A sentence about what was sent.</returns>
+    public async Task<string> SendAsync(OpenCodeClient client, IEnumerable<AgentRequest> open, SessionInfo root, bool hasPolicy, CancellationToken cancellationToken)
+    {
+        if (!TaskStart.IsOurs(root))
+        {
+            throw new McpException("[user_session] This session is the user's own. Tell the user to answer in OpenCode.");
+        }
+
+        var request = open.FirstOrDefault(item => item.RequestId == RequestId)
+            ?? throw new McpException($"[request_not_found] Nothing with the ID '{RequestId}' waits for you in this session. It can be answered already. `result` shows what is open.");
+        var isRejected = Decision == PermissionReply.Values.Reject;
+        var session = client.Sessions.GetSessionClient(request.Permission?.SessionId ?? request.Form!.SessionId);
+        try
+        {
+            if (request.Permission is { } permission)
+            {
+                if (Answers is not null || (Decision != PermissionReply.Values.Once && !isRejected))
+                {
+                    throw new McpException("[invalid_arguments] This is a permission request. Pass `decision`: `once` or `reject`.");
+                }
+
+                if (!isRejected && !hasPolicy)
+                {
+                    throw new McpException("[policy_not_applicable] The user has set a stricter policy for this server, and this session was started without it. Pass `reject`, or tell the user to answer in OpenCode.");
+                }
+
+                if (!isRejected && permission.SessionId != root.Id && await IsForbiddenAsync(client, session, permission, cancellationToken).ConfigureAwait(false))
+                {
+                    throw new McpException("[forbidden_by_user] The permissions of the subagent that asks forbid this action. Pass `reject`, or tell the user to answer in OpenCode.");
+                }
+
+                await session.ReplyToPermissionAsync(RequestId, new SessionPermissionReplyRequest
+                {
+                    Decision = Decision!,
+                    // With a message OpenCode's model goes on. Without one its turn ends.
+                    Message = Message ?? (isRejected ? "The agent that gave you the task did not allow this action. Continue without it." : null),
+                }, cancellationToken: cancellationToken).ConfigureAwait(false);
+            }
+            else if (isRejected && Answers is null)
+            {
+                await session.CancelFormAsync(RequestId, new SessionFormCancelRequest { Message = Message ?? "The agent that gave you the task did not answer. Continue without an answer; make reasonable assumptions and state them." },
+                    request.Options, cancellationToken).ConfigureAwait(false);
+            }
+            else if (Decision is null && Answers is not null)
+            {
+                await session.ReplyToFormAsync(RequestId, new SessionFormReplyRequest { Answer = FormDialog.ReadAnswer(request.Form!, Answers) }, request.Options, cancellationToken).ConfigureAwait(false);
+            }
+            else
+            {
+                throw new McpException("[invalid_arguments] This is a question. Pass `answers`, or `decision`: `reject` to decline it.");
+            }
+        }
+        catch (OpenCodeApiException error) when (error.Error is PermissionNotFoundError or FormNotFoundError or FormAlreadySettledError)
+        {
+            return $"Settled before your answer, together with another request or by the user in OpenCode: {request.Text}";
+        }
+        catch (OpenCodeApiException error) when (error.Error is FormInvalidAnswerError refused)
+        {
+            throw new McpException("[invalid_answer] OpenCode did not accept the answer: " + refused.Message, error);
+        }
+
+        return $"Sent `{Decision ?? "answers"}` for: {request.Text}";
+    }
+
+    /// <summary>Compares as OpenCode does: "*" and "?" are open, and "git *" also means "git". Upper and lower case count as the same, which at most forbids more.</summary>
+    public static bool IsMatch(string pattern, string text)
+    {
+        var expression = Regex.Escape(pattern.Replace('\\', '/')).Replace("\\*", ".*", StringComparison.Ordinal).Replace("\\?", ".", StringComparison.Ordinal);
+        expression = expression.EndsWith("\\ .*", StringComparison.Ordinal) ? expression[..^4] + "( .*)?" : expression;
+        return Regex.IsMatch(text.Replace('\\', '/'), $"^{expression}$", RegexOptions.IgnoreCase | RegexOptions.Singleline | RegexOptions.CultureInvariant, TimeSpan.FromSeconds(1));
+    }
+
+    /// <summary>OpenCode puts the rules of the task before those of the subagent's own agent, and so a denial there becomes a question. The calling agent must not say yes to it.</summary>
+    private static async Task<bool> IsForbiddenAsync(OpenCodeClient client, SessionClient session, PermissionRequest request, CancellationToken cancellationToken)
+    {
+        var info = (await session.GetAsync(cancellationToken: cancellationToken).ConfigureAwait(false)).Session;
+        var listed = await client.Agents.ListAgentsAsync(new AgentListRequest { Location = new LocationSelector { Directory = info.Location.Directory } }, cancellationToken: cancellationToken).ConfigureAwait(false);
+        // Nobody knows what an agent forbids that is not in the list.
+        return listed.Agents.FirstOrDefault(item => item.Id == info.Agent) is not { } agent
+            || request.Resources.Any(resource => agent.Permissions.LastOrDefault(rule => IsMatch(rule.Action, request.Action) && IsMatch(rule.Resource, resource))?.Effect == PermissionEffect.Deny);
+    }
+}

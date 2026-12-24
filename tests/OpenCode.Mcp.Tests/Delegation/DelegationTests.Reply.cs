@@ -1,0 +1,118 @@
+using System.Text.Json.Nodes;
+using ModelContextProtocol.Protocol;
+using OpenCode.Mcp.Delegation;
+using OpenCode.Sdk.Models;
+
+namespace OpenCode.Mcp.Tests.Delegation;
+
+public sealed partial class DelegationTests
+{
+    /// <summary>The user is not there and has let the calling agent answer. It must get all that it needs for the answer, and OpenCode must go on with it.</summary>
+    [Test]
+    [Arguments("""CALL shell {"command":"echo a > a.txt","description":"x"}""", "shell: echo a > a.txt", """{"decision":"once"}""", "a.txt")]
+    [Arguments("""CALL shell {"command":"echo a > a.txt","description":"x"}""", "shell: echo a > a.txt", """{"decision":"reject","message":"Take the other way."}""", "Take the other way.")]
+    [Arguments("""CALL question {"questions":[{"question":"Which one?","header":"Choice","options":[{"label":"A","description":"a"}]}]}""", "Which one?", """{"answers":{"q0_custom":"my own"}}""", "my own")]
+    [Arguments("""CALL question {"questions":[{"question":"Which one?","header":"Choice","options":[{"label":"A","description":"a"}]}]}""", "Which one?", """{"decision":"reject","message":"Take what you like."}""", "Take what you like.")]
+    [Arguments("CALL shop_eu_order {}", "The MCP server `shop_eu` asks: How many?", """{"answers":{"count":3}}""", "ordered")]
+    public async Task Reply_Should_Answer_For_The_User(string step, string text, string answer, string expected)
+    {
+        await AddShopsAsync("orchestrator", "cautious");
+        // It has another default directory than the task.
+        using var service = await StartServiceAsync();
+        var report = await DelegateAsync(step + "\nSAY done", waitSeconds: 3600);
+        await Assert.That((string?)report["status"]).IsEqualTo("input_required").Because("the agent must not wait for itself");
+        await Assert.That(report["requests"]!.AsArray().Single()!.ToJsonString(McpJson)).Contains(text);
+
+        await ReadAsync(await ReplyAsync(report, answer));
+        await Assert.That((string?)(await WaitAsync(report))["answer"]).IsEqualTo("done");
+        await Assert.That(string.Concat(_files.Directory.GetFiles(Launch.WorkingDirectory)) + Model.Requests.Last()).Contains(expected);
+        await Assert.That(_files.Directory.GetFiles(Launch.WorkingDirectory).Length).IsEqualTo(expected == "a.txt" ? 1 : 0);
+        await EndAsync(service);
+    }
+
+    /// <summary>Only a person may allow what is marked as required, a secret must not go through a model, and the question of other work belongs to that work.</summary>
+    [Test]
+    public async Task Wait_Should_Keep_From_The_Agent_What_Is_Not_For_It()
+    {
+        await AddShopsAsync("orchestrator");
+        using var service = await StartServiceAsync();
+        using var user = await ConnectUserAsync();
+        await AskAsUserAsync(user);
+        var report = await DelegateAsync("HOLD\nSAY done", waitSeconds: 0);
+        await Model.WaitUntilHeldAsync(_guard.Token);
+        var session = user.Sessions.GetSessionClient((string)report["session_id"]!);
+        await AskForSecretFileAsync(session, isRequired: true);
+        await session.CreateFormAsync(new SessionFormCreateRequest { Title = "The password", Fields = [new FormStringField { Key = "password" }] }, cancellationToken: _guard.Token);
+        report = await WaitAsync(report, waitSeconds: 0);
+
+        await Assert.That(report["requests"]).IsNull();
+        await Assert.That(Notes(report)).Contains("Refused").And.Contains("special.env").And.Contains("Nobody could answer a question").And.DoesNotContain("shop");
+        Model.Release();
+        await EndAsync(service);
+    }
+
+    /// <summary>The calling agent must not say yes where the user has not let it, and a wrong answer must say what works.</summary>
+    [Test]
+    [Arguments("the user's", """{"decision":"once"}""", "[user_session]")]
+    [Arguments("without the policy", """{"decision":"once"}""", "[policy_not_applicable]")]
+    [Arguments("without the policy", """{"decision":"reject"}""", "Sent `reject`")]
+    [Arguments("cautious", """{"decision":"once"}""", "Sent `once`")]
+    [Arguments("cautious", """{"decision":"reject"}""", "Settled together with your answer: read: second.env")]
+    [Arguments("cautious", """{"decision":"always"}""", "`once` or `reject`")]
+    [Arguments("cautious", """{"answers":{"count":1}}""", "`once` or `reject`")]
+    [Arguments("cautious", """{"decision":"once","request_id":"per_other"}""", "[request_not_found]")]
+    [Arguments("cautious, a question", """{"decision":"once"}""", "Pass `answers`")]
+    [Arguments("cautious, a question", """{"answers":{"count":1.5}}""", "[invalid_answer]")]
+    public async Task Reply_Should_Send_Only_What_The_User_Has_Let_It(string kind, string answer, string expected)
+    {
+        Configure("{}", "orchestrator", "cautious");
+        using var service = await StartServiceAsync();
+        using var user = await ConnectUserAsync();
+        var report = await DelegateAsync("SAY first");
+        var id = kind is "cautious" or "cautious, a question" ? (string)report["session_id"]! : await AddSessionAsync(user, "other", Launch.WorkingDirectory, isOurs: kind != "the user's");
+        var session = user.Sessions.GetSessionClient(id);
+        await session.PromptAsync(new SessionPromptRequest { Text = "HOLD\nSAY done" }, cancellationToken: _guard.Token);
+        await Model.WaitUntilHeldAsync(_guard.Token);
+        var request = kind == "cautious, a question"
+            ? (await session.CreateFormAsync(new SessionFormCreateRequest { Title = "A number", Fields = [new FormIntegerField { Key = "count", Required = true }] }, cancellationToken: _guard.Token)).Form.Id
+            : (await session.CreatePermissionAsync(new SessionPermissionCreateRequest { Action = "read", Resources = ["first.env"] }, cancellationToken: _guard.Token)).Permission.Id;
+        await session.CreatePermissionAsync(new SessionPermissionCreateRequest { Action = "read", Resources = ["second.env"] }, cancellationToken: _guard.Token);
+
+        report = new JsonObject { ["session_id"] = id, ["requests"] = new JsonArray(new JsonObject { ["request_id"] = request }) };
+        await Assert.That(Text(await ReplyAsync(report, answer))).Contains(expected);
+        Model.Release();
+        await EndAsync(service);
+    }
+
+    /// <summary>Under <c>cautious</c> OpenCode asks for what the subagent's own agent forbids. The user has forbidden it, so the calling agent must not allow it.</summary>
+    [Test]
+    [Arguments("helper", "[forbidden_by_user]")]
+    [Arguments("general", "Sent `once`")]
+    public async Task Reply_Should_Not_Allow_What_The_Agent_Of_A_Subagent_Forbids(string agent, string expected)
+    {
+        Configure("""{"agents":{"helper":{"mode":"subagent","permissions":[{"action":"edit","resource":"*","effect":"deny"}]}}}""", "orchestrator", "cautious");
+        var report = await DelegateAsync($$"""CALL subagent {"agent":"{{agent}}","description":"part","prompt":"CALL write {\"path\":\"new.txt\",\"content\":\"x\"}\nSAY part"}""" + "\nSAY done");
+
+        await Assert.That(Text(await ReplyAsync(report, """{"decision":"once"}"""))).Contains(expected);
+        await ReplyAsync(report, """{"decision":"reject"}""");
+        await WaitAsync(report);
+        await Assert.That(_files.Directory.GetFiles(Launch.WorkingDirectory).Length).IsEqualTo(agent == "general" ? 1 : 0);
+    }
+
+    /// <summary>OpenCode's own comparison, so that a rule of the user means the same here.</summary>
+    [Test]
+    [Arguments("git *", "git", true)]
+    [Arguments("git *", "git push", true)]
+    [Arguments("git *", "gitk", false)]
+    [Arguments("src/?.txt", @"src\a.txt", true)]
+    [Arguments("*.env", "a.env.example", false)]
+    public async Task IsMatch_Should_Compare_As_OpenCode_Does(string pattern, string text, bool expected) => await Assert.That(AgentReply.IsMatch(pattern, text)).IsEqualTo(expected);
+
+    /// <summary>Answers the first request of a report.</summary>
+    private async Task<CallToolResult> ReplyAsync(JsonNode report, string answer)
+    {
+        var inputs = JsonNode.Parse(answer)!.AsObject();
+        inputs.TryAdd("request_id", (string?)report["requests"]![0]!["request_id"]);
+        return await CallToolAsync("reply", ["session_id", (string?)report["session_id"], .. inputs.SelectMany(static pair => new object?[] { pair.Key, pair.Value })]);
+    }
+}

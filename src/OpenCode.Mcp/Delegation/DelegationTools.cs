@@ -74,6 +74,19 @@ internal sealed class DelegationTools(OpenCodeConnection connection, ProductIden
         CancellationToken cancellationToken = default) =>
         ReportAsync(sessionId, LongestStop, server: null, cancellationToken, stops: true);
 
+    /// <summary>Answers for the user, who has allowed that with the interaction mode.</summary>
+    [McpServerTool(Name = "reply", Title = "OpenCode: answer a request", ReadOnly = false, Destructive = true, Idempotent = false, OpenWorld = true)]
+    [Description("Answer a permission request or a question that a result routed to you. Approve only what the user allowed. If unsure, reject and say what is missing. "
+        + "A permission request (`per_…`) takes `decision`; a question (`frm_…`) takes `answers`, or `decision: reject` to decline it.")]
+    public Task<SessionReport> ReplyAsync(
+        [AIParameterName("session_id"), Description("The session of the result.")] string sessionId,
+        [AIParameterName("request_id"), Description("The request's ID from the result.")] string requestId,
+        [Description("`once` allows this one action. One of: `once`, `reject`.")] string? decision = null,
+        [Description("One answer for each field of the question, by the field's name.")] IDictionary<string, JsonElement>? answers = null,
+        [Description("The reason, for OpenCode's model.")] string? message = null,
+        CancellationToken cancellationToken = default) =>
+        ReportAsync(sessionId, waitSeconds: 0, server: null, cancellationToken, reply: new AgentReply(requestId, decision, answers, message));
+
 #pragma warning restore MEAI001
 
     /// <summary>Lists what <c>delegate</c> accepts in a directory.</summary>
@@ -135,7 +148,7 @@ internal sealed class DelegationTools(OpenCodeConnection connection, ProductIden
     }
 
     private async Task<SessionReport> ReportAsync(string sessionId, int waitSeconds, McpServer? server, CancellationToken cancellationToken, bool stops = false,
-        ResultPage? page = null)
+        ResultPage? page = null, AgentReply? reply = null)
     {
         var limit = TimeSpan.FromSeconds(Math.Clamp(waitSeconds, 0, LongestWait));
         var notes = new List<string>();
@@ -167,10 +180,20 @@ internal sealed class DelegationTools(OpenCodeConnection connection, ProductIden
 
                     var requests = new OpenRequests(client, isOurs, mode, server is null ? null : new UserDialog(server, root.Session.Location.Directory), notes);
                     var work = new SessionWork(client, sessionId, requests, time);
+                    List<AgentRequest> before = [];
+                    if (reply is not null)
+                    {
+                        await work.WaitAsync(TimeSpan.Zero, cancellationToken).ConfigureAwait(false);
+                        notes.Add(await reply.SendAsync(client, requests.ForAgent, root.Session, TaskStart.HasPolicy(root.Session, policy), cancellationToken).ConfigureAwait(false));
+                        before = requests.ForAgent.FindAll(item => item.RequestId != reply.RequestId);
+                        work = new SessionWork(client, sessionId, new OpenRequests(client, isOurs, mode, dialog: null, notes), time);
+                    }
+
                     var left = limit - time.GetElapsedTime(start);
                     var ended = stops
                         ? await new SessionCancellation(client, work, TaskStart.Mark, notes).StopAsync(sessionId, left, cancellationToken).ConfigureAwait(false)
                         : await work.WaitAsync(left, cancellationToken).ConfigureAwait(false);
+                    notes.AddRange(before.Where(item => work.ForAgent.All(left => left.RequestId != item.RequestId)).Select(static item => $"Settled together with your answer: {item.Text}"));
                     var report = await SessionReport.ReadAsync(client, sessionId, work, ended, notes, time.GetUtcNow(), page, cancellationToken).ConfigureAwait(false);
                     return stops && !ended ? report with { Next = "Something still works. Call `cancel` again, or tell the user to stop it in OpenCode." } : report;
                 }).ConfigureAwait(false);

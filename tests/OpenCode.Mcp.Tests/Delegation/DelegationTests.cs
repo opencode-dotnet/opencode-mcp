@@ -149,7 +149,7 @@ public sealed partial class DelegationTests : IAsyncDisposable
         report = await WaitAsync(report);
         await Assert.That((string?)report["outcome"]).IsEqualTo("succeeded");
         await Assert.That((string?)report["answer"]).IsEqualTo("done");
-        await Assert.That(Notes(report)).Contains("Refused, and the user can allow it in OpenCode's configuration: `read` for .env").And.Contains("Nobody could answer a question").And.Contains("searching the web");
+        await Assert.That(Notes(report)).Contains("let you answer with `--interaction-mode orchestrator`: `read` for .env").And.Contains("Nobody could answer a question").And.Contains("searching the web");
         await Assert.That(string.Concat(Model.Requests)).DoesNotContain("in-the-file");
     }
 

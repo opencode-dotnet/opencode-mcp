@@ -26,6 +26,7 @@
 - `sessions` finds OpenCode sessions by title or directory: those that `delegate` has started, or with `all` also your own. Archived sessions and subagents are left out.
 - The report has the changed files, the cost with the subagents, and the rest of a long answer. `result` goes back to earlier turns.
 - You answer OpenCode's permission requests and questions in dialogs of your MCP client, also those of an MCP server that OpenCode uses. Where a client cannot show dialogs they are refused, OpenCode goes on without, and the report says what was refused. With `--interaction-mode auto` nobody is asked: what you have not forbidden is allowed once, and questions are cancelled.
+- With `--interaction-mode orchestrator` your agent answers OpenCode's permission requests and questions, with the tool `reply`. It can allow an action once, never for always, and nothing in sessions that you have started yourself.
 - With `--session-policy cautious` OpenCode asks you before it runs a shell command or changes a file, unless you have allowed that with "Always". With `read-only` every task can only read, search and ask. Your agent cannot loosen it.
 - `OpenCodeDotNet.Mcp.any`, a package that runs on the .NET 10 runtime. The SDK selects it on a machine without a native package.
 - Native packages for Alpine Linux, `OpenCodeDotNet.Mcp.linux-musl-x64` and `OpenCodeDotNet.Mcp.linux-musl-arm64`. The SDK selects them there. Before, it installed the package for other Linux systems, and the command did not start.

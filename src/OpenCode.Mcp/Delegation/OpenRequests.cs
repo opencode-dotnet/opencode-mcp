@@ -23,15 +23,20 @@ internal sealed class OpenRequests(OpenCodeClient client, bool isOurs, Interacti
     /// <summary>Gets a sentence for each request that the last look has left open.</summary>
     public ICollection<string> Open { get; } = [];
 
+    /// <summary>Gets what waits for the calling agent.</summary>
+    public List<AgentRequest> ForAgent { get; } = [];
+
+    private bool IsForAgent => isOurs && mode == InteractionMode.Orchestrator;
+
     private bool IsAuto => mode == InteractionMode.Auto;
 
     /// <summary>Says what becomes of a request that this call leaves open.</summary>
-    private string Hint => (isOurs, IsAuto) switch
+    private string Hint => (isOurs, mode) switch
     {
-        (true, true) => "`wait` settles it by the interaction mode of the user.",
-        (true, false) => "`wait` asks the user, or refuses where this client cannot show dialogs.",
-        (false, true) => "The session is the user's own, so tell the user to answer it in OpenCode.",
-        (false, false) => "The session is the user's own, so tell the user to answer it in OpenCode, or in the dialog of `wait`.",
+        (true, InteractionMode.AskUser) => "`wait` asks the user, or refuses where this client cannot show dialogs.",
+        (true, _) => "`wait` settles it by the interaction mode of the user.",
+        (false, not InteractionMode.AskUser) => "The session is the user's own, so tell the user to answer it in OpenCode.",
+        _ => "The session is the user's own, so tell the user to answer it in OpenCode, or in the dialog of `wait`.",
     };
 
     /// <summary>Settles what a session asks at the moment.</summary>
@@ -112,7 +117,7 @@ internal sealed class OpenRequests(OpenCodeClient client, bool isOurs, Interacti
             {
                 notes.Add($"{note}: {what}");
             }
-            else
+            else if (!ForAgent.Exists(request => request.RequestId == id))
             {
                 _handled[id] = $"OpenCode waits for an answer: {what}. {Hint}";
             }
@@ -126,25 +131,35 @@ internal sealed class OpenRequests(OpenCodeClient client, bool isOurs, Interacti
     /// <summary>Returns what has become of the request, or null when it stays open.</summary>
     private async Task<string?> SettleAsync(SessionClient session, PermissionRequest request, CancellationToken cancellationToken)
     {
+        // OpenCode's own `--auto` refuses a request that is marked as required, too. Only a person may allow it.
+        var isRequired = request.Metadata?.TryGetValue("required", out var required) is true && required.ValueKind == JsonValueKind.True;
+        if (IsForAgent && !isRequired)
+        {
+            ForAgent.Add(new AgentRequest(request.Id, "permission", DialogText.Show(request.Action, request.Resources), Answers: null) { Permission = request });
+            return null;
+        }
+
         if (dialog is null)
         {
             return null;
         }
 
-        var answer = !IsAuto && dialog.CanAsk ? await dialog.AskAsync(request, cancellationToken).ConfigureAwait(false) : null;
+        var answer = mode == InteractionMode.AskUser && dialog.CanAsk ? await dialog.AskAsync(request, cancellationToken).ConfigureAwait(false) : null;
         if (answer is null && !isOurs)
         {
             return null;
         }
 
-        // OpenCode's own `--auto` refuses a request that is marked as required, too.
-        var isApproved = IsAuto && !(request.Metadata?.TryGetValue("required", out var required) is true && required.ValueKind == JsonValueKind.True);
+        var isAnswered = answer is not null;
+        var isApproved = IsAuto && !isRequired;
         answer ??= isApproved ? new SessionPermissionReplyRequest { Decision = PermissionReply.Once } : new SessionPermissionReplyRequest { Decision = PermissionReply.Reject, Message = Refusal };
         await session.ReplyToPermissionAsync(request.Id, answer, cancellationToken: cancellationToken).ConfigureAwait(false);
         return (isApproved, answer.Decision == PermissionReply.Reject) switch
         {
             (true, _) => "Approved without asking, by the interaction mode of the user",
-            (_, true) => "Refused, and the user can allow it in OpenCode's configuration",
+            (_, true) when isAnswered => "Refused by the user",
+            (_, true) when mode != InteractionMode.AskUser => "Refused, because only a person may allow it",
+            (_, true) => "Refused, because nobody answered. The user can allow it in OpenCode's configuration, or let you answer with `--interaction-mode orchestrator`",
             _ => "Allowed by the user",
         };
     }
@@ -152,6 +167,13 @@ internal sealed class OpenRequests(OpenCodeClient client, bool isOurs, Interacti
     /// <summary>Returns what has become of the question, or null when it stays open.</summary>
     private async Task<string?> SettleAsync(SessionClient session, FormInfo form, OpenCodeRequestOptions? options, CancellationToken cancellationToken)
     {
+        if (IsForAgent && FormDialog.Create(form) is { } fields)
+        {
+            var name = FormDialog.ReadText(form.Metadata, "server") is { } server ? $"The MCP server `{DialogText.Show(server, 60)}` asks: " : "";
+            ForAgent.Add(new AgentRequest(form.Id, "question", name + DialogText.Show(FormDialog.ReadText(form.Metadata, "message") ?? form.Title), fields) { Form = form, Options = options });
+            return null;
+        }
+
         if (dialog is null)
         {
             return null;
@@ -160,7 +182,7 @@ internal sealed class OpenRequests(OpenCodeClient client, bool isOurs, Interacti
         string? reason = null;
         var given = new List<string>();
         // A client can answer by itself, and then the same wrong answer would come for ever.
-        while (!IsAuto && given.Count < 3 && given.Distinct(StringComparer.Ordinal).Count() == given.Count && dialog.CanAsk && FormDialog.Create(form) is { } schema && await dialog.AskAsync(form, schema, reason, cancellationToken).ConfigureAwait(false) is { } answer)
+        while (mode == InteractionMode.AskUser && given.Count < 3 && given.Distinct(StringComparer.Ordinal).Count() == given.Count && dialog.CanAsk && FormDialog.Create(form) is { } schema && await dialog.AskAsync(form, schema, reason, cancellationToken).ConfigureAwait(false) is { } answer)
         {
             if (answer.Count == 0)
             {
