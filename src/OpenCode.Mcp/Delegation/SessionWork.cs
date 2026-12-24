@@ -116,7 +116,8 @@ internal sealed class SessionWork(OpenCodeClient client, string sessionId, OpenR
         {
             if (await FindAsync(id, cancellationToken).ConfigureAwait(false) is { } session)
             {
-                await requests.SettleServersAsync(session.Location.Directory, async server => scripts.Contains(id) || await IsCallingAsync(session, server, cancellationToken).ConfigureAwait(false), cancellationToken).ConfigureAwait(false);
+                await UnlessGoneAsync(id, () => requests.SettleServersAsync(session.Location.Directory,
+                    async server => scripts.Contains(id) || await IsCallingAsync(session, server, cancellationToken).ConfigureAwait(false), cancellationToken)).ConfigureAwait(false);
             }
         }
 

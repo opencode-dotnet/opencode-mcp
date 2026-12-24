@@ -120,40 +120,42 @@ public sealed partial class DelegationTests
         using var service = await StartServiceAsync();
         using var user = await ConnectUserAsync();
         AnswerWith("accept", """{"count":3}""");
-        var location = new FormListRequest { Location = new LocationSelector { Directory = Launch.WorkingDirectory } };
-        async Task<int> CountOpenAsync() => (await user.Forms.ListFormsAsync(location, cancellationToken: _guard.Token)).Forms.Count;
-        async Task AskAsUserAsync()
-        {
-            var created = await user.Sessions.CreateSessionAsync(new SessionCreateRequest { Location = new LocationPublicRef { Directory = Launch.WorkingDirectory } }, cancellationToken: _guard.Token);
-            await user.Sessions.GetSessionClient(created.Session.Id).PromptAsync(new SessionPromptRequest { Text = "CALL execute {\"code\":\"return await tools.shop.order({})\"}\nSAY done" }, cancellationToken: _guard.Token);
-            while (await CountOpenAsync() == 0)
-            {
-                await Task.Yield();
-            }
-        }
-
         if (dialogsBeforeUserAsks == 0)
         {
-            await AskAsUserAsync();
+            await AskAsUserAsync(user);
         }
 
         var work = DelegateAsync(step + "\nSAY done");
         if (dialogsBeforeUserAsks == 1)
         {
-            while (_dialogs.Count == 0 || await CountOpenAsync() > 0)
+            while (_dialogs.Count == 0 || await CountOpenAsync(user) > 0)
             {
                 await Task.Yield();
             }
 
-            await AskAsUserAsync();
+            await AskAsUserAsync(user);
         }
 
         var report = await work;
         await Assert.That((string?)report["answer"]).IsEqualTo("done");
         await Assert.That(string.Concat(_dialogs.Select(static dialog => dialog.Message))).IsEqualTo($"The MCP server `{server}` in OpenCode asks\n\nHow many?");
-        await Assert.That(await CountOpenAsync()).IsEqualTo(dialogsBeforeUserAsks is null ? 0 : 1).Because("the user's own question must stay open");
+        await Assert.That(await CountOpenAsync(user)).IsEqualTo(dialogsBeforeUserAsks is null ? 0 : 1).Because("the user's own question must stay open");
         await Assert.That(Model.Requests.Last()).Contains("ordered").And.Contains("count").And.Contains("3");
 
+        await EndAsync(service);
+    }
+
+    /// <summary>The session waits for the user, so <c>result</c> must name the question, and not the one of the user's other session in the same directory.</summary>
+    [Test]
+    public async Task Result_Should_Name_The_Open_Question_Of_An_Mcp_Server()
+    {
+        await AddShopsAsync();
+        using var service = await StartServiceAsync();
+        using var user = await ConnectUserAsync();
+        await AskAsUserAsync(user);
+        var report = await ReadUntilAsync(new JsonObject { ["session_id"] = await AskAsUserAsync(user, "CALL shop_eu_order {}") }, "notes");
+
+        await Assert.That(Notes(report)).IsEqualTo("OpenCode waits for an answer: shop_eu is requesting input. The session is the user's own, so tell the user to answer it in OpenCode, or in the dialog of `wait`.");
         await EndAsync(service);
     }
 
@@ -181,6 +183,23 @@ public sealed partial class DelegationTests
         await Assert.That((string?)(await work)["answer"]).IsEqualTo("done");
         await Assert.That(_dialogs.Count).IsEqualTo(1);
         await EndAsync(service);
+    }
+
+    private async Task<int> CountOpenAsync(OpenCodeClient user) =>
+        (await user.Forms.ListFormsAsync(new FormListRequest { Location = new LocationSelector { Directory = Launch.WorkingDirectory } }, cancellationToken: _guard.Token)).Forms.Count;
+
+    /// <summary>Lets a session of the user's own ask something, and returns its id.</summary>
+    private async Task<string> AskAsUserAsync(OpenCodeClient user, string step = "CALL execute {\"code\":\"return await tools.shop.order({})\"}")
+    {
+        var before = await CountOpenAsync(user);
+        var created = await user.Sessions.CreateSessionAsync(new SessionCreateRequest { Location = new LocationPublicRef { Directory = Launch.WorkingDirectory } }, cancellationToken: _guard.Token);
+        await user.Sessions.GetSessionClient(created.Session.Id).PromptAsync(new SessionPromptRequest { Text = step + "\nSAY done" }, cancellationToken: _guard.Token);
+        while (await CountOpenAsync(user) == before)
+        {
+            await Task.Yield();
+        }
+
+        return created.Session.Id;
     }
 
     /// <summary>Adds two MCP servers that ask "How many?" in every call. OpenCode's scripts call "shop", and its model calls "shop_eu" directly.</summary>

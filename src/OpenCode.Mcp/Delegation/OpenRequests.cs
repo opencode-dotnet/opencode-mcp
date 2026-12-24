@@ -71,13 +71,20 @@ internal sealed class OpenRequests(OpenCodeClient client, bool isOurs, Interacti
     {
         var location = new LocationSelector { Directory = directory };
         var forms = (await client.Forms.ListFormsAsync(new FormListRequest { Location = location }, cancellationToken: cancellationToken).ConfigureAwait(false)).Forms;
-        foreach (var form in forms.Where(form => form.SessionId == "global" && !_handled.ContainsKey(form.Id)))
+        foreach (var form in forms.Where(static form => form.SessionId == "global"))
         {
             if (FormDialog.ReadText(form.Metadata, "server") is { } server && await isOfTask(server).ConfigureAwait(false))
             {
-                _handled[form.Id] = null;
-                await HandleAsync(form.Id, DialogText.Show(form.Title, 200),
-                    () => SettleAsync(client.Sessions.GetSessionClient(form.SessionId), form, new OpenCodeRequestOptions { Location = location }, cancellationToken)).ConfigureAwait(false);
+                if (_handled.TryAdd(form.Id, null))
+                {
+                    await HandleAsync(form.Id, DialogText.Show(form.Title, 200),
+                        () => SettleAsync(client.Sessions.GetSessionClient(form.SessionId), form, new OpenCodeRequestOptions { Location = location }, cancellationToken)).ConfigureAwait(false);
+                }
+
+                if (_handled[form.Id] is { } open && !Open.Contains(open))
+                {
+                    Open.Add(open);
+                }
             }
         }
     }
