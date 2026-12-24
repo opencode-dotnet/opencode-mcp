@@ -1,3 +1,4 @@
+using System.Text.Json;
 using OpenCode.Sdk;
 using OpenCode.Sdk.Models;
 
@@ -85,6 +86,8 @@ internal sealed class SessionWork(OpenCodeClient client, string sessionId, OpenR
     /// <summary>Reads in the order in which work moves: from a job into an inbox, and from there into a turn.</summary>
     private async Task LookAsync(CancellationToken cancellationToken)
     {
+        // It can have moved to another directory since the last look. Its subagents are read again below.
+        _sessions.Remove(sessionId);
 #pragma warning disable OPENCODE001 // The SDK marks the list of background jobs as experimental, and nothing else has them.
         var listed = await client.Experimental.ListJobsAsync(new ExperimentalJobListRequest { SessionId = sessionId, Descendants = true },
             cancellationToken: cancellationToken).ConfigureAwait(false);
@@ -113,7 +116,7 @@ internal sealed class SessionWork(OpenCodeClient client, string sessionId, OpenR
         {
             if (await FindAsync(id, cancellationToken).ConfigureAwait(false) is { } session)
             {
-                await requests.SettleServersAsync(session.Location.Directory, async server => scripts.Contains(id) || await IsCallingAsync(id, server, cancellationToken).ConfigureAwait(false), cancellationToken).ConfigureAwait(false);
+                await requests.SettleServersAsync(session.Location.Directory, async server => scripts.Contains(id) || await IsCallingAsync(session, server, cancellationToken).ConfigureAwait(false), cancellationToken).ConfigureAwait(false);
             }
         }
 
@@ -126,18 +129,28 @@ internal sealed class SessionWork(OpenCodeClient client, string sessionId, OpenR
         HasTurn |= _onlyInboxSince is { } since && time.GetElapsedTime(since) < InboxLimit;
     }
 
-    /// <summary>
-    /// OpenCode names the MCP server and the directory of a question, but not the call. So a session of the task must be calling a tool of that server at this moment,
-    /// or run a script, which can call every server.
-    /// </summary>
-    private async Task<bool> IsCallingAsync(string id, string server, CancellationToken cancellationToken)
+    /// <summary>OpenCode names the MCP server and the directory of a question, but not the call. So a session of the task must be calling a tool of that server at this moment.</summary>
+    private async Task<bool> IsCallingAsync(SessionInfo session, string server, CancellationToken cancellationToken)
     {
-        var prefix = string.Concat(server.Select(static letter => char.IsAsciiLetterOrDigit(letter) || letter is '_' or '-' ? letter : '_')) + "_";
         // The running call is in the newest answer, and only a few messages can follow it.
-        var newest = await client.Sessions.GetSessionClient(id).ListMessagesAsync(new SessionMessageListRequest { Limit = 10 }, cancellationToken: cancellationToken).ConfigureAwait(false);
+        var newest = await client.Sessions.GetSessionClient(session.Id).ListMessagesAsync(new SessionMessageListRequest { Limit = 10 }, cancellationToken: cancellationToken).ConfigureAwait(false);
+        // "shop_eu_order" begins like a tool of "shop" too, so the longest name of a server counts.
+        var servers = await client.McpServers.ListMcpServersAsync(new McpListRequest { Location = new LocationSelector { Directory = session.Location.Directory } }, cancellationToken: cancellationToken).ConfigureAwait(false);
+        var others = servers.McpServers.Select(static other => Plain(other.Name)).Where(other => other.Length > Plain(server).Length).ToArray();
         return newest.Messages.OfType<SessionMessageAssistant>().SelectMany(static message => message.Content).OfType<SessionMessageAssistantTool>()
-            .Any(tool => tool.State is SessionMessageToolStateRunning && (tool.Name == "execute" || tool.Name.StartsWith(prefix, StringComparison.Ordinal)));
+            .Where(static tool => tool.State is SessionMessageToolStateRunning).SelectMany(ListRunning)
+            .Any(name => name.StartsWith(Plain(server) + ".", StringComparison.Ordinal)
+                || (name.StartsWith(Plain(server) + "_", StringComparison.Ordinal) && !others.Any(other => name.StartsWith(other + "_", StringComparison.Ordinal))));
     }
+
+    /// <summary>Lists the tool itself, for example "shop_order", and for a script the calls that it has open, for example "shop.order".</summary>
+    private static IEnumerable<string> ListRunning(SessionMessageAssistantTool tool) =>
+        tool is { Name: "execute", State: SessionMessageToolStateRunning state } && state.Metadata.TryGetValue("toolCalls", out var calls) && calls.ValueKind == JsonValueKind.Array
+            ? calls.EnumerateArray().Where(static call => call.GetProperty("status").ValueEquals("running")).Select(static call => call.GetProperty("tool").ToString())
+            : [tool.Name];
+
+    /// <summary>OpenCode writes the name of a server so in the names of its tools.</summary>
+    private static string Plain(string name) => string.Concat(name.Select(static letter => char.IsAsciiLetterOrDigit(letter) || letter is '_' or '-' ? letter : '_'));
 
     /// <summary>
     /// A shell that runs is in OpenCode's list of shells, and a subagent that runs is active. The other kinds of jobs give no sign, so they
