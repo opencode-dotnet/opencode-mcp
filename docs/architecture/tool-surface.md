@@ -23,7 +23,7 @@ The approved design is the list, and only the maintainer takes a row out. The ma
 
 | Step | Tool | What is missing |
 |---|---|---|
-| **1. Several tasks, and long goals** | `delegate` | `isolation`, with a note about a second task in the same directory; `command`; the same session again after a client gave up on the call |
+| **1. Several tasks, and long goals** | `delegate` | `isolation`, with a note about a second task in the same directory; `command` |
 | | `result`, `catalog` | The state of a goal; the commands |
 | **2. Around it** | All | The URL and password of another OpenCode, the tools over HTTP, progress messages |
 | | `delegate`, `wait` | The dialogs over HTTP. That server keeps nothing between two calls, so they need a protected state |

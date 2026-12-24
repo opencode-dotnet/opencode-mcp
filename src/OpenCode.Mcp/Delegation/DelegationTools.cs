@@ -16,8 +16,9 @@ namespace OpenCode.Mcp.Delegation;
 /// <param name="identity">The name and version for our mark on a session.</param>
 /// <param name="mode">Who answers OpenCode.</param>
 /// <param name="policy">What the sessions can do at most.</param>
+/// <param name="lost">The calls that the client has given up.</param>
 /// <param name="time">Measures the waiting.</param>
-internal sealed class DelegationTools(OpenCodeConnection connection, ProductIdentity identity, InteractionMode mode, SessionPolicy policy, TimeProvider time)
+internal sealed class DelegationTools(OpenCodeConnection connection, ProductIdentity identity, InteractionMode mode, SessionPolicy policy, LostCalls lost, TimeProvider time)
 {
     private const int LongestWait = 3600;
     private const int LongestStop = 10;
@@ -42,9 +43,7 @@ internal sealed class DelegationTools(OpenCodeConnection connection, ProductIden
         [AIParameterName("wait_seconds"), Description("How long to wait for the answer, at most 3600.")] int waitSeconds = 60,
         CancellationToken cancellationToken = default) =>
         whenBusy is not ("queue" or "steer" or "restart") ? throw new McpException($"[invalid_arguments] `when_busy` is `queue`, `steer` or `restart`, not '{whenBusy}'.")
-            : RunAsync(prompt, (start, token) => sessionId is null
-                ? start.CreateAsync(directory, agent, model, readOnly, token)
-                : start.ContinueAsync(sessionId, directory, agent, model, readOnly, whenBusy == "restart", token), sessionId, whenBusy, server, waitSeconds, cancellationToken);
+            : RunAsync(new DelegateCall(prompt, directory, sessionId, agent, model, readOnly, whenBusy), server, waitSeconds, cancellationToken);
 
     /// <summary>Waits for a session that a call has left running.</summary>
     [McpServerTool(Name = "wait", Title = "OpenCode: wait for a session", ReadOnly = false, Destructive = false, Idempotent = true, OpenWorld = false)]
@@ -125,30 +124,51 @@ internal sealed class DelegationTools(OpenCodeConnection connection, ProductIden
         return await UseAsync(client, sessionId: null, () => new SessionSearch(client).FindAsync(query, directory, all, cursor, cancellationToken)).ConfigureAwait(false);
     }
 
-    private async Task<SessionReport> RunAsync(string prompt, Func<TaskStart, CancellationToken, Task<string>> prepare, string? knownId, string whenBusy, McpServer server, int waitSeconds, CancellationToken cancellationToken)
+    private async Task<SessionReport> RunAsync(DelegateCall call, McpServer server, int waitSeconds, CancellationToken cancellationToken)
+    {
+        var notes = new List<string>();
+        var id = lost.Take(call);
+        if (id is null)
+        {
+            // A client that gives up now must not leave a session that nobody knows.
+            id = await SendAsync(call, notes, CancellationToken.None).ConfigureAwait(false);
+        }
+        else
+        {
+            notes.Add("The same call was given up before it had an answer, and this is its session. To do the task anew, call `delegate` again with the same inputs.");
+        }
+
+        await using var givenUp = cancellationToken.Register(() => lost.Add(call, id)).ConfigureAwait(false);
+        return await ReportAsync(id, waitSeconds, server, cancellationToken, said: notes).ConfigureAwait(false);
+    }
+
+    /// <summary>Sends the task to a new session or to the one of the call, and returns its ID.</summary>
+    private async Task<string> SendAsync(DelegateCall call, List<string> notes, CancellationToken cancellationToken)
     {
         var client = await connection.GetAsync(cancellationToken).ConfigureAwait(false);
         var mark = new Dictionary<string, JsonElement>(StringComparer.Ordinal)
         {
             [TaskStart.Mark] = JsonElement.Parse($$"""{"created_by":"{{identity.Name}}","version":"{{identity.Version}}"}"""),
         };
-        var notes = new List<string>();
-        var id = await UseAsync(client, knownId, () => prepare(new TaskStart(client, policy, mark, time, notes), cancellationToken)).ConfigureAwait(false);
+        var start = new TaskStart(client, policy, mark, time, notes);
+        var id = await UseAsync(client, call.SessionId, () => call.SessionId is null
+            ? start.CreateAsync(call.Directory, call.Agent, call.Model, call.ReadOnly, cancellationToken)
+            : start.ContinueAsync(call.SessionId, call.Directory, call.Agent, call.Model, call.ReadOnly, call.WhenBusy == "restart", cancellationToken)).ConfigureAwait(false);
         var session = client.Sessions.GetSessionClient(id);
         try
         {
             // Queued by default, because a prompt that joins a running turn shares one answer with it. After a stop it must run before the prompts that wait already.
-            var request = new SessionPromptRequest { Text = prompt, Metadata = mark, Delivery = new(whenBusy == "queue" ? SessionInboxDelivery.Queue : SessionInboxDelivery.Steer) };
+            var request = new SessionPromptRequest { Text = call.Prompt, Metadata = mark, Delivery = new(call.WhenBusy == "queue" ? SessionInboxDelivery.Queue : SessionInboxDelivery.Steer) };
             await UseAsync(client, id, () => session.PromptAsync(request, cancellationToken: cancellationToken)).ConfigureAwait(false);
         }
-        catch (McpException error) when (knownId is null && error.InnerException is OpenCodeApiException { Error: LocationNotFoundError })
+        catch (McpException error) when (call.SessionId is null && error.InnerException is OpenCodeApiException { Error: LocationNotFoundError })
         {
             // OpenCode creates a session in a directory that does not exist and says so only now.
             await UseAsync(client, id, () => session.RemoveAsync(cancellationToken: cancellationToken)).ConfigureAwait(false);
             throw;
         }
 
-        return await ReportAsync(id, waitSeconds, server, cancellationToken, said: notes).ConfigureAwait(false);
+        return id;
     }
 
     private async Task<SessionReport> ReportAsync(string sessionId, int waitSeconds, McpServer? server, CancellationToken cancellationToken, bool stops = false,
@@ -177,6 +197,11 @@ internal sealed class DelegationTools(OpenCodeConnection connection, ProductIden
                 {
                     var root = await client.Sessions.GetSessionClient(sessionId).GetAsync(cancellationToken: cancellationToken).ConfigureAwait(false);
                     var isOurs = TaskStart.IsOurs(root.Session);
+                    if (stops)
+                    {
+                        lost.Forget(sessionId);
+                    }
+
                     if (stops && !isOurs)
                     {
                         notes.Add("The session is the user's own, not one that `delegate` has started.");

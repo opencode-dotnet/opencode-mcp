@@ -81,6 +81,7 @@ public static class McpApp
             builder.Services.Add(new ServiceDescriptor(typeof(InteractionMode), interactionMode));
             builder.Services.Add(new ServiceDescriptor(typeof(SessionPolicy), sessionPolicy));
             builder.Services.AddSingleton<OpenCodeConnection>();
+            builder.Services.AddSingleton<LostCalls>();
             builder.Services.TryAddSingleton(TimeProvider.System);
         }
         else

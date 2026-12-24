@@ -167,6 +167,7 @@ answer. A longer task returns `running` after a minute, and the agent goes on wi
 - **Go on in the same session.** "Ask OpenCode to add a test for that" continues where the last task ended, also with another agent or model.
   `catalog` lists the ones that work in your project.
 - **"Tell OpenCode to use the other library", while a turn is running.** Your agent can add that to the turn, or stop the turn and send it then. Otherwise it waits until the turn has ended.
+- **Your client gave up on a call?** When your agent repeats it within ten minutes with the same inputs (only `wait_seconds` may differ), it gets the session that was started, and the task does not run twice. `opencode-mcp` must still be running. After `cancel` the task starts anew.
 - **"Continue what OpenCode did yesterday on the login test."** `sessions` finds a session by its title or its directory. Your own sessions show only when your agent asks for all.
 - **"Only look, change nothing"** makes a session in which OpenCode can read and search and nothing else: no edits, no shell, no
   subagents. What you have forbidden OpenCode to read stays forbidden. Two limits: it can read other secrets in the project, and
