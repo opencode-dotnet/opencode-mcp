@@ -125,6 +125,8 @@ jobs:
         if: runner.os == 'Linux'
         shell: bash
         run: |
+          # Before the pipe, because the server would lose its input while a slow machine still loads the image.
+          docker pull --quiet ubuntu:22.04
           answer=$({ echo "$REQUEST"; sleep 10; } | docker run --rm -i --network none -v "$(dirname "$OPENCODE_MCP_TEST_EXECUTABLE"):/server:ro" ubuntu:22.04 /server/OpenCode.Mcp)
           [[ $answer == *'"bootstrap_ping"'* ]] || { echo "Unexpected answer: $answer"; exit 1; }
       - name: Make the archive
