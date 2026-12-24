@@ -40,14 +40,14 @@ internal sealed record AgentReply(string RequestId, string? Decision, IDictionar
                     throw new McpException("[invalid_arguments] This is a permission request. Pass `decision`: `once` or `reject`.");
                 }
 
-                if (!isRejected && request.IsCut)
-                {
-                    throw new McpException("[request_too_long] You have not seen all of this request, so you cannot allow it. Pass `reject`, and OpenCode can do it in smaller steps, or tell the user to answer in OpenCode.");
-                }
-
                 if (!isRejected && !hasPolicy)
                 {
                     throw new McpException("[policy_not_applicable] The user has set a stricter policy for this server, and this session was started without it. Pass `reject`, or tell the user to answer in OpenCode.");
+                }
+
+                if (!isRejected && request.IsCut)
+                {
+                    throw new McpException("[request_not_shown] You have not seen all of this request, so you cannot allow it. Pass `reject`, and OpenCode can do it in smaller steps, or tell the user to answer in OpenCode.");
                 }
 
                 if (!isRejected && permission.SessionId != root.Id && await IsForbiddenAsync(client, session, permission, cancellationToken).ConfigureAwait(false))
@@ -55,7 +55,7 @@ internal sealed record AgentReply(string RequestId, string? Decision, IDictionar
                     throw new McpException("[forbidden_by_user] The permissions of the subagent that asks forbid this action. Pass `reject`, or tell the user to answer in OpenCode.");
                 }
 
-                var refusal = request.IsCut ? "The agent that gave you the task cannot check so much at once. Do it in smaller steps, for example a long file in parts."
+                var refusal = request.IsCut ? "The agent that gave you the task cannot check all of this. Do it in smaller steps, for example a long file in parts, and call a tool directly and not from a script."
                     : "The agent that gave you the task did not allow this action. Continue without it.";
                 await session.ReplyToPermissionAsync(RequestId, new SessionPermissionReplyRequest
                 {

@@ -136,7 +136,8 @@ internal sealed class OpenRequests(OpenCodeClient client, bool isOurs, Interacti
         var isRequired = request.Metadata?.TryGetValue("required", out var required) is true && required.ValueKind == JsonValueKind.True;
         if (IsForAgent && !isRequired)
         {
-            ForAgent.Add(AgentRequest.Create(request));
+            var message = request.Source is { } source ? (await session.GetMessageAsync(source.MessageId, cancellationToken: cancellationToken).ConfigureAwait(false)).Message as SessionMessageAssistant : null;
+            ForAgent.Add(AgentRequest.Create(request, message?.Content.OfType<SessionMessageAssistantTool>().FirstOrDefault(call => call.Id == request.Source?.Id)));
             return null;
         }
 

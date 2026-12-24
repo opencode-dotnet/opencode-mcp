@@ -32,21 +32,34 @@ internal sealed record AgentRequest(string RequestId, string Kind, string Text, 
     [JsonIgnore]
     public OpenCodeRequestOptions? Options { get; init; }
 
-    /// <summary>Shows a permission request with each part of a command and with the change of a file. The calling agent reads a result and no window, and cannot look into OpenCode.</summary>
-    public static AgentRequest Create(PermissionRequest request)
+    /// <summary>Shows everything that a permission request allows. The calling agent reads a result and no window, and cannot look into OpenCode.</summary>
+    /// <param name="request">The request. Its short names leave out the directory of a command, the task of a subagent, and what a tool of an MCP server gets.</param>
+    /// <param name="call">The tool call that has asked, or null when OpenCode does not have it.</param>
+    public static AgentRequest Create(PermissionRequest request, SessionMessageAssistantTool? call)
     {
         static string ShowAll(string text) => DialogText.Show(text, int.MaxValue);
         var text = $"{ShowAll(request.Action)}:{string.Concat(request.Resources.Select(resource => (request.Resources.Count == 1 ? " " : "\n- ") + ShowAll(resource)))}";
-        var isKnown = true;
+        var input = (request.Metadata, call) switch
+        {
+            ({ } metadata, _) when metadata.ContainsKey("input") => metadata,
+            // A script asks for all of its calls, and OpenCode shortens what it keeps of them.
+            (_, { Name: not "execute", State: SessionMessageToolStateRunning running }) => running.Input,
+            _ => null,
+        };
+        var isKnown = input is not null;
         if (request.Action == "edit")
         {
             JsonElement files = default;
             isKnown = request.Metadata?.TryGetValue("files", out files) is true && files.ValueKind == JsonValueKind.Array
                 && files.EnumerateArray().All(static file => file.TryGetProperty("patch", out _) && !file.TryGetProperty("more", out _)); // It marks a list that OpenCode has not finished.
-            text += isKnown ? string.Concat(files.EnumerateArray().SelectMany(static file => $"\n{file.GetProperty("patch")}".Split('\n')).Select(static line => "\n" + ShowAll(line)))
-                : "\n[CUT: OpenCode does not say what changes]";
+            text += isKnown ? string.Concat(files.EnumerateArray().SelectMany(static file => $"\n{file.GetProperty("file")} ({file.GetProperty("status")})\n{file.GetProperty("patch")}".Split('\n')).Select(static line => "\n" + ShowAll(line))) : "";
+        }
+        else if (input is not null)
+        {
+            text += string.Concat(input.Select(static pair => "\n" + ShowAll($"{pair.Key}: {pair.Value}")));
         }
 
+        text += isKnown ? "" : "\n[CUT: OpenCode does not say more about this request]";
         return new AgentRequest(request.Id, "permission", DialogText.Cut(text, LongestText), Answers: null) { Permission = request, IsCut = !isKnown || text.Length > LongestText };
     }
 }
