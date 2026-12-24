@@ -23,7 +23,10 @@ public sealed partial class DelegationTests
         await Assert.That(_files.Path.GetFileName(place)).IsEqualTo("shop").Because("the task works in the same folder of the worktree");
         await Assert.That((string?)report["next"]).Contains($"The work is in `{place}`, not in `{shop}`").And.Contains("git merge");
 
-        var second = await ReadAsync(await CallToolAsync("delegate", "prompt", "SAY second", "directory", shop, "session_id", (string?)report["session_id"], "isolation", "worktree"));
+        var second = await ReadAsync(await CallToolAsync("delegate", "prompt", "HOLD\nSAY second", "directory", shop, "session_id", (string?)report["session_id"], "isolation", "worktree", "wait_seconds", 0));
+        await Assert.That((string?)second["next"]).Contains($"The work is in `{place}`").And.DoesNotContain("git merge").Because("nobody should merge while it works");
+        Model.Release();
+        second = await WaitAsync(second);
         await Assert.That((string?)second["answer"]).IsEqualTo("second").Because("the models repeat both inputs");
         await Assert.That((await ReadAsync(await CallToolAsync("sessions", "directory", shop)))["sessions"]!.AsArray().Count).IsEqualTo(1);
     }

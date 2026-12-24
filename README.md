@@ -170,7 +170,7 @@ answer. A longer task returns `running` after a minute, and the agent goes on wi
 - **Your client gave up on a call?** When your agent repeats it within ten minutes with the same inputs (only `wait_seconds` may differ), it gets the session that was started, and the task does not run twice. `opencode-mcp` must still be running. After `cancel` the task starts anew.
 - **"Let OpenCode do these three things at the same time."** Each task can get a Git worktree of its own. It starts at your last commit, without your uncommitted changes. The report says where the work is and how to merge it. What you have
   forbidden holds there too: a worktree is refused when OpenCode has other agents, permissions, policies, plugins or switched-off MCP servers there. Commit them, or put them into OpenCode's own configuration.
-  Two things do not show, and there the worktree can have the older ones: a changed plugin outside of `.opencode/plugin`, and a changed file that a plugin loads.
+  Three things do not show, and there the worktree can have the older ones: a changed plugin outside of `.opencode/plugin`, a changed file that a plugin loads, and an MCP server that you have defined in another way.
 - **"Continue what OpenCode did yesterday on the login test."** `sessions` finds a session by its title or its directory. Your own sessions show only when your agent asks for all.
 - **"Only look, change nothing"** makes a session in which OpenCode can read and search and nothing else: no edits, no shell, no
   subagents. What you have forbidden OpenCode to read stays forbidden. Two limits: it can read other secrets in the project, and

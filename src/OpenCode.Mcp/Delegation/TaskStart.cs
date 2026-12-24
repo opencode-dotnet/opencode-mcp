@@ -108,9 +108,8 @@ internal sealed partial class TaskStart(OpenCodeClient client, SessionPolicy pol
     /// <summary>Two tasks can get in each other's way in one directory. Only the calling model knows whether they do.</summary>
     private async Task NameOthersAsync(string directory, string? isolation, CancellationToken cancellationToken)
     {
-        if (isolation is null)
+        if (isolation is null && (await client.Sessions.GetActiveAsync(cancellationToken: cancellationToken).ConfigureAwait(false)).Active is { Count: > 0 } active)
         {
-            var active = (await client.Sessions.GetActiveAsync(cancellationToken: cancellationToken).ConfigureAwait(false)).Active;
             var newest = await client.Sessions.ListSessionsAsync(new SessionListRequest { ParentId = SessionParentFilter.RootOnly, Limit = 50 }, cancellationToken: cancellationToken).ConfigureAwait(false);
             foreach (var other in newest.Sessions.Where(other => active.ContainsKey(other.Id) && IsOurs(other) && !IsReadOnly(other) && IsSamePath(other.Location.Directory, directory)))
             {

@@ -74,8 +74,9 @@ internal sealed record SessionReport(string SessionId, string Directory, string 
 
         if (TaskWorktree.IsIsolated(info))
         {
-            var home = TaskWorktree.GetHome(info);
-            report = report with { Next = $"{report.Next} The work is in `{info.Location.Directory}`, not in `{home}`. It began at the last commit, without uncommitted changes. Show the user what has changed. Only when the user wants to keep it: commit in the first directory, and run `git merge <new commit>` in the second." };
+            var next = $"{report.Next} The work is in `{info.Location.Directory}`, not in `{TaskWorktree.GetHome(info)}`.";
+            // While something works, nobody should merge.
+            report = report with { Next = ended ? next + " It began at the last commit, without uncommitted changes. Show the user what has changed. Only when the user wants to keep it: commit in the first directory, and run `git merge <new commit>` in the second." : next };
         }
 
         report = report with { Changes = await ReadChangesAsync(session, promptId, all, cancellationToken).ConfigureAwait(false) };
