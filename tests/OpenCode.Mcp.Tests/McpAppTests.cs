@@ -69,12 +69,13 @@ public sealed class McpAppTests
 
     /// <summary>Each transport offers exactly the tools that work over it, and the connectivity probe has its safety metadata.</summary>
     [Test]
-    [Arguments(McpTransport.Stdio, new[] { "bootstrap_ping", "cancel", "catalog", "delegate", "result", "sessions", "wait" })]
-    [Arguments(McpTransport.Http, new[] { "bootstrap_ping" })]
-    public async Task Configure_Should_Register_Only_The_Tools_That_Work_When_Transport_Is_Selected(McpTransport mode, string[] expected)
+    [Arguments(McpTransport.Stdio, InteractionMode.AskUser, new[] { "bootstrap_ping", "cancel", "catalog", "delegate", "result", "sessions", "wait" })]
+    [Arguments(McpTransport.Stdio, InteractionMode.Orchestrator, new[] { "bootstrap_ping", "cancel", "catalog", "delegate", "reply", "result", "sessions", "wait" })]
+    [Arguments(McpTransport.Http, InteractionMode.AskUser, new[] { "bootstrap_ping" })]
+    public async Task Configure_Should_Register_Only_The_Tools_That_Work_When_Transport_Is_Selected(McpTransport mode, InteractionMode interaction, string[] expected)
     {
         var builder = new McpHostBuilder().Build();
-        McpApp.Configure(builder, mode);
+        McpApp.Configure(builder, mode, interactionMode: interaction);
         using var services = builder.Services.BuildServiceProvider();
         var options = services.GetRequiredService<IOptions<McpServerOptions>>().Value;
         var tools = options.ToolCollection;

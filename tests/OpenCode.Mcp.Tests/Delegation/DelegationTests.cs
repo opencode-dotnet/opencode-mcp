@@ -149,7 +149,7 @@ public sealed partial class DelegationTests : IAsyncDisposable
         report = await WaitAsync(report);
         await Assert.That((string?)report["outcome"]).IsEqualTo("succeeded");
         await Assert.That((string?)report["answer"]).IsEqualTo("done");
-        await Assert.That(Notes(report)).Contains("Refused, and the user can allow it in OpenCode's configuration: `read` for .env").And.Contains("Nobody could answer a question").And.Contains("searching the web");
+        await Assert.That(Notes(report)).Contains("let you answer with `--interaction-mode orchestrator`: `read` for .env").And.Contains("Nobody could answer a question").And.Contains("searching the web");
         await Assert.That(string.Concat(Model.Requests)).DoesNotContain("in-the-file");
     }
 
@@ -185,16 +185,20 @@ public sealed partial class DelegationTests : IAsyncDisposable
 
     /// <summary>The user says "stop", so nothing of the task may work on or cost money, also not a subagent or the turn that its end would start.</summary>
     [Test]
-    public async Task Cancel_Should_Stop_The_Turn_Its_Subagents_And_Its_Jobs()
+    [Arguments("ask-user", "HOLD\nSAY part done")]
+    [Arguments("orchestrator", "CALL read {\"path\":\".env\"}\nSAY part done")]
+    public async Task Cancel_Should_Stop_The_Turn_Its_Subagents_And_Its_Jobs(string mode, string part)
     {
+        Configure("{}", mode);
+        await WriteSecretAsync();
         const string shell = """CALL shell {"command":"node -e \"setTimeout(()=>0,60000)\"","description":"build","background":true}""";
-        var subagent = new JsonObject { ["agent"] = "general", ["description"] = "part", ["prompt"] = "HOLD\nSAY part done" };
+        var subagent = new JsonObject { ["agent"] = "general", ["description"] = "part", ["prompt"] = part };
         var report = await DelegateAsync($"CALL subagent {subagent.ToJsonString()}\n{shell}\nHOLD\nSAY late", waitSeconds: 0);
         do
         {
             report = await ReadUntilAsync(report, "background");
         }
-        while (report["background"]!.AsArray().Count < 2);
+        while (report["background"]!.AsArray().Count < 2 || (mode == "orchestrator" && report["requests"] is null));
 
         report = await ReadAsync(await CallToolAsync("cancel", "session_id", (string?)report["session_id"]));
         await Assert.That((string?)report["status"]).IsEqualTo("idle");

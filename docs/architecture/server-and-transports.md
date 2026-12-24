@@ -171,8 +171,8 @@ SDK's source or internals. The code is in `src/OpenCode.Mcp/Delegation/`. These 
   both with each new OpenCode version). A shell that runs is in the list of shells, and a subagent that runs is active. A
   job without that sign for 15 seconds does not count, and `notes` names it. Code mode, images and videos give no sign,
   so they always count.
-- **Who answers OpenCode** (`OpenRequests`, `UserDialog`). The user sets `--interaction-mode ask-user`, the default, or `auto`. It is never an input of a tool. A wrong value ends the
-  start like a wrong transport; `orchestrator` is refused too until it exists. `result` and `cancel` answer nothing.
+- **Who answers OpenCode** (`OpenRequests`, `UserDialog`). The user sets `--interaction-mode ask-user`, the default, `orchestrator` or `auto`. It is never an input of a tool. A wrong value ends the
+  start like a wrong transport; `ask-user-or-orchestrator` is refused too until it exists. `result` and `cancel` answer nothing.
   - **`ask-user`:** `delegate` and `wait` ask in a dialog of the MCP client (`ElicitAsync`), one after the other. The call waits as long as the dialog is open, also longer than
     `wait_seconds`. Only "accept" together with an offered decision allows something. A closed dialog, or a client without dialogs, refuses with a message in a session that `delegate`
     has started. In a session of the user, also a copy that the user has made of one of ours, it sends nothing, because `claude -p` closes each dialog by itself. When the client gives up on the call, nothing is sent, and
@@ -180,11 +180,17 @@ SDK's source or internals. The code is in `src/OpenCode.Mcp/Delegation/`. These 
   - **`auto`:** as OpenCode's own `run --auto`, in sessions that `delegate` has started: `once` for each request, a refusal for one that is marked as `required`. `notes` names each.
     One difference: OpenCode ends its run at a question that is not from its question tool. Here the question is cancelled with a message and the task goes on, because the calling
     agent can do something with a finished task and the note.
+  - **`orchestrator`:** `delegate` and `wait` return `input_required` with `requests`, and `reply` (`AgentReply`) looks at the session again and sends one answer. The tool is in the list only in this mode. The fields of a question are the
+    schema that a dialog would show. A permission request shows OpenCode's names, and below them the change of a file or the inputs of the
+    tool call that asks (`AgentRequest`), at most 12,000 characters. **`once` is refused when the agent has not seen the whole request.** What a command or a page does afterwards is not part of it, as for a person at a dialog. A script is such a case, because OpenCode shortens
+    the inputs of its calls.
+    A result has as many requests as fit into 24,000 characters. What is `required`, a question that no dialog can show, and all in a session of the user's own never go to the agent. `once` needs a session with the user's policy, and for a subagent also the rules
+    of its own agent, because OpenCode puts the rules of the session after them.
   - **Text from OpenCode's model in a dialog** (`DialogText`) is one line for each part, below our own words. Line breaks and characters that nobody can see become visible, and a cut says how much
     is missing. "Always" is offered only when the dialog can show in full what OpenCode would save.
   - **A question** that has too many fields, a field that depends on another, or one that is worded like a secret is cancelled with a note.
   - **A question of an MCP server that OpenCode uses** belongs to a directory in OpenCode and not to a session. It is shown only while a session of the task is calling a tool of that server. A
-    script tells its open calls; one in the background does not, so it counts for every server (only behind OpenCode's switch `full_codemode`, which is off). When other work calls the same server
+    script tells its open calls; one in the background does not, so it counts for every server, except with `orchestrator` (only behind OpenCode's switch `full_codemode`, which is off). When other work calls the same server
     in the same directory at that moment, nothing tells the two apart.
 - **A session that can only read** (`TaskStart`). Its permission rules deny everything and then allow `read`, `glob`, `grep` and `question`. OpenCode enforces
   them: the rules of the session come after those of the agent, the last match wins, and a denied tool is not offered to its model. So there is no

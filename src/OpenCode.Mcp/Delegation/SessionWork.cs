@@ -47,6 +47,9 @@ internal sealed class SessionWork(OpenCodeClient client, string sessionId, OpenR
     /// <summary>Gets a sentence for each request that waits for the user.</summary>
     public IEnumerable<string> OpenRequests => requests.Open;
 
+    /// <summary>Gets what waits for the calling agent.</summary>
+    public IReadOnlyList<AgentRequest> ForAgent => requests.ForAgent;
+
     private bool IsWorking => HasTurn || Jobs.Any(static job => !IsPersistent(job));
 
     /// <summary>The agent marks a shell as persistent when it is meant to outlive the task.</summary>
@@ -66,6 +69,12 @@ internal sealed class SessionWork(OpenCodeClient client, string sessionId, OpenR
             // A turn can start a job and end between two reads of one look, so only a second look that finds nothing is an answer.
             await LookAsync(cancellationToken).ConfigureAwait(false);
             await (step?.Invoke() ?? Task.CompletedTask).ConfigureAwait(false);
+            // `cancel` is there to end the one who asks.
+            if (ForAgent.Count > 0 && step is null)
+            {
+                return false;
+            }
+
             quietLooks = IsWorking ? 0 : quietLooks + 1;
             if (quietLooks == 2)
             {
@@ -111,13 +120,14 @@ internal sealed class SessionWork(OpenCodeClient client, string sessionId, OpenR
             await UnlessGoneAsync(id, () => requests.SettleAsync(id, cancellationToken)).ConfigureAwait(false);
         }
 
+        // A script in the background does not say which servers it calls. The user sees whose question it is, but the calling agent could answer for other work.
         var scripts = running.OfType<JobCodeMode>().Select(static job => job.SessionId).ToHashSet(StringComparer.Ordinal);
         foreach (var id in active.Union(scripts, StringComparer.Ordinal))
         {
             if (await FindAsync(id, cancellationToken).ConfigureAwait(false) is { } session)
             {
                 await UnlessGoneAsync(id, () => requests.SettleServersAsync(session.Location.Directory,
-                    async server => scripts.Contains(id) || await IsCallingAsync(session, server, cancellationToken).ConfigureAwait(false), cancellationToken)).ConfigureAwait(false);
+                    async server => (scripts.Contains(id) && !requests.IsForAgent) || await IsCallingAsync(session, server, cancellationToken).ConfigureAwait(false), cancellationToken)).ConfigureAwait(false);
             }
         }
 

@@ -181,12 +181,22 @@ answer. A longer task returns `running` after a minute, and the agent goes on wi
 
 Add `--session-policy cautious` or `--session-policy read-only` to the command that starts `opencode-mcp`. Your agent can make a single task stricter, but never looser.
 
-- **`cautious`:** OpenCode asks you before it runs a shell command or changes a file, also where your OpenCode configuration allows it. What you have forbidden stays forbidden, and what you have allowed with "Always" is not asked again.
+- **`cautious`:** OpenCode asks before it runs a shell command or changes a file, also where your OpenCode configuration allows it. You answer, or your agent with `--interaction-mode orchestrator`. What you have forbidden stays forbidden, and what you have allowed with "Always" is not asked again.
   The dialog shows what "Always" covers, for example `echo *`. It does not start together with `--interaction-mode auto`, and OpenCode's own tools for automations and worktrees are blocked, because they ask nobody.
 - **`read-only`:** every task only looks.
 - **With either one, your agent can only continue sessions that `delegate` has started with the same or a stricter policy.** It can still wait for the others and read their results.
 - **`cautious` adds no question for the tools of your own MCP servers in OpenCode.** Their own rules hold. One that you allow can write a file or run something without asking.
 - **Under `cautious`, a subagent whose own rules forbid changes can still ask you for one.** Say no to keep it that way.
+
+### Your agent answers for you
+
+With `--interaction-mode orchestrator` your agent answers OpenCode's permission requests and questions for you, with the tool `reply`. You see no dialog. Use it for a run without a person, such as `claude -p`, when your agent may decide.
+
+- **It can allow an action once, or refuse it.** It cannot save an "Always". What you have forbidden stays forbidden.
+- **It can allow only what it has seen in full.** It sees each command, the change of each file, and what another tool gets. When that is longer than 12,000 characters, or OpenCode does not show all of it, for example for most calls from a script, it can only refuse. What follows from an allowed action it cannot see, for example where a web page redirects to.
+- **It never gets** what only a person may allow. It does not get a question that seems to ask for a secret either, but that goes by words such as "password" and can miss one. OpenCode goes on without them, and the report says so.
+- **Together with `--session-policy cautious`,** your agent is asked before a shell command or a change of a file, and not you. What you have saved with "Always" is not asked again.
+- **In sessions that you have started yourself** it answers nothing. You answer there.
 
 ### A workflow without questions
 

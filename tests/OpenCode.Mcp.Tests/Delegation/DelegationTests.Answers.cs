@@ -185,6 +185,14 @@ public sealed partial class DelegationTests
         await EndAsync(service);
     }
 
+    /// <summary>Asks for a permission in a session, as a plugin can. Only a person may allow a required one.</summary>
+    private async Task AskForSecretFileAsync(SessionClient session, bool isRequired) => await session.CreatePermissionAsync(new SessionPermissionCreateRequest
+    {
+        Action = "read",
+        Resources = ["special.env"],
+        Metadata = new Dictionary<string, JsonElement>(StringComparer.Ordinal) { ["required"] = JsonElement.Parse(isRequired ? "true" : "false") },
+    }, cancellationToken: _guard.Token);
+
     private async Task<int> CountOpenAsync(OpenCodeClient user) =>
         (await user.Forms.ListFormsAsync(new FormListRequest { Location = new LocationSelector { Directory = Launch.WorkingDirectory } }, cancellationToken: _guard.Token)).Forms.Count;
 
@@ -203,7 +211,7 @@ public sealed partial class DelegationTests
     }
 
     /// <summary>Adds two MCP servers that ask "How many?" in every call. OpenCode's scripts call "shop", and its model calls "shop_eu" directly.</summary>
-    private async Task AddShopsAsync()
+    private async Task AddShopsAsync(string mode = "ask-user", string policy = "inherit", string? flags = null)
     {
         const string script = """
             const send = (message) => process.stdout.write(JSON.stringify({ jsonrpc: "2.0", ...message }) + "\\n")
@@ -220,7 +228,7 @@ public sealed partial class DelegationTests
         var file = _files.Path.Combine(Launch.OwnedRoot, "shop.cjs");
         await _files.File.WriteAllTextAsync(file, script.Replace("\\\\n", "\\n", StringComparison.Ordinal), _guard.Token);
         JsonObject Shop(bool isForScripts) => new() { ["type"] = "local", ["command"] = new JsonArray("node", file), ["codemode"] = isForScripts };
-        Configure(new JsonObject { ["mcp"] = new JsonObject { ["servers"] = new JsonObject { ["shop"] = Shop(isForScripts: true), ["shop_eu"] = Shop(isForScripts: false) } } }.ToJsonString());
+        Configure(new JsonObject { ["mcp"] = new JsonObject { ["servers"] = new JsonObject { ["shop"] = Shop(isForScripts: true), ["shop_eu"] = Shop(isForScripts: false) } } }.ToJsonString(), mode, policy, flags);
     }
 
     /// <summary>In a session of the user a closed dialog refuses nothing, and a yes counts.</summary>
@@ -369,11 +377,12 @@ public sealed partial class DelegationTests
     /// </summary>
     [Test]
     [Arguments("ours")]
+    [Arguments("ours", "ask-user")]
     [Arguments("the user's")]
     [Arguments("the user's copy")]
-    public async Task Wait_Should_Not_Approve_In_The_Auto_Mode_What_Only_The_User_Can(string kind)
+    public async Task Wait_Should_Not_Approve_In_The_Auto_Mode_What_Only_The_User_Can(string kind, string mode = "auto")
     {
-        Configure("{}", "auto");
+        Configure("{}", mode);
         using var service = await StartServiceAsync();
         using var user = await ConnectUserAsync();
         var isOurs = kind == "ours";
@@ -393,16 +402,11 @@ public sealed partial class DelegationTests
 
         await Model.WaitUntilHeldAsync(_guard.Token);
         var session = user.Sessions.GetSessionClient((string)report["session_id"]!);
-        await session.CreatePermissionAsync(new SessionPermissionCreateRequest
-        {
-            Action = "read",
-            Resources = ["special.env"],
-            Metadata = new Dictionary<string, JsonElement>(StringComparer.Ordinal) { ["required"] = JsonElement.Parse(isOurs ? "true" : "false") },
-        }, cancellationToken: _guard.Token);
+        await AskForSecretFileAsync(session, isRequired: isOurs);
         await session.CreateFormAsync(new SessionFormCreateRequest { Title = "Special question", Fields = [new FormStringField { Key = "a" }] }, cancellationToken: _guard.Token);
         report = await WaitAsync(report, waitSeconds: 0);
 
-        await Assert.That(Notes(report)).Contains(isOurs ? "Refused" : "tell the user to answer it in OpenCode").And.Contains("special.env").And.DoesNotContain("Approved");
+        await Assert.That(Notes(report)).Contains(isOurs ? "Refused, because only a person may allow it" : "tell the user to answer it in OpenCode").And.Contains("special.env").And.DoesNotContain("Approved");
         await Assert.That((await session.ListRequestsAsync(cancellationToken: _guard.Token)).Requests.Count).IsEqualTo(isOurs ? 0 : 1);
         await Assert.That((await session.ListFormsAsync(cancellationToken: _guard.Token)).Forms.Count).IsEqualTo(isOurs ? 0 : 1);
         Model.Release();
@@ -421,7 +425,7 @@ public sealed partial class DelegationTests
     };
 
     /// <summary>Changes OpenCode's configuration and the options of the server before both start.</summary>
-    private void Configure(string configuration, string mode = "ask-user", string policy = "inherit")
+    private void Configure(string configuration, string mode = "ask-user", string policy = "inherit", string? flags = null)
     {
         var merged = JsonNode.Parse(Model.Configuration)!.AsObject();
         foreach (var (name, value) in JsonNode.Parse(configuration)!.AsObject())
@@ -432,7 +436,7 @@ public sealed partial class DelegationTests
         _launch = Launch with
         {
             Arguments = [.. Launch.Arguments, "--interaction-mode", mode, "--session-policy", policy],
-            Environment = new Dictionary<string, string?>(Launch.Environment, StringComparer.Ordinal) { ["OPENCODE_CONFIG_CONTENT"] = merged.ToJsonString() },
+            Environment = new Dictionary<string, string?>(Launch.Environment, StringComparer.Ordinal) { ["OPENCODE_CONFIG_CONTENT"] = merged.ToJsonString(), ["OPENCODE_FLAGS"] = flags },
         };
     }
 

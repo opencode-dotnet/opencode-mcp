@@ -20,6 +20,8 @@ public static class McpApp
     private const string UserAnswers = " The user answers its permission requests and questions in dialogs during `delegate` and `wait`. Where this client cannot show dialogs, they are "
         + "refused, and `notes` says which.";
 
+    private const string AgentAnswers = " When `delegate` or `wait` returns `input_required`, answer OpenCode's requests with `reply`. Approve only what the user allowed.";
+
     /// <summary>Constructs the launcher and forwards caller replacements to each host's composition.</summary>
     /// <param name="errors">The caller-owned selection diagnostic writer.</param>
     /// <param name="overrideServices">Optional replacements applied after production registrations.</param>
@@ -61,6 +63,7 @@ public static class McpApp
             {
                 (McpTransport.Http, _) => null,
                 (_, InteractionMode.Auto) => Instructions,
+                (_, InteractionMode.Orchestrator) => Instructions + AgentAnswers,
                 _ => Instructions + UserAnswers,
             };
             // Without a version, the MCP C# SDK also answers clients that start with the older handshake. HTTP does not.
@@ -70,6 +73,11 @@ public static class McpApp
         if (mode == McpTransport.Stdio)
         {
             mcp.WithStdioServerTransport().WithTools<DelegationTools>(DelegationJson.CreateToolOptions());
+            if (interactionMode != InteractionMode.Orchestrator)
+            {
+                builder.Services.PostConfigure<ModelContextProtocol.Server.McpServerOptions>(static options => _ = options.ToolCollection is { } tools && tools.TryGetPrimitive("reply", out var reply) && tools.Remove(reply));
+            }
+
             builder.Services.Add(new ServiceDescriptor(typeof(InteractionMode), interactionMode));
             builder.Services.Add(new ServiceDescriptor(typeof(SessionPolicy), sessionPolicy));
             builder.Services.AddSingleton<OpenCodeConnection>();

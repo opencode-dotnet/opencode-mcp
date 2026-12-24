@@ -25,10 +25,12 @@ public sealed partial class DelegationTests
     public async Task Delegate_Should_Keep_What_The_User_Has_Set(string policy, string session, string agent, bool readOnly, string text, string dialogs, string files)
     {
         await _files.File.WriteAllTextAsync(_files.Path.Combine(Launch.WorkingDirectory, "private.txt"), "for the user only", _guard.Token);
+        // OpenCode does not know this action, except on Windows, where the case does not matter.
+        var unknown = OperatingSystem.IsWindows() ? "other" : "SHELL";
         Configure("""
-            {"permissions":[{"action":"shell","resource":"echo b*","effect":"deny"},{"action":"read","resource":"*private.txt","effect":"deny"}],
+            {"permissions":[{"action":"shell","resource":"echo b*","effect":"deny"},{"action":"UNKNOWN","resource":"*","effect":"ask"},{"action":"read","resource":"*private.txt","effect":"deny"}],
              "agents":{"careful":{"mode":"primary","permissions":[{"action":"edit","resource":"*","effect":"deny"}]}}}
-            """, policy == "cautious" ? "ask-user" : "auto", policy);
+            """.Replace("UNKNOWN", unknown, StringComparison.Ordinal), policy == "cautious" ? "ask-user" : "auto", policy);
         AnswerWith("accept", """{"decision":"once"}""");
         using var service = await StartServiceAsync();
         using var user = await ConnectUserAsync();

@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text.Json;
 using OpenCode.Sdk;
 using OpenCode.Sdk.Models;
 
@@ -7,7 +8,8 @@ namespace OpenCode.Mcp.Delegation;
 /// <summary>What the calling model gets to know about a session.</summary>
 /// <param name="SessionId">The handle for every later call.</param>
 /// <param name="Directory">Where the session works.</param>
-/// <param name="Status"><c>running</c> or <c>idle</c>.</param>
+/// <param name="Status"><c>running</c>, <c>input_required</c> or <c>idle</c>.</param>
+/// <param name="Requests">What waits for the calling agent.</param>
 /// <param name="Outcome">How the last turn ended.</param>
 /// <param name="Error">Why the last turn failed.</param>
 /// <param name="Answer">The last answer. It is missing while a turn runs, so that nobody takes an old answer for the new one.</param>
@@ -18,7 +20,7 @@ namespace OpenCode.Mcp.Delegation;
 /// <param name="NextCursor">The way to the turn before.</param>
 /// <param name="Next">Which tool to call now, or that nothing is left to do.</param>
 /// <param name="Notes">What was refused, left out or changed.</param>
-internal sealed record SessionReport(string SessionId, string Directory, string Status, string? Outcome, string? Error, string? Answer,
+internal sealed record SessionReport(string SessionId, string Directory, string Status, IReadOnlyList<AgentRequest>? Requests, string? Outcome, string? Error, string? Answer,
     int? NextOffset, SessionChanges? Changes, double? Cost, IReadOnlyList<BackgroundJob>? Background, string? NextCursor, string Next, IReadOnlyList<string>? Notes)
 {
     private const int LongestAnswer = 8000;
@@ -45,7 +47,7 @@ internal sealed record SessionReport(string SessionId, string Directory, string 
             all.Add(string.Create(CultureInfo.InvariantCulture, $"Messages that wait in OpenCode and start nothing: {work.Waiting}."));
         }
 
-        var report = new SessionReport(sessionId, info.Location.Directory, ended ? "idle" : "running", Outcome: null, Error: null, Answer: null, NextOffset: null, Changes: null,
+        var report = new SessionReport(sessionId, info.Location.Directory, ended ? "idle" : "running", Requests: null, Outcome: null, Error: null, Answer: null, NextOffset: null, Changes: null,
             info.Cost + work.SubagentCost is > 0 and var cost ? Math.Round(cost, 4) : null, work.Jobs.Count == 0 ? null : [.. work.Jobs.Take(LongestList).Select(job => new BackgroundJob(job.Kind, job.Title, AgeInSeconds(job, now)))],
             NextCursor: null, "Call `wait` to get the answer, or go on with other work.", Notes: null);
         if (work.Jobs.Count > LongestList)
@@ -57,6 +59,17 @@ internal sealed record SessionReport(string SessionId, string Directory, string 
         if (!work.HasTurn || page?.Cursor is not null)
         {
             (report, promptId) = await AddTurnAsync(report, session, info, all, page, cancellationToken).ConfigureAwait(false);
+        }
+
+        if (!ended && work.ForAgent.Count > 0)
+        {
+            var shown = work.ForAgent.TakeWhile((_, index) => index == 0 || work.ForAgent.Take(index + 1).Sum(static request => JsonSerializer.SerializeToUtf8Bytes(request, DelegationJson.Default.AgentRequest).Length) <= 2 * AgentRequest.LongestText).ToArray();
+            if (shown.Length < work.ForAgent.Count)
+            {
+                all.Add(string.Create(CultureInfo.InvariantCulture, $"More open requests: {work.ForAgent.Count - shown.Length}. Look at `requests` again after each `reply`."));
+            }
+
+            report = report with { Status = "input_required", Requests = shown, Next = "OpenCode waits for you. Answer one of `requests` with `reply`, then do what `next` says in the new result." };
         }
 
         report = report with { Changes = await ReadChangesAsync(session, promptId, all, cancellationToken).ConfigureAwait(false) };
