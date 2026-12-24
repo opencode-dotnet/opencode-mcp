@@ -42,7 +42,7 @@ public sealed class OpenCodeConnectionTests
         await Assert.That(await connection.GetAsync(CancellationToken.None)).IsNotSameReferenceAs(client);
     }
 
-    private sealed class Connection(params OpenCodeServer[] servers) : OpenCodeConnection(TimeProvider.System)
+    internal sealed class Connection(params OpenCodeServer[] servers) : OpenCodeConnection(TimeProvider.System)
     {
         private int _next;
 
@@ -50,7 +50,7 @@ public sealed class OpenCodeConnectionTests
     }
 
     /// <summary>An own OpenCode whose process lives, or has ended after its start.</summary>
-    private sealed class OwnOpenCode(Requests requests, bool hasEnded = false) : OpenCodeServer
+    internal sealed class OwnOpenCode(HttpMessageHandler requests, bool hasEnded = false) : OpenCodeServer
     {
         public int Ends { get; private set; }
 
