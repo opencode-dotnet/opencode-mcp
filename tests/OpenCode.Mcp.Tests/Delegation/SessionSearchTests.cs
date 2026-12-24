@@ -17,7 +17,7 @@ public sealed class SessionSearchTests
         var list = await new SessionSearch(client).FindAsync(query: "shop", directory: null, all: false, cursor: null, CancellationToken.None);
 
         await Assert.That(list.NextCursor).IsNotNull();
-        await Assert.That(string.Concat(list.Notes!)).Contains("goes on with older ones");
+        await Assert.That(string.Concat(list.Notes!)).Contains("with only `cursor` set");
     }
 
     /// <summary>The same directory can be written in many ways, and another one can begin with the same letters.</summary>

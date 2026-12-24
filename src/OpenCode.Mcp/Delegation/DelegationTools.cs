@@ -95,7 +95,7 @@ internal sealed class DelegationTools(OpenCodeConnection connection, ProductIden
     [Description("List OpenCode sessions, newest first; without `all`, only those started from here. `query` searches the titles.")]
     public async Task<SessionList> FindAsync(
         [Description("Words from the title.")] string? query = null,
-        [Description("Absolute path. Only sessions of this project.")] string? directory = null,
+        [Description("Absolute path. Only sessions in this directory or below it.")] string? directory = null,
         [Description("Also the user's own sessions.")] bool all = false,
         [Description("The `next_cursor` of the page before. Pass nothing else with it.")] string? cursor = null,
         CancellationToken cancellationToken = default)

@@ -15,8 +15,8 @@ public sealed partial class DelegationTests
     [Arguments("LOGIN", null, false, "Login test", null)]
     [Arguments("login", null, true, "Login test (fork #1)|Login page|Login test", null)]
     [Arguments(null, "shop", false, "Cart|Login test", null)]
-    [Arguments("page", null, false, "", "1 of the user's own match")]
-    [Arguments("test login", null, false, "", "a single word finds more")]
+    [Arguments("page", null, false, "", "1 of the user's own do")]
+    [Arguments("test login", null, false, "", "Try one distinctive word")]
     public async Task Sessions_Should_Find_What_The_User_Means(string? query, string? directory, bool all, string titles, string? note)
     {
         using var service = await StartServiceAsync();
@@ -60,7 +60,7 @@ public sealed partial class DelegationTests
         await Assert.That(second["next_cursor"]).IsNull();
         await Assert.That(Titles(await ReadAsync(await CallToolAsync("sessions")))).IsEqualTo("ours").Because("the user's own must not hide it");
 
-        await Assert.That(Text(await CallToolAsync("sessions", "cursor", (string?)first["next_cursor"], "all", true))).Contains("Pass nothing else");
+        await Assert.That(Text(await CallToolAsync("sessions", "cursor", (string?)first["next_cursor"], "all", true))).Contains("Pass `cursor` alone");
         await Assert.That(Text(await CallToolAsync("sessions", "cursor", "ses_1"))).Contains("Leave it out");
         await EndAsync(service);
     }

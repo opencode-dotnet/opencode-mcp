@@ -21,7 +21,7 @@ internal sealed class SessionSearch(OpenCodeClient client)
         {
             if (query is not null || directory is not null || all)
             {
-                throw new McpException("[invalid_arguments] `cursor` goes on with the inputs of the first page. Pass nothing else with it.");
+                throw new McpException("[invalid_arguments] Pass `cursor` alone. It already contains the first search.");
             }
 
             (all, directory, cursor) = ReadCursor(cursor);
@@ -41,9 +41,9 @@ internal sealed class SessionSearch(OpenCodeClient client)
 
         string?[] notes =
         [
-            request.Cursor is not null && found.Count < Enough ? "Only the newest sessions were searched. `cursor` goes on with older ones." : null,
-            found.Count == 0 && others > 0 ? string.Create(CultureInfo.InvariantCulture, $"`delegate` has started none of these, but {others} of the user's own match. `all` shows them.") : null,
-            found.Count == 0 && others == 0 && query is not null ? "OpenCode looks for the whole text of `query` in the titles, so a single word finds more." : null,
+            request.Cursor is not null && found.Count < Enough ? "There are older sessions that were not searched. Call `sessions` with only `cursor` set to `next_cursor`." : null,
+            found.Count == 0 && others > 0 ? string.Create(CultureInfo.InvariantCulture, $"`delegate` has started none that match here, but {others} of the user's own do. To see them, search again with `all: true` and without `cursor`.") : null,
+            found.Count == 0 && others == 0 && query is not null ? "`query` must be one continuous part of a title. Try one distinctive word." : null,
         ];
         var running = found.Count == 0 ? [with(StringComparer.Ordinal)] : await FindRunningAsync(cancellationToken).ConfigureAwait(false);
         return new SessionList([.. found.Select(session => new FoundSession(session.Id, session.Title, session.Location.Directory, running.Contains(session.Id) ? "running" : "idle",
