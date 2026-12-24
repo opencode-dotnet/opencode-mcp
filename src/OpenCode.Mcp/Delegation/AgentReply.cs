@@ -50,7 +50,7 @@ internal sealed record AgentReply(string RequestId, string? Decision, IDictionar
                     throw new McpException("[request_not_shown] This request is not complete, so you cannot allow it. Pass `decision`: `reject`, or tell the user to answer in OpenCode.");
                 }
 
-                if (!isRejected && permission.SessionId != root.Id && await IsForbiddenAsync(client, session, permission, cancellationToken).ConfigureAwait(false))
+                if (!isRejected && await IsForbiddenAsync(client, session, permission, cancellationToken).ConfigureAwait(false))
                 {
                     throw new McpException("[forbidden_by_user] The rules of the subagent that asks forbid this action, or nobody can read them. Pass `decision`: `reject`, or tell the user to answer in OpenCode.");
                 }
@@ -105,12 +105,12 @@ internal sealed record AgentReply(string RequestId, string? Decision, IDictionar
             rules.LastOrDefault(rule => IsMatch(rule.Action, action, inAction) && IsMatch(rule.Resource, resource, inResource))?.Effect == PermissionEffect.Deny)));
     }
 
-    /// <summary>OpenCode puts the rules of the task before those of the subagent's own agent, and so a denial there becomes a question. The calling agent must not say yes to it.</summary>
-    private static async Task<bool> IsForbiddenAsync(OpenCodeClient client, SessionClient session, PermissionRequest request, CancellationToken cancellationToken)
+    /// <summary>OpenCode puts the rules of the task before those of the subagent's own agent, and so a denial there becomes a question. Only the user may say yes to it.</summary>
+    public static async Task<bool> IsForbiddenAsync(OpenCodeClient client, SessionClient session, PermissionRequest request, CancellationToken cancellationToken)
     {
         var info = (await session.GetAsync(cancellationToken: cancellationToken).ConfigureAwait(false)).Session;
         var listed = await client.Agents.ListAgentsAsync(new AgentListRequest { Location = new LocationSelector { Directory = info.Location.Directory } }, cancellationToken: cancellationToken).ConfigureAwait(false);
         // Nobody knows what an agent forbids that is not in the list.
-        return listed.Agents.FirstOrDefault(item => item.Id == info.Agent) is not { } agent || IsForbidden(agent.Permissions, request.Action, request.Resources);
+        return info.ParentId is not null && (listed.Agents.FirstOrDefault(item => item.Id == info.Agent) is not { } agent || IsForbidden(agent.Permissions, request.Action, request.Resources));
     }
 }
