@@ -433,3 +433,7 @@ needless allocation and redundant parsing, copying, buffering, and enumeration. 
 a performance claim carries exact before/after evidence measured in one environment, and a
 performance change is not disguised as a refactor (`workflow.md`). A benchmark project arrives only
 with a performance claim that needs one.
+
+`AllocationTests` records how many bytes four calls allocate: a `wait` that looks at OpenCode once, `delegate`, `result`,
+and `reply` to a long change. More than five percent beside the number is red, in both directions, so a saving is recorded
+too. When an update of a library or of .NET moves a number, the pull request records the new one and says what it was.
