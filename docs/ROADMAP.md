@@ -31,7 +31,7 @@ OpenCode's permission requests and questions: you in a dialog, your agent with `
 2. **The tries in Codex,** as they were done in Claude Code.
 3. **The first preview with the tools.**
 
-Beside it: **one command for the development of this server.** `aspire start` brings an OpenCode of its own, this server and the MCP Inspector, connected to each other. It is not part of any package.
+Beside it: **one command for the development of this server.** It starts an OpenCode of its own, this server and the MCP Inspector, connected to each other. It is not part of any package.
 
 ## Open
 
