@@ -57,9 +57,8 @@ sized to need:
   where they live follows the test layout below.
 - **Grow on demand.** The scenario mechanism, context, and builder are the pattern; named
   scenarios, test hosts, and builder vocabulary grow only when a promotion/reuse signal
-  fires. No speculative infrastructure, and no infrastructure duplication either: the
-  second copy-paste of an arrange block first grows a reusable builder verb or preset;
-  class promotion follows the rule above rather than file-count convention.
+  fires. No speculative infrastructure; class promotion follows the rule above rather
+  than file-count convention.
 
 ### Test layout
 
@@ -113,7 +112,7 @@ test body states *intent*; the data it runs on lives in one of three sanctioned 
    variation reads as a domain statement in the test body, not as a diff between two
    pasted strings.
 3. **Centralized constants** — small, single-file-scoped values in a static
-   `<Domain>Data` class. Never the same literal repeated across test methods.
+   `<Domain>Data` class.
 
 A short literal is acceptable only when the literal *is* the subject under test (a
 transport name in a transport-selector test). Data that describes structure always
@@ -327,7 +326,12 @@ path while the direct annotation permits exact product-process ownership.
 
 ## 8. Mutation proofs
 
-A change that adds or fixes a critical rule carries one mutation proof per rule. Invert or remove
+A change to a rule about permissions, security, data loss, writes to a user's machine, or about work
+that never ends or ends with a wrong or incomplete result carries one mutation proof for each rule
+that it changes. Other changes need none. A planted fault that no test notices gets a test only when
+the behaviour is promised; otherwise one sentence in the pull request says that it is not.
+
+For a proof, invert or remove
 the rule in product code, show that a named test or other check fails for the asserted reason, then
 restore it. A proof counts only when:
 
@@ -343,8 +347,9 @@ restore it. A proof counts only when:
 4. it fails in every transport mode the rule applies to;
 5. a test run that prints no total, or a total of 0, is not a result.
 
-This product's critical rules are the transport-selector refusals, the loopback-only HTTP
-endpoints, the token that every HTTP request needs, and protocol-only standard output in stdio mode.
+In this product these are above all: who may answer OpenCode, the session policy, what a client can
+forge, the token that every HTTP request needs, the loopback-only HTTP endpoints, that every call
+ends, and protocol-only standard output in stdio mode.
 
 Mutation-tool scores are advisory. A tool that compiles mutants without the analyzer wall reports
 kills that the real build would reject, so its results are replayed through the full build before

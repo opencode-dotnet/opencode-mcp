@@ -203,7 +203,8 @@ difference fails the run. It never prints the value and never repairs it. Only c
 writes the PATH itself: it puts the entry of the user there and takes exactly that one out again.
 
 The test looks only at what a user can see, so it holds for any version of the scripts. A new behaviour of a
-script gets a case, and a defect planted for that case has to fail it.
+script gets a case. When it writes the PATH of the user, or deletes or replaces files, a defect planted for
+that case has to fail it.
 
 Pinned ShellCheck and PSScriptAnalyzer check both scripts in the lint job of CI. The
 [install-script contract](../architecture/hosting-and-packaging.md#install-scripts) owns options, layout,
