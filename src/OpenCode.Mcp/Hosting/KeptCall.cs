@@ -1,3 +1,4 @@
+using System.Text.Json;
 using System.Threading.Channels;
 using ModelContextProtocol.Protocol;
 using ModelContextProtocol.Server;
@@ -12,9 +13,8 @@ internal sealed class KeptCall : IDisposable
 
     /// <summary>Gets something when the tool shows a dialog or has ended.</summary>
     private readonly Channel<bool> _news = Channel.CreateUnbounded<bool>();
-    private TaskCompletionSource<ElicitResult> _answer = new();
-    private ElicitRequestParams? _dialog;
-    private bool _isWithClient;
+    private Dialog? _open;
+    private Dialog? _withClient;
 
     /// <summary>Starts the work. The services of the first request end with it, so the tool gets those of the server.</summary>
     /// <param name="tool">The tool.</param>
@@ -49,10 +49,10 @@ internal sealed class KeptCall : IDisposable
     /// <summary>Shows a dialog with the next answer to the client, and waits until the client brings what the user has said.</summary>
     public Task<ElicitResult> AskAsync(ElicitRequestParams dialog, CancellationToken cancellationToken)
     {
-        _answer = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        _dialog = dialog;
+        var open = new Dialog(dialog);
+        _open = open;
         _news.Writer.TryWrite(true);
-        return _answer.Task.WaitAsync(cancellationToken);
+        return open.Answer.Task.WaitAsync(cancellationToken);
     }
 
     /// <summary>Waits until the client must hear something, or until the time is over.</summary>
@@ -70,18 +70,20 @@ internal sealed class KeptCall : IDisposable
     public InputRequiredException ComeBack(string number)
     {
         Rounds++;
-        _isWithClient = _dialog is not null;
-        return new InputRequiredException(_dialog is null ? null : new Dictionary<string, InputRequest>(StringComparer.Ordinal) { ["dialog"] = InputRequest.ForElicitation(_dialog) }, number);
+        // The tool can open a dialog at any moment, so this is the only look at it.
+        _withClient = _open;
+        return new InputRequiredException(_withClient is null ? null : new Dictionary<string, InputRequest>(StringComparer.Ordinal) { ["dialog"] = InputRequest.ForElicitation(_withClient.Params) }, number);
     }
 
-    /// <summary>Takes the answer to the dialog that the client has got. A client that brings none has not asked the user.</summary>
+    /// <summary>Gives an answer to the dialog that the client has got, and to no other one that the tool has opened since. A client that brings none has not asked the user.</summary>
     public void Take(IDictionary<string, InputResponse>? answers)
     {
-        if (_isWithClient)
+        if (_withClient is { } dialog)
         {
-            (_dialog, _isWithClient) = (null, false);
+            _withClient = null;
+            Interlocked.CompareExchange(ref _open, null, dialog);
             _news.Reader.TryRead(out _);
-            _answer.TrySetResult((answers?.TryGetValue("dialog", out var given) is true ? given.Deserialize(InputResponse.ElicitResultJsonTypeInfo) : null) ?? new ElicitResult { Action = "cancel" });
+            dialog.Answer.TrySetResult(Read(answers) ?? new ElicitResult { Action = "cancel" });
         }
     }
 
@@ -89,6 +91,19 @@ internal sealed class KeptCall : IDisposable
     public Task GiveUpAsync() => _end.CancelAsync();
 
     public void Dispose() => _end.Dispose();
+
+    private static ElicitResult? Read(IDictionary<string, InputResponse>? answers)
+    {
+        try
+        {
+            return answers?.TryGetValue("dialog", out var given) is true ? given.Deserialize(InputResponse.ElicitResultJsonTypeInfo) : null;
+        }
+        catch (JsonException)
+        {
+            // Nobody can say what the user wanted, and the tool must not wait for ever.
+            return null;
+        }
+    }
 
     private async Task<CallToolResult> WorkAsync(McpRequestHandler<CallToolRequestParams, CallToolResult> tool, RequestContext<CallToolRequestParams> request)
     {
@@ -102,5 +117,11 @@ internal sealed class KeptCall : IDisposable
             HasEnded = true;
             _news.Writer.TryComplete();
         }
+    }
+
+    /// <summary>A dialog and the place for its answer, together, so that an answer never reaches another dialog.</summary>
+    private sealed record Dialog(ElicitRequestParams Params)
+    {
+        public TaskCompletionSource<ElicitResult> Answer { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
     }
 }

@@ -20,6 +20,7 @@ public sealed class KeptCallsTests : IAsyncDisposable
 {
     private static readonly TimeSpan Request = TimeSpan.FromSeconds(50);
     private static readonly TimeSpan Absence = TimeSpan.FromMinutes(1);
+    private static readonly TimeSpan LongDialog = TimeSpan.FromHours(1);
     private const string Call = """
         {"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"arguments":{},"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28",
         "io.modelcontextprotocol/clientInfo":{"name":"t","version":"1"},"io.modelcontextprotocol/clientCapabilities":{}}}}
@@ -75,36 +76,40 @@ public sealed class KeptCallsTests : IAsyncDisposable
         await Assert.That(_work.Starts).IsEqualTo(1);
     }
 
-    /// <summary>A client that brings no answer has not asked the user, and must not be asked again and again.</summary>
+    /// <summary>Without an answer that we can read, nobody has said yes. The tool must hear that, and not wait for ever.</summary>
     [Test]
-    public async Task RunAsync_Should_Cancel_A_Dialog_When_The_Client_Brings_No_Answer()
+    [Arguments(null)]
+    [Arguments("""{"dialog":{"action":5}}""")]
+    public async Task RunAsync_Should_Cancel_A_Dialog_When_The_Client_Brings_No_Answer(string? answers)
     {
         await StartAsync();
         var first = await SendAsync("ask", state: null, _guard.Token);
 
-        await Assert.That((await SendAsync("ask", first.State, _guard.Token)).Text).Contains("second").And.DoesNotContain("first");
+        await Assert.That((await SendAsync("ask", first.State, _guard.Token, answers)).Text).Contains("second").And.DoesNotContain("first");
     }
 
     /// <summary>A client that is gone must not hold a tool for ever. OpenCode works on without us.</summary>
     [Test]
     [Arguments("stays away")]
+    [Arguments("stays away from a dialog")]
     [Arguments("breaks the connection")]
     [Arguments("the server stops")]
     public async Task RunAsync_Should_Give_The_Call_Up(string reason)
     {
         await StartAsync();
         using var client = CancellationTokenSource.CreateLinkedTokenSource(_guard.Token);
-        if (reason != "breaks the connection")
+        foreach (var pause in reason switch
         {
-            _time.Hurry(Request);
+            "stays away" => [Request, Absence],
+            "stays away from a dialog" => [LongDialog],
+            "the server stops" => [Request],
+            _ => Array.Empty<TimeSpan>(),
+        })
+        {
+            _time.Hurry(pause);
         }
 
-        if (reason == "stays away")
-        {
-            _time.Hurry(Absence);
-        }
-
-        var request = SendAsync("wait", state: null, client.Token);
+        var request = SendAsync(reason == "stays away from a dialog" ? "ask" : "wait", state: null, client.Token);
         await _work.Started.Task.WaitAsync(_guard.Token);
         if (reason == "breaks the connection")
         {
@@ -155,13 +160,14 @@ public sealed class KeptCallsTests : IAsyncDisposable
     private Uri Endpoint => new(new Uri(_app!.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.Single()), "/mcp");
 
     /// <summary>Sends one request, as a client would that does not come back by itself.</summary>
-    private async Task<(string? State, string Text)> SendAsync(string tool, string? state, CancellationToken cancellationToken)
+    private async Task<(string? State, string Text)> SendAsync(string tool, string? state, CancellationToken cancellationToken, string? answers = null)
     {
         using var sockets = new SocketsHttpHandler { UseProxy = false };
         using var http = new HttpClient(sockets);
         var call = JsonNode.Parse(Call)!;
         call["params"]!["name"] = tool;
         call["params"]!["requestState"] = state;
+        call["params"]!["inputResponses"] = answers is null ? null : JsonNode.Parse(answers);
         using var request = new HttpRequestMessage(HttpMethod.Post, Endpoint) { Content = new StringContent(call.ToJsonString()) };
         request.Content.Headers.ContentType = new MediaTypeHeaderValue("application/json");
         foreach (var (name, value) in new[] { ("Authorization", "Bearer " + BootstrapAssertions.HttpToken), ("Accept", "application/json, text/event-stream"), ("MCP-Protocol-Version", "2026-07-28"), ("Mcp-Method", "tools/call"), ("Mcp-Name", tool) })
@@ -212,6 +218,20 @@ public sealed class KeptCallsTests : IAsyncDisposable
 
         public TaskCompletionSource Started { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
+        /// <summary>Notes when the call was given up.</summary>
+        public async Task WaitAsync(Task step)
+        {
+            try
+            {
+                await step.WaitAsync(CancellationToken.None);
+            }
+            catch (OperationCanceledException)
+            {
+                GivenUp.TrySetResult();
+                throw;
+            }
+        }
+
         public void Start()
         {
             Interlocked.Increment(ref _starts);
@@ -225,16 +245,8 @@ public sealed class KeptCallsTests : IAsyncDisposable
         public async Task<string> WaitAsync(CancellationToken cancellationToken)
         {
             work.Start();
-            try
-            {
-                await work.Finish.Task.WaitAsync(cancellationToken);
-                return "done";
-            }
-            catch (OperationCanceledException)
-            {
-                work.GivenUp.TrySetResult();
-                throw;
-            }
+            await work.WaitAsync(work.Finish.Task.WaitAsync(cancellationToken));
+            return "done";
         }
 
         [McpServerTool(Name = "ask"), Description("Asks twice.")]
@@ -244,7 +256,9 @@ public sealed class KeptCallsTests : IAsyncDisposable
             var said = new List<string>();
             foreach (var question in new[] { "first", "second" })
             {
-                var answer = await KeptCall.Of(request)!.AskAsync(new ElicitRequestParams { Message = question, RequestedSchema = new() { Properties = { ["say"] = new ElicitRequestParams.StringSchema() } } }, cancellationToken);
+                var asked = KeptCall.Of(request)!.AskAsync(new ElicitRequestParams { Message = question, RequestedSchema = new() { Properties = { ["say"] = new ElicitRequestParams.StringSchema() } } }, cancellationToken);
+                await work.WaitAsync(asked);
+                var answer = await asked;
                 said.Add($"{question}: {(answer.Content is { } content ? content["say"].GetString() : answer.Action)}");
             }
 
