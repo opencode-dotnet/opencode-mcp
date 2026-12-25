@@ -160,10 +160,10 @@ public sealed partial class DelegationTests : IAsyncDisposable
         using var service = await StartServiceAsync();
         using var user = await ConnectUserAsync();
         await _files.File.WriteAllTextAsync(_files.Path.Combine(Launch.WorkingDirectory, ".env"), "KEY=in-the-file", _guard.Token);
-        var created = await user.Sessions.CreateSessionAsync(new SessionCreateRequest { Location = new LocationPublicRef { Directory = Launch.WorkingDirectory } }, cancellationToken: _guard.Token);
-        var session = user.Sessions.GetSessionClient(created.Session.Id);
+        var id = await CreateAsUserAsync(user);
+        var session = user.Sessions.GetSessionClient(id);
         await session.PromptAsync(new SessionPromptRequest { Text = "CALL read {\"path\":\".env\"}\nSAY done" }, cancellationToken: _guard.Token);
-        JsonNode report = new JsonObject { ["session_id"] = created.Session.Id };
+        JsonNode report = new JsonObject { ["session_id"] = id };
         do
         {
             report = await WaitAsync(report, waitSeconds: 0);
@@ -178,7 +178,7 @@ public sealed partial class DelegationTests : IAsyncDisposable
         report = await waiting;
         await Assert.That((string?)report["answer"]).IsEqualTo("done");
         await Assert.That(Notes(report)).DoesNotContain("waits for").Because("the user has answered during the wait");
-        report = await ReadAsync(await CallToolAsync("cancel", "session_id", created.Session.Id));
+        report = await ReadAsync(await CallToolAsync("cancel", "session_id", id));
         await Assert.That(Notes(report)).Contains("the user's own").Because("the calling model has stopped something that it did not start");
         await EndAsync(service);
     }
