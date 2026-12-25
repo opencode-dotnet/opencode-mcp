@@ -2,8 +2,8 @@ using System.Diagnostics;
 using System.Globalization;
 using System.IO.Abstractions;
 using Aspire.Hosting;
-using Aspire.Hosting.Dotnet;
 using Aspire.Hosting.ApplicationModel;
+using Aspire.Hosting.Dotnet;
 using Aspire.Hosting.Testing;
 
 namespace OpenCode.Mcp.AppHost.Tests.Support;
