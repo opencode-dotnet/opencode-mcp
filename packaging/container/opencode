@@ -1,0 +1,5 @@
+#!/bin/sh
+# `docker exec` comes in as root and with every variable of the container. OpenCode works as the owner of its data, and never sees the token of our server.
+unset OPENCODE_MCP_HTTP_TOKEN OPENCODE_MCP_HTTP_TOKEN_FILE
+[ "$(id -u)" = 0 ] || exec /opt/opencode/bin/opencode "$@"
+exec setpriv --reuid "$(stat -c %u /data)" --regid "$(stat -c %g /data)" --clear-groups /opt/opencode/bin/opencode "$@"

@@ -118,9 +118,9 @@ opencode-mcp --transport http --urls http://127.0.0.1:5099
 Your client uses this address with `/mcp` at the end. The endpoint is
 stateless and has the same tools as stdio. A client from before MCP `2026-07-28` works too, but it gets no dialogs: what you would be asked is refused, unless your agent answers with `--interaction-mode orchestrator`. Its requests last as long as the call. Ctrl+C stops the server.
 
-A request without the right token gets HTTP 401. The server does not log the token. HTTP is loopback-only and has no
-CORS policy. Host and Origin checks apply to every request; a missing Origin is allowed. Do not expose the endpoint
-through a public proxy or tunnel. See [local HTTP exposure](architecture/server-and-transports.md#local-http-exposure)
+A request without the right token gets HTTP 401. The server does not log the token. It listens only on this machine and has no
+CORS policy. Host and Origin checks apply to every request; a missing Origin is allowed. For other machines, use [the container](container.md#for-other-machines);
+`--public-url` names the address there. See [local HTTP exposure](architecture/server-and-transports.md#local-http-exposure)
 for accepted listening addresses and headers, defaults, and refusal responses.
 
 An invalid transport selector, or HTTP without a usable token, writes one line that says what to change to standard

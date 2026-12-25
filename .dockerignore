@@ -1,0 +1,16 @@
+# Only what the image needs.
+*
+!src
+!tools/opencode/package*.json
+!packaging/container
+!Directory.*.props
+!global.json
+!nuget.config
+!LICENSE
+!THIRD-PARTY-NOTICES.md
+!.editorconfig
+!BannedSymbols*.txt
+!.mcp
+!packaging/README.md
+**/bin
+**/obj

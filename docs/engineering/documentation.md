@@ -17,7 +17,7 @@ maintenance.
 | Decision rationale | `docs/adr/` | Accepted decision context, trade-offs, consequences, and reversal triggers |
 | Domain vocabulary | `GLOSSARY.md` | Current terms and explicitly avoided synonyms |
 | Operational state | `docs/ROADMAP.md` | What is done, next, open, and known to be incomplete; shrinks as work lands |
-| Consumer documentation | `README.md`, `docs/install.md`, `docs/usage.md`, `CHANGELOG.md` | How to use the MCP server, complete on its own (Consumer documentation, below) |
+| Consumer documentation | `README.md`, `docs/install.md`, `docs/usage.md`, `docs/container.md`, `CHANGELOG.md` | How to use the MCP server, complete on its own (Consumer documentation, below) |
 
 Plans, dated research, and session operations live outside this repository. Verification evidence
 belongs in pull requests, not in documents. Canonical documentation is complete without task

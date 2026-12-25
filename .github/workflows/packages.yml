@@ -212,6 +212,39 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+  # The image gets the same server as the packages. Nothing is compiled a second time for it.
+  image:
+    name: Docker image (${{ matrix.rid }})
+    needs: build
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 25
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { rid: linux-x64, runner: ubuntu-24.04 }
+          - { rid: linux-arm64, runner: ubuntu-24.04-arm }
+    steps:
+      - *checkout
+      - *sdk
+      - name: Download the server
+        uses: actions/download-artifact@v8
+        with:
+          name: platform-${{ matrix.rid }}
+          path: platform
+      - name: Build the image
+        shell: bash
+        run: |
+          mkdir server
+          tar -xzf platform/archives/*.tar.gz -C server
+          docker build -t opencode-mcp -f packaging/container/Dockerfile --build-context server=server .
+      - name: Use it as its user does
+        env:
+          OPENCODE_MCP_TEST_IMAGE: opencode-mcp
+        run: dotnet test --project tests/OpenCode.Mcp.Tests/OpenCode.Mcp.Tests.csproj -c Release --treenode-filter "/*/*/ImageTests/*" --minimum-expected-tests 5
+
   assemble:
     name: Collect
     needs: [platforms, build, alpine]

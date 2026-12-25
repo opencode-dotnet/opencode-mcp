@@ -1,0 +1,60 @@
+#!/bin/sh
+# Starts as root and gives each program a user of its own: OpenCode the owner of the projects, and our server one that can neither write them nor read OpenCode's data.
+set -e
+[ "$(id -u)" = 0 ] || { echo "This container must start as root. It gives root up by itself: OpenCode and opencode-mcp each work as a user of their own. Leave out '--user' and 'runAsNonRoot'." >&2; exit 1; }
+
+token_file=$OPENCODE_MCP_HTTP_TOKEN_FILE
+# A secret can come as a file: X_API_KEY_FILE holds the path of X_API_KEY. Other names stay, for example SSL_CERT_FILE.
+for name in $(env | sed -n 's/^\([A-Za-z0-9_]*_API_KEY\|OPENCODE_MCP_HTTP_TOKEN\)_FILE=.*/\1/p'); do
+  value=$(cat "$(printenv "${name}_FILE")")
+  export "$name=$value"
+  unset "${name}_FILE"
+done
+
+# Docker Desktop shows every folder as root's, and there this user can write.
+owner=$(stat -c %u:%g /projects)
+[ "$owner" = 0:0 ] && owner=1000:1000
+[ "$(stat -c %u:%g /data)" = "$owner" ] || chown -R "$owner" /data
+# The logins are in there.
+chmod 700 /data
+as_owner() { setpriv --reuid "${owner%:*}" --regid "${owner#*:}" --clear-groups "$@"; }
+if ! as_owner test -w /projects; then
+  echo "OpenCode cannot write into /projects: it belongs to user $(stat -c %u /projects), and OpenCode works as user ${owner%:*}. Change the owner of that folder on your machine." >&2
+fi
+if [ -n "$token_file" ] && as_owner test -r "$token_file"; then
+  echo "A task can read the token of this server, because the user of OpenCode can read $token_file. When other machines reach this server, pass the token in the variable OPENCODE_MCP_HTTP_TOKEN, or give the file to root with 'chmod 400'." >&2
+fi
+
+# Without a name Git refuses every commit. The projects and OpenCode's own home can still name another one.
+[ -z "$GIT_USER_NAME" ] || git config --system user.name "$GIT_USER_NAME"
+[ -z "$GIT_USER_EMAIL" ] || git config --system user.email "$GIT_USER_EMAIL"
+
+# After a hard end this file still names the old process, and OpenCode would end whoever has its number now.
+rm -f /data/.local/state/opencode/service.json
+
+password=$(head -c 24 /dev/urandom | base64)
+opencode service set port 4096 >&2
+opencode service set password "$password" >&2
+
+# A task can print its own environment, so the token of our server is not in it.
+(
+  unset OPENCODE_MCP_HTTP_TOKEN
+  while :; do opencode serve --service >&2 || true; sleep 1; done
+) &
+
+# Whoever reaches our server must find OpenCode there. A command such as `opencode auth` would start a second one otherwise.
+until bash -c 'exec 3<>/dev/tcp/127.0.0.1/4096' 2>/dev/null; do sleep 0.2; done
+
+# Without a key and a login OpenCode takes a free model of its own provider. A login can still come later, so this only goes into the log.
+( { [ -z "$OPENCODE_API_KEY" ] && models=$(opencode models) && [ -n "$models" ] && ! echo "$models" | grep -qv '^opencode/' && [ "$(opencode auth export)" = "[]" ] \
+  && echo "There is no key and no login, so OpenCode takes a free model on the internet. What it reads in your projects goes there. To take your own model, sign in inside the container or start it with a key." >&2; } & )
+
+# Only what our server needs, and no key of a provider. The token never stands in a command, because a task can see every command.
+for name in $(env | sed -n 's/^\([A-Za-z_][A-Za-z0-9_]*\)=.*/\1/p'); do
+  case $name in PATH | OPENCODE_MCP_* | OTEL_* | SSL_CERT_*) ;; *) unset "$name" ;; esac
+done
+export DOTNET_RUNNING_IN_CONTAINER=true OPENCODE_MCP_URL=http://127.0.0.1:4096 OPENCODE_MCP_PASSWORD="$password"
+
+# Its log leaves out the single requests.
+exec env Logging__LogLevel__Microsoft.AspNetCore=Warning \
+  setpriv --reuid 65532 --regid 65532 --clear-groups /opt/opencode-mcp/opencode-mcp --transport http --urls http://0.0.0.0:8080 "$@"

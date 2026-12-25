@@ -4,7 +4,9 @@
   "description": "The OpenCode program for the tests that run a task; installed with npm ci from the lock file, which has its checksum.",
   "optionalDependencies": {
     "@opencode/cli-darwin-arm64": "2.6.7",
+    "@opencode/cli-linux-arm64": "2.6.7",
     "@opencode/cli-linux-x64": "2.6.7",
+    "@opencode/cli-linux-x64-baseline": "2.6.7",
     "@opencode/cli-windows-x64": "2.6.7"
   }
 }
