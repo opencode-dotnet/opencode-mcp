@@ -164,6 +164,8 @@ SDK's source or internals. The code is in `src/OpenCode.Mcp/Delegation/`. These 
   has ended, it connects again and goes on; the background service gets five seconds to come back
   before an own OpenCode starts, which would not see the turns of the service. An OpenCode that this server
   starts does not get `OPENCODE_MCP_HTTP_TOKEN`, because its model could read the token and call this server.
+- **An OpenCode that the user has named** (`OpenCodeAddressPolicy`). `--opencode-url` wins over `OPENCODE_MCP_URL`, and the password comes only from `OPENCODE_MCP_PASSWORD`, so that it stands in no list of processes. A wrong value stops the start with exit code 2 and is never repeated.
+  `http` works only for this machine, decided by the letters of the address and not by a lookup. Only that OpenCode is used: when it does not answer, the call fails, and the next one tries it again.
 - **When the work has ended** (`SessionWork`). A turn can end while its subagents and background jobs still work, so the state is read, in
   this order: the jobs of the session and its descendants until their report is in an inbox, except persistent shells; the inboxes; the active
   sessions, each followed up through its parents. **Only two looks in a row that find nothing are an end,** because a turn can start a job and

@@ -11,6 +11,12 @@ public sealed record LaunchOptions(McpTransport Transport, IReadOnlyList<string>
     /// <summary>Gets what the sessions can do at most.</summary>
     public SessionPolicy SessionPolicy { get; init; }
 
+    /// <summary>Gets the value of `--opencode-url`, or null.</summary>
+    public string? NamedOpenCode { get; init; }
+
+    /// <summary>Gets the OpenCode that the user has named. Without one the server finds or starts one.</summary>
+    public OpenCodeAddress? OpenCode { get; init; }
+
     /// <summary>Gets the validated credential for the local HTTP host.</summary>
     public HttpBearerToken? HttpToken { get; init; }
 }

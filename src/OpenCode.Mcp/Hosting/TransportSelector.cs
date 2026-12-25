@@ -37,7 +37,8 @@ public static class TransportSelector
             "read-only" => SessionPolicy.ReadOnly,
             _ => throw new ArgumentException(invalidPolicy, nameof(arguments)),
         };
-        return new LaunchOptions(transport, rest.AsReadOnly()) { Interaction = interaction, SessionPolicy = policy };
+        var url = Take(rest, OpenCodeAddressPolicy.UrlOption, $"Pass the address of an OpenCode server once using '{OpenCodeAddressPolicy.UrlOption} <url>'.");
+        return new LaunchOptions(transport, rest.AsReadOnly()) { Interaction = interaction, SessionPolicy = policy, NamedOpenCode = url };
     }
 
     private static InteractionMode? TakeMode(List<string> arguments, string name)

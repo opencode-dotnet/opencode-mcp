@@ -208,6 +208,14 @@ With `--interaction-mode orchestrator` your agent answers OpenCode's permission 
 - **"Ask me where my client can show it, otherwise my agent"** is `--interaction-mode ask-user-or-orchestrator`. A dialog that you close is a no, and your agent is not asked then. `claude -p` closes each dialog by itself, so use `orchestrator` there.
 - **Permissions and questions can have different modes.** `--permission-mode` and `--question-mode` take the same values and win over `--interaction-mode`. With `--question-mode orchestrator`, for example, you decide what OpenCode may do, and your agent answers what it wants to know.
 
+### An OpenCode in a container or on another machine
+
+`opencode-mcp` finds the OpenCode of this machine by itself. To use another one, start it with `--opencode-url https://box.example:4096`, or set `OPENCODE_MCP_URL`. Put the password of that OpenCode into the environment variable `OPENCODE_MCP_PASSWORD`, never into the command.
+
+- **Only this OpenCode is used.** When it does not answer, the task fails and no other one gets it.
+- **`http://` works only for this machine,** for example for a container with a published port. On the way to another machine anybody could read the password, so use HTTPS or an SSH tunnel.
+- **Your agent then works with the directories of that machine.** It must name them as they are there.
+
 ### A workflow without questions
 
 Two programs ask you, so you need both halves:

@@ -1,12 +1,14 @@
 using ModelContextProtocol;
 using OpenCode.Mcp.Hosting;
+using OpenCode.Mcp.Hosting.Models;
 using OpenCode.Sdk;
 
 namespace OpenCode.Mcp.Delegation;
 
 /// <summary>Holds the one connection to OpenCode that all calls share.</summary>
 /// <param name="time">Measures the waiting.</param>
-internal class OpenCodeConnection(TimeProvider time) : IAsyncDisposable
+/// <param name="address">The OpenCode that the user has named, or null.</param>
+internal class OpenCodeConnection(TimeProvider time, OpenCodeAddress? address = null) : IAsyncDisposable
 {
     /// <summary>The user's background service is away for a moment when OpenCode restarts it, for example after an update.</summary>
     private static readonly TimeSpan RestartLimit = TimeSpan.FromSeconds(5);
@@ -26,6 +28,11 @@ internal class OpenCodeConnection(TimeProvider time) : IAsyncDisposable
         await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
+            if (address is not null)
+            {
+                return await GetNamedAsync(address, cancellationToken).ConfigureAwait(false);
+            }
+
             if (_client is { } current && _server is { } server && await IsUsableAsync(server, cancellationToken).ConfigureAwait(false))
             {
                 _isDoubtful = false;
@@ -43,6 +50,12 @@ internal class OpenCodeConnection(TimeProvider time) : IAsyncDisposable
             _server = next;
             _client = next.CreateClient();
             return _client;
+        }
+        catch (OpenCodeServerException error) when (address is not null)
+        {
+            // The SDK names its own option there, and nobody here can set it.
+            var reason = error.Message.Replace("; set OpenCodeServerResolveOptions.Password", "", StringComparison.Ordinal).TrimEnd('.');
+            throw new McpException($"[opencode_unavailable] {reason}. The user has set this address, so no other OpenCode was tried. Tell the user to check it, and the password in {OpenCodeAddressPolicy.PasswordVariable}.", error);
         }
         catch (OpenCodeServerException error)
         {
@@ -80,6 +93,20 @@ internal class OpenCodeConnection(TimeProvider time) : IAsyncDisposable
 
             await Task.Delay(TimeSpan.FromSeconds(0.25), time, cancellationToken).ConfigureAwait(false);
         }
+    }
+
+    /// <summary>Connects to the OpenCode that the user has named, and to no other one.</summary>
+    private async Task<OpenCodeClient> GetNamedAsync(OpenCodeAddress named, CancellationToken cancellationToken)
+    {
+        if (_client is null || _isDoubtful)
+        {
+            var found = await OpenCodeServer.ResolveAsync(new OpenCodeServerResolveOptions { Endpoint = named.Endpoint, Password = named.Password }, cancellationToken).ConfigureAwait(false);
+            await using var _ = found.ConfigureAwait(false);
+            _client ??= found.CreateClient();
+            _isDoubtful = false;
+        }
+
+        return _client;
     }
 
     private static Task<OpenCodeServer> StartAsync(CancellationToken cancellationToken) => OpenCodeServer.StartAsync(new OpenCodeServerOptions

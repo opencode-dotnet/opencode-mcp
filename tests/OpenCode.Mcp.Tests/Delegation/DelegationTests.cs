@@ -23,6 +23,7 @@ public sealed partial class DelegationTests : IAsyncDisposable
     private ScriptedModel? _model;
     private ProcessLaunch? _launch;
     private McpClient? _client;
+    private string _address = "";
 
     /// <summary>Answers a dialog. Without it the client cannot show one.</summary>
     private Func<ElicitRequestParams?, CancellationToken, ValueTask<ElicitResult>>? _user;
@@ -412,6 +413,29 @@ public sealed partial class DelegationTests : IAsyncDisposable
         await EndAsync(restarted);
     }
 
+    /// <summary>The user has named one OpenCode, for example in a container, so no other one may get the task.</summary>
+    [Test]
+    [Arguments("right", "Could not reach server")]
+    [Arguments("wrong", "rejected the password")]
+    [Arguments(null, "requires a password.")]
+    [Arguments("no OpenCode", "did not provide a compatible")]
+    public async Task Delegate_Should_Use_Only_The_Named_OpenCode(string? password, string refusal)
+    {
+        using var named = await StartServiceAsync("right");
+        UseNamed(password == "no OpenCode" ? Model.Address : _address, password);
+        if (password == "right")
+        {
+            await Assert.That((string?)(await DelegateAsync("SAY from the named one"))["answer"]).IsEqualTo("from the named one");
+            await EndAsync(named);
+            await CallToolAsync("sessions");
+        }
+
+        var result = Text(await CallToolAsync("delegate", "prompt", "SAY no", "directory", Launch.WorkingDirectory));
+        await Assert.That(result).Contains("[opencode_unavailable]").And.Contains(refusal).And.Contains("no other OpenCode was tried").And.Contains("OPENCODE_MCP_PASSWORD");
+        await Assert.That(string.Concat(Model.Requests)).DoesNotContain("SAY no");
+        await EndAsync(named);
+    }
+
     /// <summary>What the user has started goes on without this server.</summary>
     [Test]
     public async Task DisposeAsync_Should_Leave_The_Background_Service_Running()
@@ -482,10 +506,17 @@ public sealed partial class DelegationTests : IAsyncDisposable
 
     private static string Text(CallToolResult result) => string.Concat(result.Content.OfType<TextContentBlock>().Select(static block => block.Text));
 
-    /// <summary>Starts a background service in the home of this test, as a user has it.</summary>
-    private async Task<Process> StartServiceAsync()
+    private void UseNamed(string address, string? password) => _launch = Launch with
     {
-        var start = new ProcessStartInfo(OpenCodeProgram(), ["serve", "--service", "--port", "0"])
+        Arguments = [.. Launch.Arguments, "--opencode-url", address],
+        Environment = new Dictionary<string, string?>(Launch.Environment, StringComparer.Ordinal) { ["OPENCODE_MCP_PASSWORD"] = password },
+    };
+
+    /// <summary>Starts a background service in the home of this test, as a user has it.</summary>
+    /// <param name="password">Starts a server that nobody finds, with this password, and not the background service.</param>
+    private async Task<Process> StartServiceAsync(string? password = null)
+    {
+        var start = new ProcessStartInfo(OpenCodeProgram(), ["serve", password is null ? "--service" : "--hostname=127.0.0.1", "--port", "0"])
         {
             WorkingDirectory = Launch.WorkingDirectory,
             CreateNoWindow = true,
@@ -498,9 +529,11 @@ public sealed partial class DelegationTests : IAsyncDisposable
             start.Environment[name] = value;
         }
 
+        start.Environment["OPENCODE_PASSWORD"] = password;
         var service = Process.Start(start) ?? throw new InvalidOperationException("The service did not start.");
         var line = await service.StandardOutput.ReadLineAsync(_guard.Token);
         await Assert.That(line).Contains("listening");
+        _address = line!.Split(' ')[^1];
         return service;
     }
 
