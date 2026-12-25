@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using ModelContextProtocol.Protocol;
@@ -130,7 +131,7 @@ public sealed partial class DelegationTests
     public async Task Delegate_Should_Bring_The_Question_Of_An_Mcp_Server_Only_For_Its_Own_Task(string step, string server, int? dialogsBeforeUserAsks)
     {
         await AddShopsAsync();
-        using var service = await StartServiceAsync();
+        using var service = await StartWithShopsAsync();
         using var user = await ConnectUserAsync();
         AnswerWith("accept", """{"count":3}""");
         if (dialogsBeforeUserAsks == 0)
@@ -163,7 +164,7 @@ public sealed partial class DelegationTests
     public async Task Result_Should_Name_The_Open_Question_Of_An_Mcp_Server()
     {
         await AddShopsAsync();
-        using var service = await StartServiceAsync();
+        using var service = await StartWithShopsAsync();
         using var user = await ConnectUserAsync();
         await AskAsUserAsync(user);
         var report = await ReadUntilAsync(new JsonObject { ["session_id"] = await AskAsUserAsync(user, "CALL shop_eu_order {}") }, "notes");
@@ -177,7 +178,7 @@ public sealed partial class DelegationTests
     public async Task Delegate_Should_Bring_The_Question_Of_An_Mcp_Server_After_A_Move()
     {
         await AddShopsAsync();
-        using var service = await StartServiceAsync();
+        using var service = await StartWithShopsAsync();
         using var user = await ConnectUserAsync();
         AnswerWith("accept", """{"count":3}""");
         var work = DelegateAsync("""
@@ -242,6 +243,20 @@ public sealed partial class DelegationTests
         await _files.File.WriteAllTextAsync(file, script.Replace("\\\\n", "\\n", StringComparison.Ordinal), _guard.Token);
         JsonObject Shop(bool isForScripts) => new() { ["type"] = "local", ["command"] = new JsonArray("node", file), ["codemode"] = isForScripts };
         Configure(new JsonObject { ["mcp"] = new JsonObject { ["servers"] = new JsonObject { ["shop"] = Shop(isForScripts: true), ["shop_eu"] = Shop(isForScripts: false) } } }.ToJsonString(), mode, policy, flags);
+    }
+
+    /// <summary>OpenCode waits only a moment for its MCP servers, and on a slow machine a task would begin without them.</summary>
+    private async Task<Process> StartWithShopsAsync()
+    {
+        var service = await StartServiceAsync();
+        using var user = await ConnectUserAsync();
+        var here = new McpListRequest { Location = new LocationSelector { Directory = Launch.WorkingDirectory } };
+        while ((await user.McpServers.ListMcpServersAsync(here, cancellationToken: _guard.Token)).McpServers.Count(static server => server.Status is McpStatusConnected) < 2)
+        {
+            await Task.Yield();
+        }
+
+        return service;
     }
 
     /// <summary>In a session of the user a closed dialog refuses nothing, and a yes counts.</summary>
