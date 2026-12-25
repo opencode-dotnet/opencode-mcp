@@ -60,11 +60,12 @@ public static class McpApp
     /// <param name="overrideServices">Optional replacements applied after production registrations.</param>
     /// <param name="interaction">Who answers OpenCode, or null for the user.</param>
     /// <param name="sessionPolicy">What the sessions can do at most.</param>
+    /// <param name="openCode">The OpenCode that the user has named, or null to find or start one.</param>
     /// <exception cref="ArgumentNullException"><paramref name="builder"/> is null.</exception>
     /// <exception cref="InvalidOperationException">The product assembly has no informational version.</exception>
     public static void Configure(
         IHostApplicationBuilder builder, McpTransport mode, Action<IServiceCollection>? overrideServices = null,
-        Interaction? interaction = null, SessionPolicy sessionPolicy = SessionPolicy.Inherit)
+        Interaction? interaction = null, SessionPolicy sessionPolicy = SessionPolicy.Inherit, OpenCodeAddress? openCode = null)
     {
         ArgumentNullException.ThrowIfNull(builder);
         builder.Logging.ClearProviders();
@@ -92,7 +93,7 @@ public static class McpApp
 
             builder.Services.AddSingleton(interaction);
             builder.Services.Add(new ServiceDescriptor(typeof(SessionPolicy), sessionPolicy));
-            builder.Services.AddSingleton<OpenCodeConnection>();
+            builder.Services.AddSingleton(services => new OpenCodeConnection(services.GetRequiredService<TimeProvider>(), openCode));
             builder.Services.AddSingleton<LostCalls>();
             builder.Services.TryAddSingleton(TimeProvider.System);
         }

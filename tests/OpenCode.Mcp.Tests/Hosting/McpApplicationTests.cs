@@ -175,7 +175,7 @@ public sealed class McpApplicationTests
         using var errors = new StringWriter(CultureInfo.InvariantCulture);
         var factory = Substitute.For<IMcpHostFactory>();
         var context = await Assert.That(TestContext.Current).IsNotNull();
-        var result = await new McpApplication(factory, errors, _ => token).RunAsync(arguments, context.Execution.CancellationToken);
+        var result = await new McpApplication(factory, errors, name => name == "OPENCODE_MCP_HTTP_TOKEN" ? token : null).RunAsync(arguments, context.Execution.CancellationToken);
 
         await Assert.That(result).IsEqualTo(2);
         await Assert.That(errors.ToString()).IsEqualTo(expected + Environment.NewLine);

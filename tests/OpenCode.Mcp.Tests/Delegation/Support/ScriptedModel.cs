@@ -38,7 +38,8 @@ internal sealed class ScriptedModel : IAsyncDisposable
         },
     }.ToJsonString();
 
-    private string Address => _app.Urls.Single();
+    /// <summary>Gets where it listens.</summary>
+    public string Address => _app.Urls.Single();
 
     public static async Task<ScriptedModel> StartAsync(CancellationToken token)
     {

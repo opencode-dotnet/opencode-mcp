@@ -40,6 +40,7 @@ public sealed class McpApplication
         try
         {
             options = TransportSelector.Parse(arguments);
+            options = options with { OpenCode = OpenCodeAddressPolicy.Resolve(options.NamedOpenCode, _environment) };
             if (options.Transport == McpTransport.Http)
             {
                 options = options with { HttpToken = HttpAuthorizationPolicy.ResolveToken(_environment(HttpAuthorizationPolicy.TokenVariable)) };

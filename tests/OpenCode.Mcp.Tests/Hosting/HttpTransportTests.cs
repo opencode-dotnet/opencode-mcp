@@ -300,7 +300,7 @@ public sealed class HttpTransportTests
 
                 observed = server;
                 lifetime.ApplicationStarted.Register(() => started.TrySetResult());
-            }), static _ => BootstrapAssertions.HttpToken);
+            }), static name => name == "OPENCODE_MCP_HTTP_TOKEN" ? BootstrapAssertions.HttpToken : null);
         var run = application.RunAsync(HostArguments(), stopping.Token);
         try
         {
