@@ -35,6 +35,9 @@ public sealed partial class DelegationTests : IAsyncDisposable
 
     private McpClient Client => _client ?? throw new InvalidOperationException("The client is not connected.");
 
+    /// <summary>Gets the user for the client. A test can change the answer later.</summary>
+    private Func<ElicitRequestParams?, CancellationToken, ValueTask<ElicitResult>>? LatestUser => _user is null ? null : (dialog, token) => _user(dialog, token);
+
     private ProcessLaunch Launch => _launch ?? throw new InvalidOperationException("The test has not started.");
 
     /// <summary>Starts the model, and prepares a server that finds the pinned OpenCode in an empty home.</summary>
@@ -457,6 +460,17 @@ public sealed partial class DelegationTests : IAsyncDisposable
 
     public async ValueTask DisposeAsync()
     {
+        if (_overHttp && _client is not null)
+        {
+            await _client.DisposeAsync();
+        }
+
+        foreach (var server in _servers)
+        {
+            await server.DisposeAsync();
+        }
+
+        _http.Dispose();
         await _server.DisposeAsync();
         if (_model is not null)
         {
@@ -503,7 +517,7 @@ public sealed partial class DelegationTests : IAsyncDisposable
         if (_client is null)
         {
             await _server.StartAsync(Launch, _guard.Token);
-            _client = await _server.ConnectStdioAsync(_guard.Token, answer: _user is null ? null : (dialog, token) => _user(dialog, token));
+            _client = _overHttp ? await ConnectHttpAsync(await _server.WaitForHttpEndpointAsync(_guard.Token)) : await _server.ConnectStdioAsync(_guard.Token, answer: LatestUser);
         }
 
         var arguments = inputs.Chunk(2).ToDictionary(static pair => (string)pair[0]!, static pair => pair[1], StringComparer.Ordinal);

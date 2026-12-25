@@ -14,8 +14,15 @@ public sealed partial class DelegationTests
     [Arguments("ask-user", "orchestrator", "accept", "user: permission, agent: question")]
     [Arguments("orchestrator", "ask-user", "accept", "agent: permission, user: question")]
     [Arguments("auto", "orchestrator", "accept", "agent: question")]
-    public async Task Delegate_Should_Ask_Who_The_User_Has_Named(string permissions, string questions, string? action, string expected)
+    [Arguments("orchestrator", "ask-user", "accept", "agent: permission, user: question", true)]
+    [Arguments("ask-user-or-orchestrator", "ask-user-or-orchestrator", null, "agent: permission, agent: question", true)]
+    public async Task Delegate_Should_Ask_Who_The_User_Has_Named(string permissions, string questions, string? action, string expected, bool overHttp = false)
     {
+        if (overHttp)
+        {
+            UseHttp();
+        }
+
         await WriteSecretAsync();
         Configure("{}", permissions, questions: questions);
         var asked = new List<string>();

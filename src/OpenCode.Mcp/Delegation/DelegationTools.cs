@@ -2,12 +2,12 @@ using System.ComponentModel;
 using System.Text.Json;
 using Microsoft.Extensions.AI;
 using ModelContextProtocol;
+using ModelContextProtocol.Protocol;
 using ModelContextProtocol.Server;
 using OpenCode.Mcp.Hosting;
 using OpenCode.Mcp.Hosting.Models;
 using OpenCode.Sdk;
 using OpenCode.Sdk.Models;
-using McpServer = ModelContextProtocol.Server.McpServer;
 
 namespace OpenCode.Mcp.Delegation;
 
@@ -18,7 +18,9 @@ namespace OpenCode.Mcp.Delegation;
 /// <param name="policy">What the sessions can do at most.</param>
 /// <param name="lost">The calls that the client has given up.</param>
 /// <param name="time">Measures the waiting.</param>
-internal sealed class DelegationTools(OpenCodeConnection connection, ProductIdentity identity, Interaction interaction, SessionPolicy policy, LostCalls lost, TimeProvider time)
+/// <param name="lifetime">Says when the server stops.</param>
+/// <param name="states">Signs what the client carries between two requests, or null over stdio.</param>
+internal sealed class DelegationTools(OpenCodeConnection connection, ProductIdentity identity, Interaction interaction, SessionPolicy policy, LostCalls lost, TimeProvider time, IHostApplicationLifetime? lifetime = null, CallStates? states = null)
 {
     private const int LongestWait = 3600;
     private const int LongestStop = 10;
@@ -30,7 +32,7 @@ internal sealed class DelegationTools(OpenCodeConnection connection, ProductIden
         + "A longer task returns `running`; `next` says what to do. OpenCode works with the user's own OpenCode permissions, not with this client's. "
         + "If the user wants nothing changed, set `read_only`.")]
     public Task<SessionReport> DelegateAsync(
-        McpServer server,
+        RequestContext<CallToolRequestParams> request,
         [Description("The task. OpenCode does not see this conversation, so include what it needs to know. Name files by their path. "
             + "For a secret, name its file, never its value.")] string prompt,
         [Description("Absolute path of the project to work in. New session only.")] string? directory = null,
@@ -46,47 +48,47 @@ internal sealed class DelegationTools(OpenCodeConnection connection, ProductIden
         [AIParameterName("wait_seconds"), Description("How long to wait for the answer, at most 3600.")] int waitSeconds = 60,
         CancellationToken cancellationToken = default) =>
         whenBusy is not ("queue" or "steer" or "restart") ? throw new McpException($"[invalid_arguments] `when_busy` is `queue`, `steer` or `restart`, not '{whenBusy}'.")
-            : RunAsync(new DelegateCall(prompt, directory, sessionId, agent, model, readOnly, command, isolation, whenBusy), server, waitSeconds, cancellationToken);
+            : RunAsync(new DelegateCall(prompt, directory, sessionId, agent, model, readOnly, command, isolation, whenBusy), request, waitSeconds, cancellationToken);
 
     /// <summary>Waits for a session that a call has left running.</summary>
     [McpServerTool(Name = "wait", Title = "OpenCode: wait for a session", ReadOnly = false, Destructive = false, Idempotent = true, OpenWorld = false)]
     [Description("Wait until an OpenCode session has finished, its background work included. If this client can show dialogs, the user answers OpenCode's questions in them during the wait. "
         + "`running` is not an error: call it again, or go on with other work.")]
     public Task<SessionReport> WaitAsync(
-        McpServer server,
+        RequestContext<CallToolRequestParams> request,
         [AIParameterName("session_id"), Description("The session to wait for.")] string sessionId,
         [AIParameterName("wait_seconds"), Description("At most 3600.")] int waitSeconds = 110,
         CancellationToken cancellationToken = default) =>
-        ReportAsync(sessionId, waitSeconds, server, cancellationToken);
+        ReportAsync(sessionId, waitSeconds, Begin(request, waitSeconds), cancellationToken);
 
     /// <summary>Reads a session as it is now.</summary>
     [McpServerTool(Name = "result", Title = "OpenCode: read a session", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false)]
     [Description("Read an OpenCode session now, without waiting: its status, last answer, changed files and open requests. `cursor` goes back to earlier turns. "
         + "`offset` continues an answer that was cut. To wait for a running session, use `wait`.")]
     public Task<SessionReport> ReadAsync(
-        McpServer server,
+        RequestContext<CallToolRequestParams> request,
         [AIParameterName("session_id"), Description("The session to read.")] string sessionId,
         [Description("The `next_cursor` of an earlier `result`.")] string? cursor = null,
         [Description("The `next_offset` of an answer that was cut.")] int offset = 0,
         CancellationToken cancellationToken = default) =>
-        ReportAsync(sessionId, waitSeconds: 0, server, cancellationToken, isLooking: true, page: new ResultPage(cursor, offset));
+        ReportAsync(sessionId, waitSeconds: 0, Begin(request, 0), cancellationToken, isLooking: true, page: new ResultPage(cursor, offset));
 
     /// <summary>Stops a session with everything that works for it.</summary>
     [McpServerTool(Name = "cancel", Title = "OpenCode: stop a session", ReadOnly = false, Destructive = true, Idempotent = true, OpenWorld = false)]
     [Description("Stop an OpenCode session: its turn, its subagents, its background jobs and the prompts you queued. Files that it has changed stay changed. "
         + "`delegate` can continue the session later.")]
     public Task<SessionReport> CancelAsync(
-        McpServer server,
+        RequestContext<CallToolRequestParams> request,
         [AIParameterName("session_id"), Description("The session to stop.")] string sessionId,
         CancellationToken cancellationToken = default) =>
-        ReportAsync(sessionId, LongestStop, server, cancellationToken, isLooking: true, stops: true);
+        ReportAsync(sessionId, LongestStop, Begin(request, LongestStop), cancellationToken, isLooking: true, stops: true);
 
     /// <summary>Answers for the user, who has allowed that with the interaction mode.</summary>
     [McpServerTool(Name = "reply", Title = "OpenCode: answer a request", ReadOnly = false, Destructive = true, Idempotent = false, OpenWorld = true)]
     [Description("Answer a permission request or a question that a result routed to you. Approve only what the user allowed. If unsure, reject and say what is missing. "
         + "A permission request (`per_…`) takes `decision`; a question (`frm_…`) takes `answers`, or `decision: reject` to decline it.")]
     public Task<SessionReport> ReplyAsync(
-        McpServer server,
+        RequestContext<CallToolRequestParams> request,
         [AIParameterName("session_id"), Description("The session of the result.")] string sessionId,
         [AIParameterName("request_id"), Description("The request's ID from the result.")] string requestId,
         [Description("`once` allows this one action. One of: `once`, `reject`.")] string? decision = null,
@@ -94,7 +96,7 @@ internal sealed class DelegationTools(OpenCodeConnection connection, ProductIden
         [Description("The reason, for OpenCode's model.")] string? message = null,
         [AIParameterName("wait_seconds"), Description("At most 3600.")] int waitSeconds = 110,
         CancellationToken cancellationToken = default) =>
-        ReportAsync(sessionId, waitSeconds, server, cancellationToken, isLooking: true, reply: new AgentReply(requestId, decision, answers, message));
+        ReportAsync(sessionId, waitSeconds, Begin(request, waitSeconds), cancellationToken, isLooking: true, reply: new AgentReply(requestId, decision, answers, message));
 
 #pragma warning restore MEAI001
 
@@ -131,23 +133,101 @@ internal sealed class DelegationTools(OpenCodeConnection connection, ProductIden
         return await UseAsync(client, sessionId: null, () => new SessionSearch(client).FindAsync(query, directory, all, cursor, cancellationToken)).ConfigureAwait(false);
     }
 
-    private async Task<SessionReport> RunAsync(DelegateCall call, McpServer server, int waitSeconds, CancellationToken cancellationToken)
+    private async Task<SessionReport> RunAsync(DelegateCall call, RequestContext<CallToolRequestParams> request, int waitSeconds, CancellationToken cancellationToken)
     {
-        var notes = new List<string>();
-        if (lost.TryTake(call, out var sending))
+        var turn = Begin(request, waitSeconds);
+        var sending = turn.State.IsSent || await HasArrivedAsync(turn, cancellationToken).ConfigureAwait(false) ? Task.FromResult(turn.State.SessionId!) : null;
+        if (sending is null)
         {
-            notes.Add("This client stopped waiting for the same call before, and this is its session. Nothing was sent again. To do the task once more, call `delegate` again with the same inputs.");
+            var isRepeated = lost.TryTake(call, out sending);
+            // Over stdio each client has its own server. Over HTTP another window can have the same task, and only the calling model knows whose call it was.
+            if (isRepeated && states is not null)
+            {
+                throw new McpException($"[repeated_call] Nothing was sent. A client stopped waiting for a call with the same inputs, and its session `{await sending!.ConfigureAwait(false)}` can still be working. If that was your call, call `wait` with this `session_id`. "
+                    + "If it was not, call `delegate` again with the same inputs.");
+            }
+
+            if (isRepeated)
+            {
+                turn.Notes.Add("This client stopped waiting for the same call before, and this is its session. Nothing was sent again. To do the task once more, call `delegate` again with the same inputs.");
+            }
+
+            if (states is not null)
+            {
+                // Whoever repeats this start brings the same IDs, and OpenCode does nothing twice.
+                turn.State = turn.State with { SessionId = call.SessionId ?? turn.State.SessionId ?? OpenCodeId.CreateSession(time.GetUtcNow()), MessageId = turn.State.MessageId ?? OpenCodeId.CreateMessage(time.GetUtcNow()) };
+            }
         }
 
-        // A client that gives up now must not leave a session that nobody knows, and a command can need minutes until it has started.
-        sending ??= SendAsync(call, notes, CancellationToken.None);
-        await using var givenUp = cancellationToken.Register(() => lost.Add(call, sending)).ConfigureAwait(false);
-        return await ReportAsync(await sending.ConfigureAwait(false), waitSeconds, server, cancellationToken, said: notes).ConfigureAwait(false);
+        // A client that gives up now must not leave a session that nobody knows. A command can need minutes until it has started, and OpenCode has no ID for it. So nobody may repeat it, and the request lasts as long as that.
+        sending ??= SendAsync(call, turn, CancellationToken.None);
+        await using var givenUp = cancellationToken.Register(() => lost.Add(call, sending, turn.State.SessionId)).ConfigureAwait(false);
+        try
+        {
+            // A server that stops finishes this too, because OpenCode would leave half of a worktree behind.
+            await (turn.IsOverHttp && call.Command is null ? sending.WaitAsync(turn.LeftOfRequest, time, cancellationToken) : sending).ConfigureAwait(false);
+        }
+        catch (TimeoutException) when (!sending.IsCompleted)
+        {
+            throw turn.ComeBack(isStarting: true);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            // This can come before the callback above, and then nobody would remember the start.
+            lost.Add(call, sending, turn.State.SessionId);
+            throw;
+        }
+
+        var id = await sending.ConfigureAwait(false);
+        turn.State = turn.State with { IsSent = true, SessionId = id };
+        return await ReportAsync(id, waitSeconds, turn, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>Says whether an earlier request of this call has brought the prompt to OpenCode. As long as the server that got it can still be at it, this waits.</summary>
+    private async Task<bool> HasArrivedAsync(CallTurn turn, CancellationToken cancellationToken)
+    {
+        while (turn.State is { SessionId: { } id, MessageId: { } message, Rounds: > 0 })
+        {
+            if (await ExistsAsync(await connection.GetAsync(cancellationToken).ConfigureAwait(false), id, message, cancellationToken).ConfigureAwait(false))
+            {
+                return true;
+            }
+
+            if (!turn.State.IsStarting || turn.State.Rounds > 3)
+            {
+                return false;
+            }
+
+            if (turn.LeftOfRequest == TimeSpan.Zero || turn.Stopping.IsCancellationRequested)
+            {
+                throw turn.ComeBack(isStarting: true);
+            }
+
+            await Task.Delay(TimeSpan.FromSeconds(1), time, cancellationToken).ConfigureAwait(false);
+        }
+
+        return false;
+    }
+
+    /// <summary>Says whether OpenCode has a prompt. One that waits is in the inbox first and then among the messages.</summary>
+    private static async Task<bool> ExistsAsync(OpenCodeClient client, string sessionId, string messageId, CancellationToken cancellationToken)
+    {
+        var session = client.Sessions.GetSessionClient(sessionId);
+        try
+        {
+            var waiting = (await session.ListInboxAsync(cancellationToken: cancellationToken).ConfigureAwait(false)).Inbox;
+            return waiting.Any(item => item.Id == messageId) || await session.GetMessageAsync(messageId, cancellationToken: cancellationToken).ConfigureAwait(false) is not null;
+        }
+        catch (OpenCodeApiException error) when (error.Error is SessionNotFoundError or MessageNotFoundError)
+        {
+            return false;
+        }
     }
 
     /// <summary>Sends the task to a new session or to the one of the call, and returns its ID.</summary>
-    private async Task<string> SendAsync(DelegateCall call, List<string> notes, CancellationToken cancellationToken)
+    private async Task<string> SendAsync(DelegateCall call, CallTurn turn, CancellationToken cancellationToken)
     {
+        var notes = turn.Notes;
         var client = await connection.GetAsync(cancellationToken).ConfigureAwait(false);
         var mark = new Dictionary<string, JsonElement>(StringComparer.Ordinal)
         {
@@ -155,7 +235,7 @@ internal sealed class DelegationTools(OpenCodeConnection connection, ProductIden
         };
         var start = new TaskStart(client, policy, mark, time, notes);
         var id = await UseAsync(client, call.SessionId, () => call.SessionId is null
-            ? start.CreateAsync(call.Directory, call.Agent, call.Model, call.ReadOnly, call.Command, call.Isolation, cancellationToken)
+            ? start.CreateAsync(turn.State.SessionId, call.Directory, call.Agent, call.Model, call.ReadOnly, call.Command, call.Isolation, cancellationToken)
             : start.ContinueAsync(call.SessionId, call.Directory, call.Agent, call.Model, call.ReadOnly, call.Command, call.Isolation, call.WhenBusy == "restart", cancellationToken)).ConfigureAwait(false);
         var session = client.Sessions.GetSessionClient(id);
         try
@@ -167,7 +247,7 @@ internal sealed class DelegationTools(OpenCodeConnection connection, ProductIden
             }
 
             // Queued by default, because a prompt that joins a running turn shares one answer with it. After a stop it must run before the prompts that wait already.
-            var request = new SessionPromptRequest { Text = call.Prompt, Metadata = mark, Delivery = new(call.WhenBusy == "queue" ? SessionInboxDelivery.Queue : SessionInboxDelivery.Steer) };
+            var request = new SessionPromptRequest { Id = turn.State.MessageId, Text = call.Prompt, Metadata = mark, Delivery = new(call.WhenBusy == "queue" ? SessionInboxDelivery.Queue : SessionInboxDelivery.Steer) };
             await UseAsync(client, id, () => session.PromptAsync(request, cancellationToken: cancellationToken)).ConfigureAwait(false);
         }
         catch (McpException error) when (call.SessionId is null && error.InnerException is OpenCodeApiException { Error: LocationNotFoundError })
@@ -180,17 +260,26 @@ internal sealed class DelegationTools(OpenCodeConnection connection, ProductIden
         return id;
     }
 
-    private async Task<SessionReport> ReportAsync(string sessionId, int waitSeconds, McpServer server, CancellationToken cancellationToken, bool isLooking = false, bool stops = false,
-        ResultPage? page = null, AgentReply? reply = null, IReadOnlyList<string>? said = null)
+    private CallTurn Begin(RequestContext<CallToolRequestParams> request, int waitSeconds)
     {
-        var limit = TimeSpan.FromSeconds(Math.Clamp(waitSeconds, 0, LongestWait));
-        List<string> notes = [.. said ?? []];
-        if (waitSeconds > LongestWait)
+        // A client with the older handshake cannot come back, so its request lasts as long as the call.
+        var turn = new CallTurn(request, states is not null && request.Server.IsMrtrSupported ? states : null, TimeSpan.FromSeconds(Math.Clamp(waitSeconds, 0, LongestWait)), time, lifetime?.ApplicationStopping ?? CancellationToken.None);
+        turn.Notes.AddRange(turn.State.Notes);
+        turn.TakeAnswer();
+        return turn;
+    }
+
+    private async Task<SessionReport> ReportAsync(string sessionId, int waitSeconds, CallTurn turn, CancellationToken cancellationToken, bool isLooking = false, bool stops = false,
+        ResultPage? page = null, AgentReply? reply = null)
+    {
+        var notes = turn.Notes;
+        if (waitSeconds > LongestWait && turn.State.Rounds == 0)
         {
             notes.Add($"`wait_seconds` was cut to {LongestWait}.");
         }
 
-        var start = time.GetTimestamp();
+        reply = turn.State.IsSent ? null : reply;
+        isLooking &= !turn.State.IsSent;
         OpenCodeClient? first = null;
         UserDialog? dialog = null;
         while (true)
@@ -217,7 +306,7 @@ internal sealed class DelegationTools(OpenCodeConnection connection, ProductIden
                         notes.Add("The session is the user's own, not one that `delegate` has started.");
                     }
 
-                    dialog ??= new UserDialog(server, root.Session.Location.Directory);
+                    dialog ??= new UserDialog(turn, root.Session.Location.Directory);
                     OpenRequests Create() => new(client, isOurs, interaction, dialog, isLooking, notes);
                     var requests = Create();
                     var work = new SessionWork(client, sessionId, requests, time);
@@ -226,17 +315,26 @@ internal sealed class DelegationTools(OpenCodeConnection connection, ProductIden
                     {
                         await work.WaitAsync(TimeSpan.Zero, cancellationToken).ConfigureAwait(false);
                         // From here on the call is a `wait`. When the connection breaks, nobody knows whether the answer has arrived. It is not sent again, and the result shows a request that is still open.
-                        (reply, isLooking) = (null, false);
+                        (reply, isLooking, turn.State) = (null, false, turn.State with { IsSent = true });
                         notes.Add(await answer.SendAsync(client, requests, root.Session, TaskStart.HasPolicy(root.Session, policy), cancellationToken).ConfigureAwait(false));
                         before = requests.ForAgent.FindAll(item => item.RequestId != answer.RequestId);
                         work = new SessionWork(client, sessionId, Create(), time);
                     }
 
-                    var left = limit - time.GetElapsedTime(start);
                     var ended = stops
-                        ? await new SessionCancellation(client, work, TaskStart.Mark, notes).StopAsync(sessionId, left, cancellationToken).ConfigureAwait(false)
-                        : await work.WaitAsync(left, cancellationToken).ConfigureAwait(false);
+                        ? await new SessionCancellation(client, work, TaskStart.Mark, notes).StopAsync(sessionId, turn.Left, cancellationToken).ConfigureAwait(false)
+                        : await WaitAsync(work, turn, cancellationToken).ConfigureAwait(false);
                     notes.AddRange(before.Where(item => work.ForAgent.All(left => left.RequestId != item.RequestId)).Select(static item => $"No longer open after your answer: {DialogText.Show(item.Text, 200)}"));
+                    if (!ended && !stops && turn.IsOverHttp && turn.Left > TimeSpan.Zero && work.ForAgent.Count == 0 && !requests.NeedsNewCall)
+                    {
+                        throw turn.ComeBack();
+                    }
+
+                    if (turn.State.Answers.Count > 0)
+                    {
+                        notes.Add("The answer of a dialog was not used, because the request was settled already.");
+                    }
+
                     var report = await SessionReport.ReadAsync(client, sessionId, work, ended, notes, time.GetUtcNow(), page, cancellationToken).ConfigureAwait(false);
                     return stops && !ended ? report with { Status = "running", Requests = null, Next = "Something still works. Call `cancel` again, or tell the user to stop it in OpenCode." } : report;
                 }).ConfigureAwait(false);
@@ -245,6 +343,20 @@ internal sealed class DelegationTools(OpenCodeConnection connection, ProductIden
             {
                 first = client;
             }
+        }
+    }
+
+    /// <summary>Waits as long as this request can. When the server stops, another one goes on.</summary>
+    private static async Task<bool> WaitAsync(SessionWork work, CallTurn turn, CancellationToken cancellationToken)
+    {
+        using var end = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, turn.Stopping);
+        try
+        {
+            return await work.WaitAsync(turn.LeftNow, end.Token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (turn.Stopping.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
+        {
+            return false;
         }
     }
 

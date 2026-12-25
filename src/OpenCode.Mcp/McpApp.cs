@@ -78,29 +78,28 @@ public static class McpApp
         var mcp = builder.Services.AddMcpServer(options =>
         {
             options.ServerInfo = new Implementation { Name = identity.Name, Version = identity.Version };
-            options.ServerInstructions = mode == McpTransport.Http ? null : Instructions + Describe(interaction);
-            // Without a version, the MCP C# SDK also answers clients that start with the older handshake. HTTP does not.
-            options.ProtocolVersion = mode == McpTransport.Http ? "2026-07-28" : null;
-        }).WithTools<BootstrapTools>();
+            options.ServerInstructions = Instructions + Describe(interaction);
+            // Without a version, the MCP C# SDK also answers clients that start with the older handshake.
+        }).WithTools<BootstrapTools>().WithTools<DelegationTools>(DelegationJson.CreateToolOptions());
+        if (!interaction.Has(InteractionMode.Orchestrator) && !interaction.Has(InteractionMode.AskUserOrOrchestrator))
+        {
+            builder.Services.PostConfigure<ModelContextProtocol.Server.McpServerOptions>(static options => _ = options.ToolCollection is { } tools && tools.TryGetPrimitive("reply", out var reply) && tools.Remove(reply));
+        }
 
+        builder.Services.AddSingleton(interaction);
+        builder.Services.Add(new ServiceDescriptor(typeof(SessionPolicy), sessionPolicy));
+        builder.Services.AddSingleton(services => new OpenCodeConnection(services.GetRequiredService<TimeProvider>(), openCode));
+        builder.Services.AddSingleton<LostCalls>();
         if (mode == McpTransport.Stdio)
         {
-            mcp.WithStdioServerTransport().WithTools<DelegationTools>(DelegationJson.CreateToolOptions());
-            if (!interaction.Has(InteractionMode.Orchestrator) && !interaction.Has(InteractionMode.AskUserOrOrchestrator))
-            {
-                builder.Services.PostConfigure<ModelContextProtocol.Server.McpServerOptions>(static options => _ = options.ToolCollection is { } tools && tools.TryGetPrimitive("reply", out var reply) && tools.Remove(reply));
-            }
-
-            builder.Services.AddSingleton(interaction);
-            builder.Services.Add(new ServiceDescriptor(typeof(SessionPolicy), sessionPolicy));
-            builder.Services.AddSingleton(services => new OpenCodeConnection(services.GetRequiredService<TimeProvider>(), openCode));
-            builder.Services.AddSingleton<LostCalls>();
-            builder.Services.TryAddSingleton(TimeProvider.System);
+            mcp.WithStdioServerTransport();
         }
         else
         {
             mcp.WithHttpTransport(static options => options.SessionMode = HttpServerSessionMode.Stateless);
         }
+
+        builder.Services.TryAddSingleton(TimeProvider.System);
 
         overrideServices?.Invoke(builder.Services);
     }

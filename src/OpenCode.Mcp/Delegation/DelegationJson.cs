@@ -3,6 +3,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Text.Json.Serialization.Metadata;
 using ModelContextProtocol;
+using OpenCode.Mcp.Hosting;
 
 namespace OpenCode.Mcp.Delegation;
 
@@ -12,6 +13,7 @@ namespace OpenCode.Mcp.Delegation;
 [JsonSerializable(typeof(SessionList))]
 [JsonSerializable(typeof(Dictionary<string, string>))]
 [JsonSerializable(typeof(SessionGoal))]
+[JsonSerializable(typeof(CallState))]
 internal sealed partial class DelegationJson : JsonSerializerContext
 {
     /// <summary>Creates the options for the inputs and results of the tools.</summary>

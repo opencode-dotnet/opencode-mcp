@@ -6,14 +6,14 @@ The MCP tools that make this product complete (`../VISION.md`). This file owns t
 
 | Tool | What it does | State | Proof |
 |---|---|---|---|
-| `delegate` | Sends work to a new or an existing OpenCode session and waits up to a limit; returns the result, or `running` with the session ID | Partly: everything, over stdio only | |
-| `wait` | Keeps waiting for a session, and asks the user the requests that are routed to them | Partly: everything, over stdio only | |
-| `result` | Reads a snapshot of the latest turn, without waiting or answering requests | Partly: everything, over stdio only | |
-| `cancel` | Interrupts the work of a session | Partly: the turn, the subagents, the background jobs and our queued prompts, over stdio | |
+| `delegate` | Sends work to a new or an existing OpenCode session and waits up to a limit; returns the result, or `running` with the session ID | Partly: everything except the two limits below | |
+| `wait` | Keeps waiting for a session, and asks the user the requests that are routed to them | Partly: everything except the two limits below | |
+| `result` | Reads a snapshot of the latest turn, without waiting or answering requests | Partly: everything except the two limits below | |
+| `cancel` | Interrupts the work of a session | Partly: everything except the two limits below | |
 | `requests` | Lists the pending permission requests and questions of a session and its child sessions, and who can answer each | Dropped on 2026-12-22 by the maintainer: `result` shows the open requests | |
-| `reply` | Answers a request that is routed to the calling agent; registered only when the configuration can route one there | Partly: everything, over stdio only | |
-| `sessions` | Lists OpenCode sessions, by default the root sessions created through this server | Partly: everything, over stdio only | |
-| `catalog` | Lists the agents, commands and models for a directory | Partly: everything, over stdio only | |
+| `reply` | Answers a request that is routed to the calling agent; registered only when the configuration can route one there | Partly: everything except the two limits below | |
+| `sessions` | Lists OpenCode sessions, by default the root sessions created through this server | Partly: everything except the two limits below | |
+| `catalog` | Lists the agents, commands and models for a directory | Partly: everything except the two limits below | |
 
 `bootstrap_ping` stays beside them as the connectivity probe (`server-and-transports.md`).
 
@@ -23,9 +23,7 @@ The approved design is the list, and only the maintainer takes a row out. The ma
 
 | Step | Tool | What is missing |
 |---|---|---|
-| **Around it** | All | The URL and password of another OpenCode, the tools over HTTP, progress messages |
-| | `delegate`, `wait` | The dialogs over HTTP. That server keeps nothing between two calls, so they need a protected state |
-| | All | No result above 24,000 bytes, and 50 seconds as the limit for a call that only reads |
+| **Around it** | All | No result above 24,000 bytes, and 50 seconds as the limit for a call that only reads |
 
 ## Rules
 

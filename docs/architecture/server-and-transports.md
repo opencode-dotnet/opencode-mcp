@@ -122,7 +122,7 @@ The MCP server is built for MCP revision `2026-07-28`, through the MCP C# SDK.
   `2024-11-05` to `2025-11-25`. The product has no code for it, and such a client gets only what the SDK gives it. This
   stays as long as it takes no feature away from `2026-07-28` and needs no code; the day it does, it goes. A connection
   with the older handshake never counts as proof of the modern protocol.
-- **HTTP** speaks `2026-07-28` only.
+- **Older clients on HTTP** get the same without a session, because the server keeps none. So they count as clients without dialogs, get no state, and their request lasts as long as the call. If this ever needs a change for `2026-07-28`, it goes.
 - Discovery is optional in the specification. This product's test contract requires it, and
   requires discovery to report the server identity, version, and capabilities.
 - Out of scope: legacy SSE, stateful compatibility sessions, the Apps and Tasks extensions,
@@ -156,7 +156,7 @@ a health check of any of them.
 ### OpenCode-backed tools
 
 An MCP tool that operates on OpenCode consumes the published OpenCode .NET SDK package, never that
-SDK's source or internals. The code is in `src/OpenCode.Mcp/Delegation/`. These tools are offered over stdio only.
+SDK's source or internals. The code is in `src/OpenCode.Mcp/Delegation/`. Both transports offer the same tools.
 
 - **One connection for all calls** (`OpenCodeConnection`). The first call finds the background service of the user, or starts
   an OpenCode of its own, within 25 seconds. A found one is never stopped; an own one ends with this server. An own one is replaced only
@@ -166,6 +166,15 @@ SDK's source or internals. The code is in `src/OpenCode.Mcp/Delegation/`. These 
   starts does not get `OPENCODE_MCP_HTTP_TOKEN`, because its model could read the token and call this server.
 - **An OpenCode that the user has named** (`OpenCodeAddressPolicy`). `--opencode-url` wins over `OPENCODE_MCP_URL`, and the password comes only from `OPENCODE_MCP_PASSWORD`, so that it stands in no list of processes. A wrong value stops the start with exit code 2 and is never repeated.
   `http` works only for this machine, decided by the letters of the address and not by a lookup. Only that OpenCode is used: when it does not answer, the call fails, and the next one tries it again.
+- **A call over HTTP goes on in another request** (`CallTurn`, `CallStates`). Many clients end a request after 60 seconds. So the server answers after 50 seconds, or when a tool shows a dialog, with `InputRequiredResult`, and the client comes back by itself. The
+  server keeps nothing in between: `requestState` says where the call stands, and OpenCode holds the work and the open requests. So any server with the same token and the same OpenCode can go on, also after a restart. A server that stops sends its clients away at once.
+  - The state is signed (HMAC-SHA256). The key comes from `OPENCODE_MCP_HTTP_TOKEN` and `OPENCODE_MCP_PASSWORD`, so all copies have it. The client knows only the first, and a slow derivation (PBKDF2) keeps it from guessing the second; without a password of OpenCode it could sign a state itself, but it is also the one that shows the dialogs. It works only for the same tool with the same inputs, for two minutes, or for an hour with an open dialog. Everything else gets `[call_expired]` before OpenCode is asked. It holds nothing that this client does not get anyway.
+  - It says which request of OpenCode a dialog was about. The server reads that request again and offers only what OpenCode offers. Without an answer the same dialog comes again.
+  - The IDs of the session and the prompt are chosen before the first of them is sent. Whoever repeats a start looks first whether the prompt has arrived. As long as the first server can still be at it, for at most three more requests, nobody starts again. A server that stops finishes a start first, as long as its host waits: 30 seconds by default, and 10 with `docker stop`. One that is killed while OpenCode makes a worktree leaves that behind, unused.
+  - OpenCode has no ID for a command and stops it when the connection breaks. So the request that starts one lasts as long as its shell parts, and nobody repeats it.
+  - Clients end a call after the tenth time, so after the seventh dialog or the eighth request a tool returns `running`.
+- **A repeated task over HTTP** (`LostCalls`). Over stdio each client has its own server, so the same call after one that was given up gets its session. Over HTTP nothing says which client calls. The first such call fails with `[repeated_call]` and names the
+  session, and the next one is a new task. This memory belongs to one server. With several, the repeat can reach another one, and then the task runs twice.
 - **When the work has ended** (`SessionWork`). A turn can end while its subagents and background jobs still work, so the state is read, in
   this order: the jobs of the session and its descendants until their report is in an inbox, except persistent shells; the inboxes; the active
   sessions, each followed up through its parents. **Only two looks in a row that find nothing are an end,** because a turn can start a job and

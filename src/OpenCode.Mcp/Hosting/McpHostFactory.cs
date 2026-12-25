@@ -47,7 +47,8 @@ public sealed class McpHostFactory : IMcpHostFactory
             filter.AllowedHosts = ["localhost", "127.0.0.1", "[::1]"];
             filter.AllowEmptyHosts = false;
         });
-        McpApp.Configure(builder, McpTransport.Http, _overrideServices);
+        builder.Services.AddSingleton(services => new CallStates(token.CreateStateKey(options.OpenCode?.Password), services.GetRequiredService<TimeProvider>()));
+        McpApp.Configure(builder, McpTransport.Http, _overrideServices, options.Interaction, options.SessionPolicy, options.OpenCode);
         var app = builder.Build();
         app.Use(static (context, next) =>
         {

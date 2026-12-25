@@ -59,13 +59,13 @@ public sealed class SessionWorkTests
     {
         var lost = new LostCalls(new HourlyClock());
         var call = new DelegateCall("", null, null, null, null, false, "release", null, "queue");
-        lost.Add(call, new TaskCompletionSource<string>().Task);
+        lost.Add(call, new TaskCompletionSource<string>().Task, chosen: null);
         await Assert.That(lost.TryTake(call, out _)).IsTrue();
-        lost.Add(call, Task.FromResult("ses_task"));
+        lost.Add(call, Task.FromResult("ses_task"), chosen: null);
         await Assert.That(lost.TryTake(call, out _)).IsFalse();
 
         lost = new LostCalls(TimeProvider.System);
-        lost.Add(call, Task.FromException<string>(new InvalidOperationException()));
+        lost.Add(call, Task.FromException<string>(new InvalidOperationException()), chosen: null);
         await Assert.That(lost.TryTake(call, out _)).IsFalse().Because("the next call must be a real one");
     }
 
