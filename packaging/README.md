@@ -1,28 +1,40 @@
 # OpenCode MCP
 
-Unofficial. This project is not affiliated with or endorsed by the OpenCode team.
+Give OpenCode a task from your coding agent and get the answer back in the same conversation.
 
-`opencode-mcp` is an MCP server for OpenCode, a thin adapter over the OpenCode .NET SDK.
-An MCP client connects to it over the Model Context Protocol and uses its MCP tools.
+> "Ask OpenCode to find out why the login test is flaky."
 
-The server runs over standard input and output by default, or as a loopback-only
-Streamable HTTP endpoint on request. It offers one MCP tool, `bootstrap_ping`, a
-connectivity probe that checks only the connection between the MCP client and this
-server, not OpenCode or a model provider.
+Your agent sends OpenCode the task, and OpenCode works on it with its own model, tools and permissions. When OpenCode
+needs your approval, Claude Code shows you the request.
 
-The native server needs no installed .NET runtime.
+Unofficial preview. This project is not affiliated with or endorsed by the OpenCode team.
 
-This is a pre-release.
+## Try it with Claude Code
 
-Install the command for one version and start it:
+You need Claude Code and [OpenCode](https://opencode.ai) on the same machine, a model that works in OpenCode, and the
+.NET 10 SDK.
 
-    dotnet tool install -g OpenCodeDotNet.Mcp --version <version>
-    opencode-mcp --transport stdio
+1. Install the server, with the version of this page:
 
-Or let an MCP client start it on demand, with nothing installed beforehand:
+       dotnet tool install -g OpenCodeDotNet.Mcp --version <version>
 
-    dotnet dnx -v minimal OpenCodeDotNet.Mcp@<version> --yes -- --transport stdio
+2. Connect Claude Code:
 
-Both commands need the .NET 10 SDK and a published version. Installing `OpenCodeDotNet.Mcp`
-selects the native implementation package for the machine; the installed command runs its native
-executable directly and does not need the .NET runtime to run.
+       claude mcp add --scope user opencode -- opencode-mcp --transport stdio
+
+3. Open Claude Code in a project that you trust. OpenCode loads the plugins and MCP servers of the project, and its
+   model can receive the contents of files. Then ask:
+
+   > Use OpenCode in read-only mode to find out how to run this project's tests. Give me the command and the file
+   > where you found it.
+
+You should see Claude call `delegate` and give you OpenCode's answer: a command, and the file that names it. For a
+longer task, Claude uses `wait` to get the result.
+
+## More
+
+- [Install without .NET, for other clients, upgrade and remove](https://github.com/opencode-dotnet/opencode-mcp/blob/master/docs/install.md)
+- [Permissions, several tasks at once, HTTP](https://github.com/opencode-dotnet/opencode-mcp/blob/master/docs/usage.md)
+- [Changes](https://github.com/opencode-dotnet/opencode-mcp/blob/master/CHANGELOG.md)
+
+The installed command is a native program and does not need the .NET runtime.

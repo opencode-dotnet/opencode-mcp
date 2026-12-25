@@ -5,25 +5,41 @@ Date: 2026-12-25
 Say what OpenCode should do: "Let OpenCode find out why the login test is flaky." Your agent calls `delegate` and gets the
 answer. A longer task returns `running` after a minute, and the agent goes on with `wait`.
 
+**Which OpenCode does the work?** The background service of your own OpenCode, with your models, logins and permissions. When none runs, this server starts one that ends with it.
+
+## Who gives permission
+
 - **OpenCode works with your OpenCode permissions, not with those of your agent.** Where OpenCode would ask you, your agent's client shows a
   dialog: allow it once, always, or not. Nothing is allowed without your answer. A client that cannot show dialogs, and
   `claude -p`, refuse, and the report names it. In a session that you have started yourself they refuse nothing; you answer there.
-- **Go on in the same session.** "Ask OpenCode to add a test for that" continues where the last task ended, also with another agent or model.
-  `catalog` lists the ones that work in your project.
-- **"Tell OpenCode to use the other library", while a turn is running.** Your agent can add that to the turn, or stop the turn and send it then. Otherwise it waits until the turn has ended.
-- **Your client gave up on a call?** When your agent repeats it within ten minutes with the same inputs (only `wait_seconds` may differ), it gets the session that was started, and the task does not run twice. `opencode-mcp` must still be running. After `cancel` the task starts anew.
-- **"Let OpenCode do these three things at the same time."** In different projects that works without anything else. For several tasks in the **same** project, each one can get a Git worktree of its own. It starts at your last commit, without your uncommitted changes. The report says where the work is and how to merge it. A shell command that names the full path of your directory can still change files there. What you have
-  forbidden holds there too: a worktree is refused when OpenCode has other agents, permissions, policies, plugins or switched-off MCP servers there. Commit them, or put them into OpenCode's own configuration.
-  Three things do not show, and there the worktree can have the older ones: a changed plugin outside of `.opencode/plugin`, a changed file that a plugin loads, and an MCP server that you have defined in another way.
-- **"Run my `/release` command in OpenCode with version 1.4."** A command can run shell parts without asking, with the text of your agent in them. So your agent can use it only where OpenCode may run every shell command. Elsewhere look at the command first, and run it yourself in OpenCode.
-- **"Let OpenCode keep working until all tests pass."** That is OpenCode's `goal`. It can work for hours, also where OpenCode asks before a shell command. OpenCode checks the result itself and goes on, or pauses when it is stuck or needs you. The report says `active`, `paused` or `complete`, and why. "Stop" pauses it.
-- **"Continue what OpenCode did yesterday on the login test."** `sessions` finds a session by its title or its directory. Your own sessions show only when your agent asks for all.
 - **"Only look, change nothing"** makes a session in which OpenCode can read and search and nothing else: no edits, no shell, no
   subagents. What you have forbidden OpenCode to read stays forbidden. Two limits: it can read other secrets in the project, and
   OpenCode starts the plugins and MCP servers of the project as always.
-- **The report names the changed files and the cost.** OpenCode records changes only in a Git repository; elsewhere the report says so.
+
+## Go on, change or stop
+
+- **Go on in the same session.** "Ask OpenCode to add a test for that" continues where the last task ended, also with another agent or model.
+  `catalog` lists the ones that work in your project.
+- **"Continue what OpenCode did yesterday on the login test."** `sessions` finds a session by its title or its directory. Your own sessions show only when your agent asks for all.
+- **"Tell OpenCode to use the other library", while a turn is running.** Your agent can add that to the turn, or stop the turn and send it then. Otherwise it waits until the turn has ended.
 - **Say "stop", and your agent calls `cancel`.** It stops the task with its subagents and background jobs. Files that OpenCode has
   changed stay changed. A task in an OpenCode that this server started also ends when your agent closes the server.
+- **Your client gave up on a call?** When your agent repeats it within ten minutes with the same inputs (only `wait_seconds` may differ), it gets the session that was started, and the task does not run twice. `opencode-mcp` must still be running. After `cancel` the task starts anew.
+
+## Several tasks at once
+
+- **"Let OpenCode do these three things at the same time."** In different projects that works without anything else. For several tasks in the **same** project, each one can get a Git worktree of its own. It starts at your last commit, without your uncommitted changes. The report says where the work is and how to merge it. A shell command that names the full path of your directory can still change files there. What you have
+  forbidden holds there too: a worktree is refused when OpenCode has other agents, permissions, policies, plugins or switched-off MCP servers there. Commit them, or put them into OpenCode's own configuration.
+  Three things do not show, and there the worktree can have the older ones: a changed plugin outside of `.opencode/plugin`, a changed file that a plugin loads, and an MCP server that you have defined in another way.
+
+## Your own commands and goals
+
+- **"Run my `/release` command in OpenCode with version 1.4."** A command can run shell parts without asking, with the text of your agent in them. So your agent can use it only where OpenCode may run every shell command. Elsewhere look at the command first, and run it yourself in OpenCode.
+- **"Let OpenCode keep working until all tests pass."** That is OpenCode's `goal`. It can work for hours, also where OpenCode asks before a shell command. OpenCode checks the result itself and goes on, or pauses when it is stuck or needs you. The report says `active`, `paused` or `complete`, and why. "Stop" pauses it.
+
+## What the report says, and what it cannot see
+
+- **The report names the changed files and the cost.** OpenCode records changes only in a Git repository; elsewhere the report says so.
 - **A second OpenCode with the same data does not show here.** Work that you start in it can look `idle` from your agent.
 - **A single call can last long in Claude Code.** One of 20 minutes came back (`claude -p`, version 2.1.347). For Codex we have not
   measured it.
@@ -94,13 +110,11 @@ $env:OPENCODE_MCP_HTTP_TOKEN = [guid]::NewGuid().ToString('N')
 Then start the server, and let the client send the header `Authorization: Bearer <token>` with the same value:
 
 ```text
-opencode-mcp --transport http --urls http://127.0.0.1:0 --environment Development
+opencode-mcp --transport http --urls http://127.0.0.1:5099
 ```
 
-Port `0` requests an available port. Read the actual address from the `Now listening on:` lifetime
-log on standard error and append `/mcp` for the client's Streamable HTTP endpoint. The endpoint is
-stateless and has the same tools as stdio. A client from before MCP `2026-07-28` works too, but it gets no dialogs: what you would be asked is refused, unless your agent answers with `--interaction-mode orchestrator`. Its requests last as long as the call. `/health` and `/alive` exist only in
-Development and need no token there. Ctrl+C stops the host.
+Your client uses this address with `/mcp` at the end. The endpoint is
+stateless and has the same tools as stdio. A client from before MCP `2026-07-28` works too, but it gets no dialogs: what you would be asked is refused, unless your agent answers with `--interaction-mode orchestrator`. Its requests last as long as the call. Ctrl+C stops the server.
 
 A request without the right token gets HTTP 401. The server does not log the token. HTTP is loopback-only and has no
 CORS policy. Host and Origin checks apply to every request; a missing Origin is allowed. Do not expose the endpoint

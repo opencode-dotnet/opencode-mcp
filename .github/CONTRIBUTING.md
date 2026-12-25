@@ -6,38 +6,16 @@ starting work beyond a small fix; describe the use case before proposing an API.
 
 ## Run from source
 
-You need Git, the .NET SDK that [`global.json`](../global.json) selects, and the .NET 10 runtime, on Windows, Linux or macOS. From the repository root, build Release. Run every build and test command with an owned
-`ASPIRE_HOME` under your temp folder, and keep it until the tests finish: without it, the
-build of the AppHost installs the Aspire bundle into the shared `%USERPROFILE%/.aspire` directory.
-Set `ASPIRE_HOME` to an owned directory named `opencode-mcp-aspire-home` under your system temp
-folder before the first build.
+You need Git, the .NET SDK that [`global.json`](../global.json) selects, and the .NET 10 runtime, on Windows, Linux or macOS. These commands build only the server and connect it to Claude Code:
 
-```text
-dotnet build OpenCode.Mcp.slnx --configuration Release
+```sh
+git clone https://github.com/opencode-dotnet/opencode-mcp
+cd opencode-mcp
+dotnet build src/OpenCode.Mcp -c Release
+claude mcp add --scope user opencode -- dotnet "$PWD/src/OpenCode.Mcp/bin/Release/net10.0/OpenCode.Mcp.dll" --transport stdio
 ```
 
-### Standard input and output
-
-Launch the built assembly directly, not through `dotnet run`, so build output cannot enter the
-protocol stream:
-
-```text
-dotnet ./src/OpenCode.Mcp/bin/Release/net10.0/OpenCode.Mcp.dll --transport stdio
-```
-
-Configure a local MCP client's command as `dotnet` and its arguments as the absolute path to that
-`OpenCode.Mcp.dll`, followed by `--transport` and `stdio`. Standard input and output belong to the
-client; diagnostic logs go to standard error. Omitting `--transport` also selects stdio.
-Standard output contains protocol messages only: no banner, log line, or prompt. When the client
-closes standard input, the stdio session ends, the host shuts down, and the process exits with
-code 0. No extra shutdown request is required.
-
-A client of MCP revision `2026-07-28` discovers with `server/discover`; one of an older revision starts with
-`initialize`. Then list the tools and call `bootstrap_ping` with no arguments. Its result is exactly `pong opencode-mcp <version>`, where
-`<version>` is the product assembly's informational version without source metadata. This verifies
-connectivity only; it does not contact OpenCode or a model provider.
-
-For Claude Code: `claude mcp add --scope user opencode -- dotnet <absolute path>/OpenCode.Mcp.dll --transport stdio`.
+Go on with step 3 in the [README](../README.md#try-it-with-claude-code). Keep the folder, because Claude Code starts the server from it. For another client, the command is `dotnet`, and the arguments are the same.
 
 ### A native executable
 
@@ -53,7 +31,7 @@ dotnet publish src/OpenCode.Mcp/OpenCode.Mcp.csproj -c Release -r <rid> -o <fold
 another. The folder then has the server, `OpenCode.Mcp` or `OpenCode.Mcp.exe`, and the license files. Keep them together.
 
 Launch the server directly with `--transport stdio`, or with
-`--transport http --urls http://127.0.0.1:0 --environment Development` for HTTP. For a local MCP client, set the command
+`--transport http --urls http://127.0.0.1:0` for HTTP. For a local MCP client, set the command
 to the absolute path of the server and the arguments to `--transport`, `stdio`. The server needs no .NET runtime. The
 transports, protocol, token and HTTP restrictions are the same. A local build is not an official release.
 
@@ -82,25 +60,52 @@ dotnet run --project src/OpenCode.Mcp.AppHost
 [Hosting and packaging](../docs/architecture/hosting-and-packaging.md#aspire-apphost-and-servicedefaults) has the details. Coding agents can use `dotnet tool run aspire start`, as in the
 [quality gates](../docs/engineering/quality-gates.md#focused-apphost-checks). Keep dashboard stores and login URLs private.
 
-Before a pull request opens, run the local check that
-[`docs/engineering/quality-gates.md`](../docs/engineering/quality-gates.md) describes; it has the
-exact commands. A Native AOT publish on Windows has extra machine prerequisites, listed in
-[`docs/architecture/hosting-and-packaging.md`](../docs/architecture/hosting-and-packaging.md).
+### Build and check
 
-Contributors and coding agents start at [`AGENTS.md`](../AGENTS.md), which routes each kind of work to
-its canon; [`GLOSSARY.md`](../GLOSSARY.md) defines the terms this repository uses.
+Run every build and test command for the whole solution with an owned `ASPIRE_HOME`, for example the folder
+`opencode-mcp-aspire-home` under your system temp folder, and keep it until the tests finish. Without it, the
+build of the AppHost installs the Aspire bundle into the shared `.aspire` folder of your home.
 
-See [Contributing](#submit-a-pull-request) for issues, review and pull requests. CI must
-check managed Release builds and all test modules on Windows, Linux and macOS; these checks do
-not prove native or package support. [Quality gates](../docs/engineering/quality-gates.md#continuous-integration)
+```text
+dotnet build OpenCode.Mcp.slnx --configuration Release
+```
+
+[`AGENTS.md`](../AGENTS.md) routes each kind of work to its canon, for people and coding agents, and
+[`GLOSSARY.md`](../GLOSSARY.md) defines the terms. Prove every behavior change and keep affected documentation
+current in the same change. The [testing style](../docs/engineering/testing-style.md) says when the proof stays as a
+test, and defines test placement, real-process ownership and cleanup; the
+[coding style](../docs/engineering/coding-style.md) defines implementation shape.
+
+A native publish on Windows has [extra prerequisites](../docs/architecture/hosting-and-packaging.md) and is not part
+of the local check. CI checks managed Release builds and all test modules on Windows, Linux and macOS; these checks
+do not prove native or package support. [Quality gates](../docs/engineering/quality-gates.md#continuous-integration)
 own the CI contract, and the roadmap records hosted verification and protection status.
 
-Start at [`AGENTS.md`](../AGENTS.md) for the canon relevant to your change. Prove every behavior
-change and keep affected documentation current in the same change. The
-[testing style](../docs/engineering/testing-style.md) says when the proof stays as a test, and
-defines test placement, real-process ownership and cleanup; the
-[coding style](../docs/engineering/coding-style.md) defines implementation shape.
-Native publishing has separate prerequisites and is not part of managed source verification.
+### The protocol on standard input and output
+
+Launch the built assembly directly, not through `dotnet run`, so build output cannot enter the
+protocol stream:
+
+```text
+dotnet ./src/OpenCode.Mcp/bin/Release/net10.0/OpenCode.Mcp.dll --transport stdio
+```
+
+Configure a local MCP client's command as `dotnet` and its arguments as the absolute path to that
+`OpenCode.Mcp.dll`, followed by `--transport` and `stdio`. Standard input and output belong to the
+client; diagnostic logs go to standard error. Omitting `--transport` also selects stdio.
+Standard output contains protocol messages only: no banner, log line, or prompt. When the client
+closes standard input, the stdio session ends, the host shuts down, and the process exits with
+code 0. No extra shutdown request is required.
+
+A client of MCP revision `2026-07-28` discovers with `server/discover`; one of an older revision starts with
+`initialize`. Then list the tools and call `bootstrap_ping` with no arguments. Its result is exactly `pong opencode-mcp <version>`, where
+`<version>` is the product assembly's informational version without source metadata. This verifies
+connectivity only; it does not contact OpenCode or a model provider.
+
+### The address over HTTP
+
+With `--urls http://127.0.0.1:0` the system chooses a free port. The line `Now listening on:` on standard error names
+it. `/health` and `/alive` exist only with `--environment Development`, and need no token there.
 
 ## Submit a pull request
 

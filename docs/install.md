@@ -2,6 +2,8 @@
 
 Date: 2026-12-25
 
+The server runs on Windows, Linux and macOS, on x64 and Arm64.
+
 Pick the channel that fits the machine. Replace `<version>` with the exact release version (without
 a leading `v`); every command below pins it and never resolves "latest". The commands need a
 published version: before a release exists, its packages, archives and script URLs do not.

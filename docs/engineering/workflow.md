@@ -109,7 +109,9 @@ One run of `release.yml` builds, tests and publishes the same files. Without `pu
 it stops after the tests.
 
 1. The version change updates `Directory.Build.props`, both places in `server.json` and the version line of
-   each install script in one pull request. The run refuses a version that these do not name.
+   each install script in one pull request. The run refuses a version that these do not name. The same pull request
+   writes the version into the install lines of `README.md` and `packaging/README.md`, so that a reader can copy it. For the first package with the
+   tools it also deletes the note there that the published version can only check the connection.
 2. A dry run passes on the commit that will be released.
 3. The maintainer gives his word for exactly this version, this commit and these release notes. Nobody has to approve
    anything on GitHub after that.
