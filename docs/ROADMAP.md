@@ -46,4 +46,4 @@ OpenCode's permission requests and questions: you in a dialog, your agent with `
 
 - **Preview binaries are not signed.** On macOS, Gatekeeper can hold a command extracted from a
   browser download until its quarantine attribute is removed. Windows SmartScreen can warn. The
-  README says how to continue after you verify the download.
+  [installation guide](install.md) says how to continue after you verify the download.

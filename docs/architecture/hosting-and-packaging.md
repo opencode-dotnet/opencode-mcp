@@ -41,7 +41,7 @@ The product uses `Microsoft.NET.Sdk.Web` with explicit `OutputType=Exe` and is t
 packable project.
 The Web SDK supplies `Microsoft.AspNetCore.App` implicitly. Its top-level entry point delegates to
 the launcher; HTTP uses a slim web builder and stdio a generic builder
-(`server-and-transports.md`). The [README's source-launch commands](../../README.md#run-from-source)
+(`server-and-transports.md`). The [source-launch commands](../../.github/CONTRIBUTING.md#run-from-source)
 run a managed development build that needs .NET and establishes no native, package, or installation
 claim.
 
@@ -264,8 +264,8 @@ clearing the variable. `win-arm64` needs the ARM64 tools of the same workload.
   pass a test.
 - Native execution needs no installed .NET runtime; `dnx` acquisition still needs the .NET SDK.
   Direct native archives are the SDK-free route.
-- The packed README is `packaging/README.md`, packed as `README.md`, and contains no repository
-  links. No `McpName` property and no unverified repository URL is set.
+- The packed README is `packaging/README.md`, packed as `README.md`. It is the first page for somebody who comes from
+  NuGet.org, so its links into the repository are absolute. No `McpName` property and no unverified repository URL is set.
 
 ### One build for every channel
 
