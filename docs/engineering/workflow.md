@@ -112,12 +112,13 @@ it stops after the tests.
 1. The version change updates `Directory.Build.props`, both places in `server.json` and the version line of
    each install script in one pull request. The run refuses a version that these do not name. The same pull request
    writes the version into the install lines of `README.md` and `packaging/README.md`, so that a reader can copy it. For the first package with the
-   tools it also deletes the note there that the published version can only check the connection.
+   tools it also deletes the note there that the published version can only check the connection, and "not published yet" about the image in
+   `docs/container.md` and the changelog.
 2. A dry run passes on the commit that will be released.
 3. The maintainer gives his word for exactly this version, this commit and these release notes. Nobody has to approve
    anything on GitHub after that.
 4. The run starts on `master` with `publish` and the notes. It pushes to GitHub Packages, installs from there on
-   all six platforms, pushes to NuGet.org, and creates the GitHub release. Each step starts only when the one
+   all six platforms, pushes to NuGet.org, and creates the GitHub release, and publishes the Docker image. Each step starts only when the one
    before succeeded.
 
 On both feeds the platform packages go first and the root package last, because an installation fails while the
@@ -125,6 +126,8 @@ root names a package that is not there yet. All packages have the same version.
 
 - A package that is new on GitHub Packages is private. The maintainer makes it public there; that cannot be undone.
 - The run refuses a version whose tag or package exists.
+- **The Docker image** goes out under the version first. `latest` moves only after the published image did a task on both processors.
+  To go back, run `image.yml` by hand with an earlier version: it moves the name and builds nothing. The maintainer gives his word for that too.
 - Before the server is registered in the MCP registry for the first time, validate `server.json` with the registry's own
   tool. Our checks look only at its two versions.
 - After a failure the rest is not published, and what was pushed stays. The maintainer decides: the failed job of the
@@ -156,7 +159,8 @@ operational state in `../ROADMAP.md`; the rules below are the contract they impl
 - Commit only when the maintainer asks for it or inside the agreed development loop where
   committing is part of the flow. A request to commit is that approval: commit without asking again.
 - The development loop: commits and pushes on feature branches need no per-commit approval. A
-  merge to `master` needs the maintainer's approval. A merge authorizes no publication.
+  merge to `master` needs the maintainer's approval. A merge authorizes no publication, except the Docker image `edge`. Every
+  merge with code publishes it once the maintainer has switched that on with the repository variable `PUBLISH_EDGE`.
 - Use Conventional Commits: `feat`, `fix`, `perf`, `docs`, `test`, `refactor`, `build`, `ci`, or
   `chore`. Commits and pull request descriptions carry no AI-attribution trailers or footers
   (session links, co-author lines, "generated with" notes), even when a tool adds them by default.

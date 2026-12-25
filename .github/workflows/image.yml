@@ -1,0 +1,150 @@
+name: Image
+
+# Publishes the Docker image. Each merge into master makes a new `edge`, once the maintainer has set the variable PUBLISH_EDGE to `true` in the
+# settings of the repository. release.yml calls this file for a version, whose names never
+# change again, and `latest` moves last. By hand it makes an earlier version `latest` again and builds nothing.
+on:
+  push:
+    branches: [master]
+    paths-ignore:
+      - "**.md"
+      - LICENSE
+  workflow_call:
+    inputs:
+      version:
+        required: true
+        type: string
+  workflow_dispatch:
+    inputs:
+      latest:
+        description: The published version that becomes `latest` again
+        required: true
+        type: string
+
+permissions: {}
+
+# Only the newest merge is worth an `edge`. A version is never cancelled.
+concurrency:
+  group: image-${{ inputs.version || inputs.latest || 'edge' }}
+  cancel-in-progress: ${{ github.event_name == 'push' }}
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  REPOSITORY: ghcr.io/opencode-dotnet/opencode-mcp
+  NAME: ${{ inputs.version || inputs.latest || 'edge' }}
+
+jobs:
+  build:
+    name: Build and use (${{ matrix.arch }})
+    if: ${{ !inputs.latest && (inputs.version || vars.PUBLISH_EDGE == 'true') }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    environment: release
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      matrix: &machines
+        include:
+          - { arch: amd64, rid: linux-x64, runner: ubuntu-24.04 }
+          - { arch: arm64, rid: linux-arm64, runner: ubuntu-24.04-arm }
+    steps:
+      - &checkout
+        name: Checkout
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - &sdk
+        name: Setup .NET SDK
+        uses: actions/setup-dotnet@v6
+        with:
+          # SDK 11 brings only the .NET 11 runtime; the tests run on .NET 10.
+          global-json-file: global.json
+          dotnet-version: 10.0.x
+      - name: Download the release
+        if: inputs.version
+        uses: actions/download-artifact@v8
+        with:
+          name: release
+          path: release
+      # A version gets the server of its release. For `edge` the Dockerfile compiles it.
+      - name: Build
+        run: |
+          context=()
+          if [ -d release ]; then
+            mkdir server
+            tar -xzf release/archives/opencode-mcp-*-${{ matrix.rid }}.tar.gz -C server
+            context=(--build-context server=server)
+          fi
+          docker build "${context[@]}" -t "$REPOSITORY:$NAME-${{ matrix.arch }}" -f packaging/container/Dockerfile .
+      - name: Use it as its user does
+        env:
+          OPENCODE_MCP_TEST_IMAGE: ${{ env.REPOSITORY }}:${{ env.NAME }}-${{ matrix.arch }}
+        run: &use dotnet test --project tests/OpenCode.Mcp.Tests/OpenCode.Mcp.Tests.csproj -c Release --treenode-filter "/*/*/ImageTests/*" --minimum-expected-tests 5
+      - &login
+        name: Log in to the registry
+        env:
+          KEY: ${{ github.token }}
+        run: docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin <<< "$KEY"
+      - name: Push it
+        run: docker push "$REPOSITORY:$NAME-${{ matrix.arch }}"
+
+  names:
+    name: Name it
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: release
+    permissions: &publish
+      contents: read
+      packages: write
+    steps:
+      - *checkout
+      - *login
+      - name: Join both processors under one name
+        run: |
+          names=(-t "$REPOSITORY:$NAME")
+          if [ "$NAME" != edge ]; then
+            names+=(-t "$REPOSITORY:$NAME-opencode$(jq -r '.optionalDependencies["@opencode/cli-linux-x64"]' tools/opencode/package.json)")
+          fi
+          docker buildx imagetools create "${names[@]}" "$REPOSITORY:$NAME-amd64" "$REPOSITORY:$NAME-arm64"
+
+  published:
+    name: Use the published one (${{ matrix.arch }})
+    if: inputs.version
+    needs: names
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      packages: read
+    strategy:
+      matrix: *machines
+    steps:
+      - *checkout
+      - *sdk
+      - *login
+      - name: Load it
+        run: docker pull "$REPOSITORY:$NAME"
+      - name: Use it as its user does
+        env:
+          OPENCODE_MCP_TEST_IMAGE: ${{ env.REPOSITORY }}:${{ env.NAME }}
+        run: *use
+
+  latest:
+    name: Make it the latest
+    needs: published
+    if: ${{ !cancelled() && (needs.published.result == 'success' || inputs.latest) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    environment: release
+    permissions: *publish
+    steps:
+      - *login
+      - name: Move the name
+        run: |
+          [[ $NAME =~ ^[0-9]+\.[0-9]+\.[0-9]+(-preview\.[0-9]+)?$ ]] || { echo "'$NAME' is not a version, for example 0.2.0 or 0.2.0-preview.1."; exit 1; }
+          docker buildx imagetools create -t "$REPOSITORY:latest" "$REPOSITORY:$NAME"

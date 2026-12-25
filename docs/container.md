@@ -6,7 +6,15 @@ One image has `opencode-mcp`, OpenCode and Git. Your agent works with it over HT
 
 [The quickest way](#start-it) needs no account. When OpenCode on your machine has logins already, [the way with Aspire](#with-the-logins-of-your-machine) takes them along.
 
-**The image is not published yet.** Build it from this repository, which takes some minutes: `docker build -t opencode-mcp -t ghcr.io/opencode-dotnet/opencode-mcp -f packaging/container/Dockerfile .`
+**The image is not published yet.** Until then build it from this repository, which takes some minutes, and the commands below use it: `docker build -t ghcr.io/opencode-dotnet/opencode-mcp -f packaging/container/Dockerfile .`
+
+**The name of the image** is `ghcr.io/opencode-dotnet/opencode-mcp`, for x64 and Arm64:
+
+| Tag | What you get |
+|---|---|
+| `latest` | The newest release, for now a preview |
+| `0.2.0`, `0.2.0-opencode2.6.7` | Exactly this release, with the OpenCode that it was tested with. They never change |
+| `edge` | The newest state of `master`. It can break |
 
 ## Start it
 
@@ -22,7 +30,7 @@ PROJECTS="$HOME/src"
 export OPENCODE_MCP_HTTP_TOKEN=$(openssl rand -hex 32)
 docker run -d --name opencode-mcp --restart unless-stopped -p 127.0.0.1:5099:8080 \
   -v "$PROJECTS:/projects" -e "OPENCODE_MCP_PROJECTS=$PROJECTS" -v opencode-mcp:/data \
-  -e OPENCODE_MCP_HTTP_TOKEN opencode-mcp
+  -e OPENCODE_MCP_HTTP_TOKEN ghcr.io/opencode-dotnet/opencode-mcp
 claude mcp add --scope user --transport http opencode http://localhost:5099/mcp --header "Authorization: Bearer $OPENCODE_MCP_HTTP_TOKEN"
 ```
 
@@ -33,7 +41,7 @@ $PROJECTS = "$HOME\src"
 $env:OPENCODE_MCP_HTTP_TOKEN = [guid]::NewGuid().ToString('N')
 docker run -d --name opencode-mcp --restart unless-stopped -p 127.0.0.1:5099:8080 `
   -v "${PROJECTS}:/projects" -e "OPENCODE_MCP_PROJECTS=$PROJECTS" -v opencode-mcp:/data `
-  -e OPENCODE_MCP_HTTP_TOKEN opencode-mcp
+  -e OPENCODE_MCP_HTTP_TOKEN ghcr.io/opencode-dotnet/opencode-mcp
 claude mcp add --scope user --transport http opencode http://localhost:5099/mcp --header "Authorization: Bearer $env:OPENCODE_MCP_HTTP_TOKEN"
 ```
 
@@ -86,7 +94,7 @@ Four things to know:
 - **More tools for your projects,** in an image of your own:
 
 ```dockerfile
-FROM opencode-mcp
+FROM ghcr.io/opencode-dotnet/opencode-mcp
 RUN apt-get update && apt-get install -y nodejs npm
 ```
 
@@ -110,14 +118,16 @@ Take the token out of the old container first, so that your client stays connect
 ```sh
 export OPENCODE_MCP_HTTP_TOKEN=$(docker exec opencode-mcp printenv OPENCODE_MCP_HTTP_TOKEN)
 docker rm -f opencode-mcp
+docker pull ghcr.io/opencode-dotnet/opencode-mcp
 ```
 
 ```powershell
 $env:OPENCODE_MCP_HTTP_TOKEN = docker exec opencode-mcp printenv OPENCODE_MCP_HTTP_TOKEN
 docker rm -f opencode-mcp
+docker pull ghcr.io/opencode-dotnet/opencode-mcp
 ```
 
-Then build the new image and start it with the same `docker run` as before. Leave out the line that makes a token.
+Then start it with the same `docker run` as before. Leave out the line that makes a token.
 
 ## For other machines
 

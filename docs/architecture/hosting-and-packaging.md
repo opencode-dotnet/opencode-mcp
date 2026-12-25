@@ -272,7 +272,7 @@ clearing the variable. `win-arm64` needs the ARM64 tools of the same workload.
 - The archive holds the files of the installed native package, with the command renamed to `opencode-mcp`, and `LICENSE` and
   `THIRD-PARTY-NOTICES.md` beside it. Nothing is compiled a second time for it.
 - The Docker image takes the server from the archive, and with it Git and the OpenCode program that `tools/opencode/` pins. So it moves
-  to another OpenCode only with a release of ours. It is not published yet.
+  to another OpenCode only with a release of ours. `edge` is built from `master` and compiles the server itself.
 - One run builds, tests and publishes the same files; nothing is carried from one run to another. Equal version labels
   do not prove equal sources, so every package names its commit, and the run compares it. The commit to publish needs the
   maintainer's approval (`../engineering/workflow.md`).

@@ -9,7 +9,7 @@ on:
         required: true
         type: string
       publish:
-        description: Publish to GitHub Packages, NuGet.org and GitHub Releases, in this order
+        description: Publish to GitHub Packages, NuGet.org, GitHub Releases and the Docker image, in this order
         required: true
         default: false
         type: boolean
@@ -212,6 +212,18 @@ jobs:
           if ($env:VERSION.Contains('-')) { $options += '--prerelease' }
           gh release create "v$env:VERSION" (Get-ChildItem release/archives).FullName @options
           if ($LASTEXITCODE -ne 0) { throw 'The GitHub release failed.' }
+
+  # Last, because a failure here must not hold up the packages.
+  image:
+    name: Docker image
+    if: inputs.publish
+    needs: github-release
+    permissions:
+      contents: read
+      packages: write
+    uses: ./.github/workflows/image.yml
+    with:
+      version: ${{ inputs.version }}
 
   published:
     name: Follow the README (${{ matrix.runner }})
