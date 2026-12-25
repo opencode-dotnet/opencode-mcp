@@ -19,6 +19,7 @@
   - `OTEL_EVENT_ATTRIBUTE_COUNT_LIMIT` and `OTEL_LINK_ATTRIBUTE_COUNT_LIMIT` fall back to `OTEL_ATTRIBUTE_COUNT_LIMIT` when they are not set, no longer to `OTEL_SPAN_ATTRIBUTE_COUNT_LIMIT`. `OTEL_ATTRIBUTE_VALUE_LENGTH_LIMIT` now also cuts byte arrays.
   - The exporter no longer logs its own HTTP requests at the information level.
   - A 5xx answer without an exception has `error.type` in traces and metrics.
+- Aspire is updated from 13.6.5 to 17.0.2. It is a development and test dependency; the server and its packages do not contain it.
 - Requests of the server to this machine no longer go through a proxy that you have configured, for example to a local telemetry collector.
 
 ### Added

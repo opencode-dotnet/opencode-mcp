@@ -74,8 +74,8 @@ alone, and the pull request passes the full gate:
    carries into the shipped product.
 2. **Product dependencies** - the MCP C# SDK; the `Aspire.Hosting` packages and
    the Aspire CLI, which move together; and the OpenTelemetry, resilience, and service-discovery
-   packages of the standard ServiceDefaults, at the versions of the Aspire release's own
-   ServiceDefaults template. The CHANGELOG names every raised product dependency and the security
+   packages of the standard ServiceDefaults, at the newest stable versions and never older than those of the Aspire
+   release's own ServiceDefaults template. The CHANGELOG names every raised product dependency and the security
    fixes it carries. A pin bump does not move the MCP protocol revision; that is a change of
    `../architecture/server-and-transports.md`.
 3. **Analyzers** - the analyzer packages and Slopwatch. Every new diagnostic or Slopwatch finding
