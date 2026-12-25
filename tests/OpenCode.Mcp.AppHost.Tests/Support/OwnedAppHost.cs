@@ -201,6 +201,7 @@ internal sealed class OwnedAppHost : IAsyncDisposable
     private async Task CleanupAsync()
     {
         var failures = new List<Exception>();
+        var start = TimeProvider.System.GetTimestamp();
         if (_app is not null)
         {
             await AwaitCleanupStepAsync(() => _app.DisposeAsync().AsTask(), TimeSpan.FromSeconds(60),
@@ -208,7 +209,7 @@ internal sealed class OwnedAppHost : IAsyncDisposable
         }
         await AwaitCleanupStepAsync(() => _builder.DisposeAsync().AsTask(), TimeSpan.FromSeconds(30),
             "AppHost builder disposal did not finish within 30 s.", failures);
-        await StopProductsAsync(failures);
+        await StopProductsAsync(failures, TimeProvider.System.GetElapsedTime(start));
         try
         {
             if (failures.Count != 0)
@@ -230,7 +231,7 @@ internal sealed class OwnedAppHost : IAsyncDisposable
         }
     }
 
-    private async Task StopProductsAsync(List<Exception> failures)
+    private async Task StopProductsAsync(List<Exception> failures, TimeSpan shutdown)
     {
         using (var observerJoin = new CancellationTokenSource(TimeSpan.FromSeconds(10))) // Independent resource-observer join.
         {
@@ -254,6 +255,13 @@ internal sealed class OwnedAppHost : IAsyncDisposable
         {
             processes = [.. _processes];
             exits = [.. _exits];
+        }
+        if (processes.Any(static owned => !owned.Key.HasExited))
+        {
+            // Aspire's shutdown gives up after 10 seconds and does not say so. Nobody reads the output of a passing test, so CI shows this line as a warning.
+            var start = TimeProvider.System.GetTimestamp();
+            await AwaitCleanupStepAsync(() => Task.WhenAll(exits), TimeSpan.FromSeconds(30), "The product did not end within 30 s after Aspire's shutdown.", failures);
+            Console.WriteLine(string.Create(CultureInfo.InvariantCulture, $"::warning::After Aspire's shutdown of {shutdown.TotalSeconds:F1} s the server still ran for {TimeProvider.System.GetElapsedTime(start).TotalSeconds:F1} s, see #119."));
         }
         foreach (var (process, startTime) in processes)
         {
