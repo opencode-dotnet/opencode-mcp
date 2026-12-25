@@ -67,12 +67,13 @@ public sealed class McpAppTests
         await Assert.That(options.ProtocolVersion).IsEqualTo(protocol);
     }
 
-    /// <summary>Each transport offers exactly the tools that work over it, and the connectivity probe has its safety metadata.</summary>
+    /// <summary>Both transports offer the same tools, and the connectivity probe has its safety metadata.</summary>
     [Test]
     [Arguments(McpTransport.Stdio, InteractionMode.AskUser, new[] { "bootstrap_ping", "cancel", "catalog", "delegate", "result", "sessions", "wait" })]
     [Arguments(McpTransport.Stdio, InteractionMode.Orchestrator, new[] { "bootstrap_ping", "cancel", "catalog", "delegate", "reply", "result", "sessions", "wait" })]
     [Arguments(McpTransport.Stdio, InteractionMode.AskUserOrOrchestrator, new[] { "bootstrap_ping", "cancel", "catalog", "delegate", "reply", "result", "sessions", "wait" })]
-    [Arguments(McpTransport.Http, InteractionMode.AskUser, new[] { "bootstrap_ping" })]
+    [Arguments(McpTransport.Http, InteractionMode.AskUser, new[] { "bootstrap_ping", "cancel", "catalog", "delegate", "result", "sessions", "wait" })]
+    [Arguments(McpTransport.Http, InteractionMode.Orchestrator, new[] { "bootstrap_ping", "cancel", "catalog", "delegate", "reply", "result", "sessions", "wait" })]
     public async Task Configure_Should_Register_Only_The_Tools_That_Work_When_Transport_Is_Selected(McpTransport mode, InteractionMode interaction, string[] expected)
     {
         var builder = new McpHostBuilder().Build();

@@ -178,8 +178,8 @@ public sealed class AppHostTests
         list.CancelAfter(TimeSpan.FromSeconds(30)); // The tools/list result.
         var tools = await client.ListToolsAsync(new ListToolsRequestParams(), list.Token);
         await Assert.That(tools.ResultType).IsEqualTo("complete");
-        await Assert.That(tools.Tools.Select(static tool => tool.Name)).IsEquivalentTo([PingTool], CollectionOrdering.Matching);
-        var tool = tools.Tools.Single();
+        await Assert.That(tools.Tools.Select(static tool => tool.Name)).IsEquivalentTo([PingTool, "cancel", "catalog", "delegate", "result", "sessions", "wait"]);
+        var tool = tools.Tools.Single(static tool => tool.Name == PingTool);
         await Assert.That(tool.Description).IsEqualTo("Returns pong with this server's name and version to verify connectivity; performs no external work.");
         var hints = await Assert.That(tool.Annotations).IsNotNull();
         await Assert.That(hints.ReadOnlyHint).IsTrue();

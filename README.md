@@ -17,7 +17,7 @@ The server's contract is to:
 - speak MCP revision `2026-07-28`, and over standard input and output also answer clients that start with the
   older handshake;
 - give a task to OpenCode with `delegate` and bring its answer back, with `wait` for longer ones and `result` for a
-  look in between, over standard input and output. It uses the OpenCode background service of the user, or starts an
+  look in between. It uses the OpenCode background service of the user, or starts an
   OpenCode of its own. The user answers OpenCode's permission requests and questions in dialogs, or sets that nobody is asked;
 - offer `bootstrap_ping`, a connectivity probe that returns
   `pong opencode-mcp <version>` and checks only the connection between the MCP client and this server,
@@ -184,6 +184,17 @@ answer. A longer task returns `running` after a minute, and the agent goes on wi
 - **A single call can last long in Claude Code.** One of 20 minutes came back (`claude -p`, version 2.1.347). For Codex we have not
   measured it.
 
+### One server for several windows
+
+Over [HTTP](#local-streamable-http) one `opencode-mcp` serves all your windows and agents on this machine, with the same tools. What differs:
+
+- **`sessions` shows the tasks of all of them.** The options that you start the server with hold for all of them too.
+- **A `wait` returns `running` after about seven minutes at the latest,** and your agent calls it again.
+- **When your client gives up on a call and your agent repeats it,** nothing starts. The server cannot know whether another window has the same task, so it names the session of the first call. Your agent then waits for that session, or calls `delegate` once more to start a new one.
+- **You can restart the server while tasks run, or run several copies behind one address.** A waiting call goes on. All copies need the same `OPENCODE_MCP_HTTP_TOKEN` and the same OpenCode, for example with `--opencode-url`. Two things can go wrong:
+  - When your client gives up on `delegate` and the repeated call reaches another copy, the task runs twice.
+  - A task that starts one of your OpenCode commands is lost when its copy stops while the command still runs its shell parts. Your agent gets an error, and nothing is sent again.
+
 ### A limit for every task
 
 Add `--session-policy cautious` or `--session-policy read-only` to the command that starts `opencode-mcp`. Your agent can make a single task stricter, but never looser.
@@ -285,7 +296,7 @@ dotnet ./src/OpenCode.Mcp/bin/Release/net10.0/OpenCode.Mcp.dll --transport http 
 
 Port `0` requests an available port. Read the actual address from the `Now listening on:` lifetime
 log on standard error and append `/mcp` for the client's Streamable HTTP endpoint. The endpoint is
-stateless and uses the same protocol and tool as stdio. `/health` and `/alive` exist only in
+stateless and has the same tools as stdio. It needs a client of MCP `2026-07-28`. `/health` and `/alive` exist only in
 Development and need no token there. Ctrl+C stops the host.
 
 A request without the right token gets HTTP 401. The server does not log the token. HTTP is loopback-only and has no

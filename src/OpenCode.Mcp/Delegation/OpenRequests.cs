@@ -20,7 +20,7 @@ internal sealed class OpenRequests(OpenCodeClient client, bool isOurs, Interacti
     private const string NoAnswer = "Nobody has answered. Continue without an answer; make reasonable assumptions and state them.";
 
     /// <summary>What was asked in this call already, with a sentence for what stays open.</summary>
-    private readonly Dictionary<string, string?> _handled = [with(StringComparer.Ordinal)];
+    private readonly Dictionary<string, string?> _handled = dialog?.Look() ?? [with(StringComparer.Ordinal)];
 
     /// <summary>Gets a sentence for each request that the last look has left open.</summary>
     public ICollection<string> Open { get; } = [];
@@ -32,7 +32,7 @@ internal sealed class OpenRequests(OpenCodeClient client, bool isOurs, Interacti
     public bool IsForAgent => isOurs && Resolve(interaction.Questions) == InteractionMode.Orchestrator;
 
     /// <summary>Gets whether the next dialog must come in another call. MCP clients end a call that needs something for the eleventh time, and the last question can be asked three times.</summary>
-    public bool NeedsNewCall => dialog?.Shown >= 7;
+    public bool NeedsNewCall => dialog is { Shown: >= 7 } or { Rounds: >= 8 };
 
     /// <summary>Returns a request that waits for the calling agent.</summary>
     public AgentRequest Find(string id) => ForAgent.Find(item => item.RequestId == id) ?? throw new McpException(_handled.GetValueOrDefault(id) is { } open ? "[request_not_for_you] " + open
@@ -208,10 +208,9 @@ internal sealed class OpenRequests(OpenCodeClient client, bool isOurs, Interacti
             return null;
         }
 
-        string? reason = null;
-        var given = new List<string>();
+        var question = dialog.Resume(form.Id);
         // A client can answer by itself, and then the same wrong answer would come for ever.
-        while (Resolve(interaction.Questions) == InteractionMode.AskUser && given.Count < 3 && given.Distinct(StringComparer.Ordinal).Count() == given.Count && dialog.CanAsk && schema is not null && await dialog.AskAsync(form, schema, reason, cancellationToken).ConfigureAwait(false) is { } answer)
+        while (Resolve(interaction.Questions) == InteractionMode.AskUser && question.Given.Count < 3 && question.Given.Distinct(StringComparer.Ordinal).Count() == question.Given.Count && dialog.CanAsk && schema is not null && await dialog.AskAsync(form, schema, question, cancellationToken).ConfigureAwait(false) is { } answer)
         {
             if (answer.Count == 0)
             {
@@ -226,8 +225,7 @@ internal sealed class OpenRequests(OpenCodeClient client, bool isOurs, Interacti
             }
             catch (OpenCodeApiException error) when (error.Error is FormInvalidAnswerError refused)
             {
-                reason = refused.Message;
-                given.Add(string.Join('\n', answer.Select(static pair => $"{pair.Key}={pair.Value}")));
+                question = question with { Reason = refused.Message, Given = [.. question.Given, string.Join('\n', answer.Select(static pair => $"{pair.Key}={pair.Value}"))] };
             }
         }
 

@@ -426,7 +426,7 @@ public sealed class HttpTransportTests
 
     private static async Task AssertBootstrapAsync(McpClient client, RecordingHttpHandler recorder, CancellationToken token)
     {
-        await Assert.That(await new BootstrapAssertions().AssertBootstrapAsync(client, token)).IsEquivalentTo(["bootstrap_ping"], CollectionOrdering.Matching);
+        await Assert.That(await new BootstrapAssertions().AssertBootstrapAsync(client, token)).IsEquivalentTo(["bootstrap_ping", "cancel", "catalog", "delegate", "result", "sessions", "wait"]);
         await Assert.That(recorder.StatusCodes).IsNotEmpty();
     }
 

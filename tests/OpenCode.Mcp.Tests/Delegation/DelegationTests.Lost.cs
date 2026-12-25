@@ -54,18 +54,19 @@ public sealed partial class DelegationTests
 
     private Task HeldAsync() => Model.WaitUntilHeldAsync(_guard.Token);
 
-    /// <summary>Calls <c>delegate</c> as a client that stops waiting while OpenCode works. The MCP C# client of version 2.3.1 loses its own message about that, so the test sends it.</summary>
+    /// <summary>Calls <c>delegate</c> as a client that stops waiting while OpenCode works. The MCP C# client of version 2.3.1 loses its own message about that, so the test sends it. Over HTTP the client breaks the connection.</summary>
     private async Task GiveUpAsync(Func<Task> untilAsync, params string?[] inputs)
     {
+        using var connection = CancellationTokenSource.CreateLinkedTokenSource(_guard.Token);
         var id = new RequestId("lost");
         var request = new JsonRpcRequest { Id = id, Method = RequestMethods.ToolsCall, Params = new JsonObject { ["name"] = "delegate", ["arguments"] = new JsonObject(inputs.Chunk(2).Select(static pair => KeyValuePair.Create(pair[0]!, (JsonNode?)pair[1]))) } };
         async Task CloseAsync()
         {
             await untilAsync();
-            await Client.SendNotificationAsync(NotificationMethods.CancelledNotification, new CancelledNotificationParams { RequestId = id }, cancellationToken: _guard.Token);
+            await (_overHttp ? connection.CancelAsync() : Client.SendNotificationAsync(NotificationMethods.CancelledNotification, new CancelledNotificationParams { RequestId = id }, cancellationToken: _guard.Token));
         }
 
-        await Assert.That(async () => await Task.WhenAll(CloseAsync(), Client.SendRequestAsync(request, _guard.Token))).Throws<OperationCanceledException>();
+        await Assert.That(async () => await Task.WhenAll(CloseAsync(), Client.SendRequestAsync(request, connection.Token))).Throws<OperationCanceledException>();
         // The server reads the two messages at the same time. A model needs longer than this for its next call.
         await CallToolAsync("sessions");
     }

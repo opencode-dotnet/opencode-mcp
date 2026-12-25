@@ -24,11 +24,12 @@
 
 ### Added
 
-- **`delegate` gives a task to OpenCode and returns its answer,** `wait` goes on waiting for a longer one, `result` shows how far it is, and `cancel` stops it with its subagents and background jobs. The task counts as finished only when its subagents and background jobs have ended too. The server uses the background service of the user, or starts an OpenCode of its own, which ends with the server. For now these tools work over standard input and output only.
+- **`delegate` gives a task to OpenCode and returns its answer,** `wait` goes on waiting for a longer one, `result` shows how far it is, and `cancel` stops it with its subagents and background jobs. The task counts as finished only when its subagents and background jobs have ended too. The server uses the background service of the user, or starts an OpenCode of its own, which ends with the server. All of it works over standard input and output and over local HTTP.
 - `delegate` continues a session with `session_id`, takes an `agent` and a `model`, and starts a session that can only read with `read_only`. `catalog` lists the agents and models of a directory.
 - `when_busy` says what happens to a follow-up while a turn is running: it waits for the end (`queue`, the default), joins the turn (`steer`), or stops it first (`restart`).
 - `sessions` finds OpenCode sessions by title or directory: those that `delegate` has started, or with `all` also your own. Archived sessions and subagents are left out.
-- When the client stops waiting before `delegate` answers, the same call within ten minutes returns the session that was started, as long as this server runs. Only `wait_seconds` may differ.
+- When the client stops waiting before `delegate` answers, the same call within ten minutes returns the session that was started, as long as this server runs. Only `wait_seconds` may differ. Over HTTP the first repeated call starts nothing and names that session, because another window can have the same task.
+- Over HTTP the server keeps nothing between two requests. A waiting call goes on after a restart, or at another copy of the server with the same token and the same OpenCode.
 - `delegate` runs your own OpenCode commands with `command`. With `goal` OpenCode goes on until it finds the goal met or pauses it. `catalog` lists the commands.
 - `--opencode-url` or `OPENCODE_MCP_URL` names the OpenCode to use, for example in a container or on another machine. Its password goes into `OPENCODE_MCP_PASSWORD`.
 - With `isolation: "worktree"` a task works in a Git worktree of its own, so that several tasks can work in one repository at the same time.

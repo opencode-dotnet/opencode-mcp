@@ -61,8 +61,8 @@ internal sealed partial class TaskStart(OpenCodeClient client, SessionPolicy pol
         return Plain(directory).StartsWith(Plain(root), !IsOnWindows(root) && !OperatingSystem.IsMacOS() ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase);
     }
 
-    /// <summary>Creates a session and returns its ID.</summary>
-    public async Task<string> CreateAsync(string? directory, string? agent, string? model, bool readOnly, string? command, string? isolation, CancellationToken cancellationToken)
+    /// <summary>Creates a session and returns its ID. When a second try brings the same ID, OpenCode returns the session of the first one.</summary>
+    public async Task<string> CreateAsync(string? id, string? directory, string? agent, string? model, bool readOnly, string? command, string? isolation, CancellationToken cancellationToken)
     {
         CheckDirectory(directory ?? throw new McpException("[invalid_arguments] Pass `directory` for a new session, or `session_id` for a follow-up."));
 
@@ -90,6 +90,7 @@ internal sealed partial class TaskStart(OpenCodeClient client, SessionPolicy pol
 
             var created = await client.Sessions.CreateSessionAsync(new SessionCreateRequest
             {
+                Id = id,
                 Location = new LocationPublicRef { Directory = worktree?.Directory ?? directory },
                 Metadata = new(worktree is null ? mark : TaskWorktree.AddHome(mark, worktree.Home)),
                 Agent = agentInfo is null ? default : new(agentInfo.Id),

@@ -15,7 +15,7 @@ of the family. No date is promised for any item.
 You can install the server on six platforms, start it over stdio or HTTP, and check the connection with
 `bootstrap_ping`. It cannot give work to OpenCode yet.
 
-**On `master`, not published, over stdio:** an agent gives OpenCode a task with `delegate`, in a new or an existing session, also read-only, in a Git worktree of its own, with a chosen agent and model from `catalog`, or as one
+**On `master`, not published, over stdio and local HTTP:** an agent gives OpenCode a task with `delegate`, in a new or an existing session, also read-only, in a Git worktree of its own, with a chosen agent and model from `catalog`, or as one
 of your OpenCode commands. `wait` returns when the task and its background jobs have ended, `result` shows how far it is, `cancel` stops it, and `sessions` finds it again. You decide who answers
 OpenCode's permission requests and questions: you in a dialog, your agent with `reply`, or nobody. You can also limit every task, or name an OpenCode that runs in a container or on another machine.
 
@@ -27,9 +27,8 @@ OpenCode's permission requests and questions: you in a dialog, your agent with `
 
 ## Next, in order
 
-1. **The same tools over HTTP.** Today HTTP has only `bootstrap_ping`. Stdio and HTTP will offer the same tools, dialogs and settings.
-2. **The tries in Codex,** as they were done in Claude Code.
-3. **The first preview with the tools.**
+1. **The tries in Codex,** as they were done in Claude Code, and in both over HTTP.
+2. **The first preview with the tools.**
 
 Beside it: **one command for the development of this server.** It starts an OpenCode of its own, this server and the MCP Inspector, connected to each other. It is not part of any package.
 
