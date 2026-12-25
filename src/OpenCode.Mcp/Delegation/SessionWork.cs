@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Text.Json;
 using OpenCode.Sdk;
 using OpenCode.Sdk.Models;
@@ -12,7 +13,9 @@ namespace OpenCode.Mcp.Delegation;
 internal sealed class SessionWork(OpenCodeClient client, string sessionId, OpenRequests requests, TimeProvider time)
 {
     private static readonly TimeSpan ShortestPause = TimeSpan.FromSeconds(0.5);
-    private static readonly TimeSpan LongestPause = TimeSpan.FromSeconds(2);
+
+    /// <summary>OpenCode says when something changes. This look is only for an event that has got lost.</summary>
+    private static readonly TimeSpan LongestPause = TimeSpan.FromSeconds(30);
 
     /// <summary>OpenCode's own client gives a waiting message as much time to start a turn.</summary>
     private static readonly TimeSpan InboxLimit = TimeSpan.FromSeconds(2);
@@ -20,10 +23,11 @@ internal sealed class SessionWork(OpenCodeClient client, string sessionId, OpenR
     /// <summary>After a restart the background service needed up to three seconds until its subagents worked again.</summary>
     private static readonly TimeSpan SilenceLimit = TimeSpan.FromSeconds(15);
 
-    private readonly Dictionary<string, SessionInfo> _sessions = [with(StringComparer.Ordinal)];
+    /// <summary>The events are compared with it while a look fills it.</summary>
+    private readonly ConcurrentDictionary<string, SessionInfo> _sessions = new(StringComparer.Ordinal);
 
-    /// <summary>When each running job gave its last sign of life.</summary>
-    private readonly Dictionary<string, long> _signs = [with(StringComparer.Ordinal)];
+    /// <summary>Since when each job gives no sign of life.</summary>
+    private readonly Dictionary<string, long> _silent = [with(StringComparer.Ordinal)];
     private long? _onlyInboxSince;
 
     /// <summary>Gets the background jobs that the last look found alive.</summary>
@@ -61,11 +65,33 @@ internal sealed class SessionWork(OpenCodeClient client, string sessionId, OpenR
     /// <param name="step">What to do after each look. The looks then come quickly.</param>
     public async Task<bool> WaitAsync(TimeSpan limit, CancellationToken cancellationToken, Func<Task>? step = null)
     {
+        if (limit <= TimeSpan.Zero || step is not null)
+        {
+            return await WaitAsync(limit, events: null, step, cancellationToken).ConfigureAwait(false);
+        }
+
+        using var end = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        var events = new SessionEvents(IsOfTask, time);
+        var listening = events.ListenAsync(client, end.Token);
+        try
+        {
+            return await WaitAsync(limit, events, step, cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            await end.CancelAsync().ConfigureAwait(false);
+            await listening.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+        }
+    }
+
+    private async Task<bool> WaitAsync(TimeSpan limit, SessionEvents? events, Func<Task>? step, CancellationToken cancellationToken)
+    {
         var start = time.GetTimestamp();
         var pause = ShortestPause;
         var quietLooks = 0;
         while (true)
         {
+            events?.Reset();
             // A turn can start a job and end between two reads of one look, so only a second look that finds nothing is an answer.
             await LookAsync(cancellationToken).ConfigureAwait(false);
             await (step?.Invoke() ?? Task.CompletedTask).ConfigureAwait(false);
@@ -87,8 +113,14 @@ internal sealed class SessionWork(OpenCodeClient client, string sessionId, OpenR
                 return false;
             }
 
-            await Task.Delay(quietLooks > 0 || step is not null ? ShortestPause : TimeSpan.FromTicks(Math.Min(pause.Ticks, left.Ticks)), time, cancellationToken).ConfigureAwait(false);
-            pause = pause < LongestPause ? pause * 1.5 : LongestPause;
+            // What happens together is one look, and OpenCode can show something a moment after its event.
+            await Task.Delay(quietLooks > 0 || left > ShortestPause ? ShortestPause : left, time, cancellationToken).ConfigureAwait(false);
+            if (events is not null && quietLooks == 0)
+            {
+                // No event says that the time of a silent job is over.
+                var next = _silent.Values.Select(since => SilenceLimit - time.GetElapsedTime(since)).Where(static rest => rest > TimeSpan.Zero).Append(pause).Append(left - ShortestPause).Min();
+                pause = await events.WaitAsync(TimeSpan.FromTicks(Math.Max(next.Ticks, 0)), cancellationToken).ConfigureAwait(false) ? ShortestPause : TimeSpan.FromTicks(Math.Min(pause.Ticks * 4, LongestPause.Ticks));
+            }
         }
     }
 
@@ -96,12 +128,13 @@ internal sealed class SessionWork(OpenCodeClient client, string sessionId, OpenR
     private async Task LookAsync(CancellationToken cancellationToken)
     {
         // It can have moved to another directory since the last look. Its subagents are read again below.
-        _sessions.Remove(sessionId);
+        _sessions.TryRemove(sessionId, out _);
 #pragma warning disable OPENCODE001 // The SDK marks the list of background jobs as experimental, and nothing else has them.
         var listed = await client.Experimental.ListJobsAsync(new ExperimentalJobListRequest { SessionId = sessionId, Descendants = true },
             cancellationToken: cancellationToken).ConfigureAwait(false);
 #pragma warning restore OPENCODE001
-        var running = listed.Jobs.Where(static job => job.Status == JobStatus.Running).ToArray();
+        // OpenCode lists a job also between its end and its report in the inbox.
+        var jobs = listed.Jobs;
         Waiting = await CountInboxesAsync(cancellationToken).ConfigureAwait(false);
 
         // A subagent that works again after its report has no job any more, so each active session leads to its parents.
@@ -115,13 +148,13 @@ internal sealed class SessionWork(OpenCodeClient client, string sessionId, OpenR
         }
 
         requests.Open.Clear();
-        foreach (var id in active.Union(running.Select(static job => job.SessionId).OfType<string>(), StringComparer.Ordinal))
+        foreach (var id in active.Union(jobs.Select(static job => job.SessionId).OfType<string>(), StringComparer.Ordinal))
         {
             await UnlessGoneAsync(id, () => requests.SettleAsync(id, cancellationToken)).ConfigureAwait(false);
         }
 
         // A script in the background does not say which servers it calls. The user sees whose question it is, but the calling agent could answer for other work.
-        var scripts = running.OfType<JobCodeMode>().Select(static job => job.SessionId).ToHashSet(StringComparer.Ordinal);
+        var scripts = jobs.OfType<JobCodeMode>().Select(static job => job.SessionId).ToHashSet(StringComparer.Ordinal);
         foreach (var id in active.Union(scripts, StringComparer.Ordinal))
         {
             if (await FindAsync(id, cancellationToken).ConfigureAwait(false) is { } session)
@@ -131,9 +164,9 @@ internal sealed class SessionWork(OpenCodeClient client, string sessionId, OpenR
             }
         }
 
-        var dead = await FindDeadAsync(running, active, cancellationToken).ConfigureAwait(false);
-        DeadJobs = [.. running.Where(dead.Contains)];
-        Jobs = [.. running.Where(job => !dead.Contains(job))];
+        var dead = await FindDeadAsync(jobs, active, cancellationToken).ConfigureAwait(false);
+        DeadJobs = [.. jobs.Where(job => job.Status == JobStatus.Running && dead.Contains(job))];
+        Jobs = [.. jobs.Where(job => !dead.Contains(job))];
         Active = active;
         HasTurn = active.Count > 0;
         _onlyInboxSince = Waiting > 0 && !IsWorking ? _onlyInboxSince ?? time.GetTimestamp() : null;
@@ -184,18 +217,18 @@ internal sealed class SessionWork(OpenCodeClient client, string sessionId, OpenR
         var dead = new HashSet<IJobInfo>();
         foreach (var job in running)
         {
-            var isAlive = job switch
+            var isAlive = job.Status == JobStatus.Running && job switch
             {
                 JobShell shell => shells.Contains(shell.ShellId),
                 JobSubagent subagent => active.Contains(subagent.ChildSessionId),
                 _ => true,
             };
             var id = job.Id ?? job.Kind;
-            if (isAlive || !_signs.TryGetValue(id, out var sign))
+            if (isAlive)
             {
-                _signs[id] = time.GetTimestamp();
+                _silent.Remove(id);
             }
-            else if (time.GetElapsedTime(sign) >= SilenceLimit)
+            else if (!_silent.TryAdd(id, time.GetTimestamp()) && time.GetElapsedTime(_silent[id]) >= SilenceLimit)
             {
                 dead.Add(job);
             }
@@ -224,6 +257,27 @@ internal sealed class SessionWork(OpenCodeClient client, string sessionId, OpenR
 
         SubagentCost = cost;
         return count;
+    }
+
+    /// <summary>Another session of the user can be busy, and that is no reason to look.</summary>
+    private bool IsOfTask(IEvent change) => change switch
+    {
+        SessionCreated created => IsKnown(created.Data.ParentId),
+        ISessionScopedEvent scoped => IsKnown(scoped.SessionId),
+        // OpenCode announces the end of every command so, and the turn that waits for one goes on.
+        ExperimentalJobUpdated job => !HasTurn && IsKnown(job.Data.Info.SessionId),
+        // The question of an MCP server belongs to a directory. And what happens before the stream opens, the first time or after a break, has no event but the one that says so.
+        _ => true,
+    };
+
+    private bool IsKnown(string? id)
+    {
+        while (id is not null && id != sessionId)
+        {
+            id = _sessions.GetValueOrDefault(id)?.ParentId;
+        }
+
+        return id is not null;
     }
 
     private async Task<bool> IsInTreeAsync(string id, CancellationToken cancellationToken)
@@ -257,7 +311,7 @@ internal sealed class SessionWork(OpenCodeClient client, string sessionId, OpenR
         }
         catch (OpenCodeApiException error) when (error.Error is SessionNotFoundError && id != sessionId)
         {
-            _sessions.Remove(id);
+            _sessions.TryRemove(id, out _);
         }
     }
 }

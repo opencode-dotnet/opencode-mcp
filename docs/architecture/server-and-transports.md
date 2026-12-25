@@ -163,9 +163,12 @@ SDK's source or internals. The code is in `src/OpenCode.Mcp/Delegation/`. These 
   before an own OpenCode starts, which would not see the turns of the service. An OpenCode that this server
   starts does not get `OPENCODE_MCP_HTTP_TOKEN`, because its model could read the token and call this server.
 - **When the work has ended** (`SessionWork`). A turn can end while its subagents and background jobs still work, so the state is read, in
-  this order: the running jobs of the session and its descendants, except persistent shells; the inboxes; the active
+  this order: the jobs of the session and its descendants until their report is in an inbox, except persistent shells; the inboxes; the active
   sessions, each followed up through its parents. **Only two looks in a row that find nothing are an end,** because a turn can start a job and
   end between two reads of one look. A message in an inbox that starts no turn counts for two seconds.
+- **When to look again** (`SessionEvents`). A `delegate` or `wait` listens to OpenCode's events until it returns, and all of them share one stream. An event decides nothing. It only says that something about the task has changed: a turn has ended, OpenCode asks, a
+  subagent or a background job. Then the server looks as described above. When the connection breaks it looks at once, and otherwise after a growing pause of at most thirty seconds, because an event can get lost. **So an event that OpenCode renames makes `wait` slow and not
+  wrong,** and `Wait_Should_Look_When_OpenCode_Announces_A_Change` fails then. `cancel` looks every half second and does not listen.
 - **Dead jobs.** After a crash OpenCode lists its old jobs as running for ever
   ([#56313](https://github.com/anomalyco/opencode/issues/56313), [#56804](https://github.com/anomalyco/opencode/issues/56804); look at
   both with each new OpenCode version). A shell that runs is in the list of shells, and a subagent that runs is active. A
