@@ -188,7 +188,7 @@ public sealed class OwnedMcpProcessTests
             var context = await Assert.That(TestContext.Current).IsNotNull();
             await Assert.That(() => owner.StartAsync(launch with { OwnedRoot = unowned }, context.Execution.CancellationToken))
                 .ThrowsExactly<ArgumentException>()
-                .WithMessage("The launch requires an opencode-mcp- temp child root containing its working directory. (Parameter 'launch')", StringComparison.Ordinal);
+                .WithMessage("The launch requires an opencode-mcp- child root containing its working directory. (Parameter 'launch')", StringComparison.Ordinal);
             await Assert.That(_files.File.Exists(sentinel)).IsTrue();
             await Assert.That(await _files.File.ReadAllTextAsync(sentinel, context.Execution.CancellationToken)).IsEqualTo("unrelated");
         }

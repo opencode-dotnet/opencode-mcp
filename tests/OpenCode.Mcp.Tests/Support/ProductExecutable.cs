@@ -24,6 +24,9 @@ internal sealed class ProductExecutable
         _osArchitecture = osArchitecture ?? RuntimeInformation.OSArchitecture;
     }
 
+    /// <summary>Finds a folder outside the home of the user. OpenCode reads agents, skills and plugins in every folder above a project, and on Windows the temporary directory lies in the home.</summary>
+    internal static string FindParent(IFileSystem files) => OperatingSystem.IsWindows() ? Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData) : files.Path.GetTempPath();
+
     /// <summary>Resolves managed output or an explicit executable without fallback on invalid input.</summary>
     public ProcessLaunch Resolve(IReadOnlyDictionary<string, string?> environment)
     {
@@ -66,7 +69,7 @@ internal sealed class ProductExecutable
             arguments = [ResolveManaged()];
         }
 
-        var root = _files.Path.Combine(_files.Path.GetTempPath(), "opencode-mcp-" + Guid.NewGuid().ToString("N"));
+        var root = _files.Path.Combine(FindParent(_files), "opencode-mcp-" + Guid.NewGuid().ToString("N"));
         var work = _files.Path.Combine(root, "work");
         _files.Directory.CreateDirectory(work);
         return new ProcessLaunch { FileName = fileName, Arguments = arguments, Environment = inputs, OwnedRoot = root, WorkingDirectory = work };
