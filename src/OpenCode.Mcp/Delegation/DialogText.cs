@@ -13,8 +13,21 @@ internal static partial class DialogText
     private const int MostParts = 8;
 
     /// <summary>Makes one line of the text. A line break and a character that nobody can see become visible, and a cut says how much is missing.</summary>
-    public static string Show(string text, int longest = 600) =>
-        Cut(string.Concat(LineBreak().Replace(text, " \u23CE ").EnumerateRunes().Select(static rune => IsHidden(rune) ? Rune.ReplacementChar : rune)), longest);
+    public static string Show(string text, int longest = 600)
+    {
+        var line = LineBreak().Replace(text, " \u23CE ");
+        foreach (var rune in line.EnumerateRunes())
+        {
+            // Half of a character comes as the replacement character too.
+            if (IsHidden(rune) || rune == Rune.ReplacementChar)
+            {
+                line = string.Concat(line.EnumerateRunes().Select(static rune => IsHidden(rune) ? Rune.ReplacementChar : rune));
+                break;
+            }
+        }
+
+        return Cut(line, longest);
+    }
 
     /// <summary>Shows what an action is for. OpenCode names each part of a command by itself, so each one gets its own line, and all together are not longer than one text.</summary>
     public static string Show(string action, IReadOnlyList<string> resources)
