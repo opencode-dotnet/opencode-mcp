@@ -36,7 +36,7 @@ public static class ServiceDefaultsExtensions
         return builder;
     }
 
-    /// <summary>Configures application logs, metrics and traces, with optional OTLP export.</summary>
+    /// <summary>Configures application logs and metrics, and with an OTLP endpoint also traces and the export.</summary>
     /// <typeparam name="TBuilder">The host builder type.</typeparam>
     /// <param name="builder">The host receiving telemetry registrations.</param>
     /// <returns>The supplied builder.</returns>
@@ -56,15 +56,6 @@ public static class ServiceDefaultsExtensions
                 metrics.AddAspNetCoreInstrumentation()
                     .AddHttpClientInstrumentation()
                     .AddRuntimeInstrumentation();
-            })
-            .WithTracing(tracing =>
-            {
-                tracing.AddSource(builder.Environment.ApplicationName)
-                    .AddAspNetCoreInstrumentation(static instrumentation =>
-                        instrumentation.Filter = static context =>
-                            !context.Request.Path.StartsWithSegments(HealthEndpointPath, StringComparison.OrdinalIgnoreCase)
-                            && !context.Request.Path.StartsWithSegments(AlivenessEndpointPath, StringComparison.OrdinalIgnoreCase))
-                    .AddHttpClientInstrumentation();
             });
 
         return builder.AddOpenTelemetryExporters();
@@ -111,7 +102,17 @@ public static class ServiceDefaultsExtensions
         var useOtlpExporter = !string.IsNullOrWhiteSpace(builder.Configuration["OTEL_EXPORTER_OTLP_ENDPOINT"]);
         if (useOtlpExporter)
         {
-            builder.Services.AddOpenTelemetry().UseOtlpExporter();
+            // As in OpenCode: without an endpoint nobody reads the spans, and each request would still pay for one.
+            builder.Services.AddOpenTelemetry()
+                .WithTracing(tracing =>
+                {
+                    tracing.AddSource(builder.Environment.ApplicationName)
+                        .AddAspNetCoreInstrumentation(static instrumentation =>
+                            instrumentation.Filter = static context =>
+                                !context.Request.Path.StartsWithSegments(HealthEndpointPath, StringComparison.OrdinalIgnoreCase)
+                                && !context.Request.Path.StartsWithSegments(AlivenessEndpointPath, StringComparison.OrdinalIgnoreCase))
+                        .AddHttpClientInstrumentation();
+                }).UseOtlpExporter();
         }
 
         return builder;

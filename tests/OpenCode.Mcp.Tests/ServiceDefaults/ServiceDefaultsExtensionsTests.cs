@@ -30,6 +30,7 @@ namespace OpenCode.Mcp.Tests.ServiceDefaults;
 /// <summary>Checks the adapted Aspire defaults at their public registration boundaries.</summary>
 public sealed class ServiceDefaultsExtensionsTests
 {
+    private const string NoCollector = "http://127.0.0.1:1";
     private const string BackendService = "backend";
     private const string BackendAddress = "http://127.0.0.1:59999";
     private const string AlternateBackendAddress = "http://127.0.0.1:59998";
@@ -53,17 +54,15 @@ public sealed class ServiceDefaultsExtensionsTests
         await Assert.That(options.IncludeScopes).IsTrue();
     }
 
-    /// <summary>Metrics and traces exist even without an export endpoint.</summary>
+    /// <summary>Metrics exist even without an export endpoint. A span would cost memory for each request, and nobody would read it.</summary>
     [Test]
-    public async Task AddServiceDefaults_Should_Register_Metrics_And_Traces_When_Otlp_Is_Absent()
+    public async Task AddServiceDefaults_Should_Register_Metrics_And_No_Traces_When_Otlp_Is_Absent()
     {
         var builder = new McpHostBuilder().Build();
         McpApp.Configure(builder, McpTransport.Stdio, static services =>
             services.AddOpenTelemetry().WithMetrics(static metrics => metrics.AddReader(new NonExportingMetricReader())));
         using var services = builder.Services.BuildServiceProvider();
-        using var traces = services.GetRequiredService<TracerProvider>();
-
-        await Assert.That(traces).IsNotNull();
+        await Assert.That(services.GetService<TracerProvider>()).IsNull();
 
         using var metrics = services.GetRequiredService<MeterProvider>();
         using var runtimeMeter = new Meter("System.Runtime");
@@ -81,7 +80,7 @@ public sealed class ServiceDefaultsExtensionsTests
         const string unrelatedOperation = "unrelated-source-probe";
         const string unrelatedSource = "Unrelated.Source.Probe";
         var activities = new ConcurrentQueue<Activity>();
-        var builder = new McpHostBuilder().Build();
+        var builder = new McpHostBuilder().WithOtlpEndpoint(NoCollector).Build();
         McpApp.Configure(builder, McpTransport.Stdio, services =>
             services.AddOpenTelemetry().WithTracing(tracing => tracing.AddProcessor(new RecordingActivityProcessor(activities))));
         using var services = builder.Services.BuildServiceProvider();
@@ -111,7 +110,7 @@ public sealed class ServiceDefaultsExtensionsTests
     public async Task AddServiceDefaults_Should_Record_Http_Client_Trace_With_Request_Uri_And_Status()
     {
         var activities = new ConcurrentQueue<Activity>();
-        var builder = new McpHostBuilder().Build();
+        var builder = new McpHostBuilder().WithOtlpEndpoint(NoCollector).Build();
         using var handler = CreateTelemetryHandler();
         ConfigureTelemetryClient(builder, handler, services =>
             services.AddOpenTelemetry().WithTracing(tracing => tracing.AddProcessor(new RecordingActivityProcessor(activities))));
@@ -217,7 +216,7 @@ public sealed class ServiceDefaultsExtensionsTests
     [Arguments("/mcp", true)]
     public async Task AddServiceDefaults_Should_Filter_Health_Segments_When_Trace_Path_Is_Evaluated(string path, bool expected)
     {
-        var builder = new McpHostBuilder().Build();
+        var builder = new McpHostBuilder().WithOtlpEndpoint(NoCollector).Build();
         McpApp.Configure(builder, McpTransport.Stdio);
         using var services = builder.Services.BuildServiceProvider();
         _ = services.GetRequiredService<TracerProvider>();
