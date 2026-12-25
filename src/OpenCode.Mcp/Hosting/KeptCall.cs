@@ -14,6 +14,7 @@ internal sealed class KeptCall : IDisposable
     private readonly Channel<bool> _news = Channel.CreateUnbounded<bool>();
     private TaskCompletionSource<ElicitResult> _answer = new();
     private ElicitRequestParams? _dialog;
+    private bool _isWithClient;
 
     /// <summary>Starts the work. The services of the first request end with it, so the tool gets those of the server.</summary>
     /// <param name="tool">The tool.</param>
@@ -69,17 +70,18 @@ internal sealed class KeptCall : IDisposable
     public InputRequiredException ComeBack(string number)
     {
         Rounds++;
+        _isWithClient = _dialog is not null;
         return new InputRequiredException(_dialog is null ? null : new Dictionary<string, InputRequest>(StringComparer.Ordinal) { ["dialog"] = InputRequest.ForElicitation(_dialog) }, number);
     }
 
-    /// <summary>Takes the answer of the user, when the client has brought one. Otherwise the dialog stays open.</summary>
+    /// <summary>Takes the answer to the dialog that the client has got. A client that brings none has not asked the user.</summary>
     public void Take(IDictionary<string, InputResponse>? answers)
     {
-        if (_dialog is not null && answers?.TryGetValue("dialog", out var given) is true && given.Deserialize(InputResponse.ElicitResultJsonTypeInfo) is { } answer)
+        if (_isWithClient)
         {
-            _dialog = null;
+            (_dialog, _isWithClient) = (null, false);
             _news.Reader.TryRead(out _);
-            _answer.TrySetResult(answer);
+            _answer.TrySetResult((answers?.TryGetValue("dialog", out var given) is true ? given.Deserialize(InputResponse.ElicitResultJsonTypeInfo) : null) ?? new ElicitResult { Action = "cancel" });
         }
     }
 

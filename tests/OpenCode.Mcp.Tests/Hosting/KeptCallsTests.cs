@@ -18,12 +18,14 @@ namespace OpenCode.Mcp.Tests.Hosting;
 /// <summary>A tool that needs longer than one HTTP request, or a dialog, against the real server and a real client.</summary>
 public sealed class KeptCallsTests : IAsyncDisposable
 {
-    private const string Request = """
+    private static readonly TimeSpan Request = TimeSpan.FromSeconds(50);
+    private static readonly TimeSpan Absence = TimeSpan.FromMinutes(1);
+    private const string Call = """
         {"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"arguments":{},"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28",
         "io.modelcontextprotocol/clientInfo":{"name":"t","version":"1"},"io.modelcontextprotocol/clientCapabilities":{}}}}
         """;
     private readonly Work _work = new();
-    private readonly ImpatientTime _time = new();
+    private readonly HurryingTime _time = new();
     private readonly CancellationTokenSource _guard = new(TimeSpan.FromSeconds(45));
     private WebApplication? _app;
     private HttpClientTransport? _transport;
@@ -34,10 +36,13 @@ public sealed class KeptCallsTests : IAsyncDisposable
     public async Task RunAsync_Should_Go_On_With_The_Same_Work_When_The_Client_Comes_Back()
     {
         await StartAsync();
-        _time.IsImpatient = true;
+        for (var round = 0; round < 3; round++)
+        {
+            _time.Hurry(Request);
+        }
+
         var call = CallAsync("wait");
-        await _time.WaitForPausesAsync(4, _guard.Token);
-        _time.IsImpatient = false;
+        await _time.WaitAsync(_guard.Token);
         _work.Finish.TrySetResult();
 
         await Assert.That(await call).IsEqualTo("done");
@@ -54,33 +59,62 @@ public sealed class KeptCallsTests : IAsyncDisposable
         await Assert.That(_work.Starts).IsEqualTo(1);
     }
 
-    /// <summary>A number opens one call once. Otherwise a client could take the answer of another call.</summary>
+    /// <summary>A number opens one call once. Otherwise a client could take the answer of another call, or end it.</summary>
     [Test]
-    [Arguments("wait", 1, "still works")]
-    [Arguments("wait", 2, "[unknown_call]")]
-    [Arguments("ask", 1, "[unknown_call]")]
-    public async Task RunAsync_Should_Know_A_Number_Only_Once_And_Only_For_Its_Tool(string tool, int uses, string expected)
+    public async Task RunAsync_Should_Know_A_Number_Only_Once_And_Only_For_Its_Tool()
     {
         await StartAsync();
-        _time.IsImpatient = true;
-        var number = (await SendAsync("wait", state: null)).State!;
-        var answer = await SendAsync(tool, number);
-        if (uses == 2)
-        {
-            answer = await SendAsync(tool, number);
-        }
+        _time.Hurry(Request);
+        _time.Hurry(Request);
+        var number = (await SendAsync("wait", state: null, _guard.Token)).State!;
 
-        await Assert.That(answer.State is null ? answer.Text : "still works").Contains(expected);
+        await Assert.That((await SendAsync("ask", number, _guard.Token)).Text).Contains("[unknown_call]");
+        var both = await Task.WhenAll(SendAsync("wait", number, _guard.Token), SendAsync("wait", number, _guard.Token));
+        await Assert.That(both.Count(static answer => answer.State is not null)).IsEqualTo(1).Because("the wrong tool has not ended the call");
+        await Assert.That(both.Single(static answer => answer.State is null).Text).Contains("[unknown_call]");
         await Assert.That(_work.Starts).IsEqualTo(1);
+    }
+
+    /// <summary>A client that brings no answer has not asked the user, and must not be asked again and again.</summary>
+    [Test]
+    public async Task RunAsync_Should_Cancel_A_Dialog_When_The_Client_Brings_No_Answer()
+    {
+        await StartAsync();
+        var first = await SendAsync("ask", state: null, _guard.Token);
+
+        await Assert.That((await SendAsync("ask", first.State, _guard.Token)).Text).Contains("second").And.DoesNotContain("first");
     }
 
     /// <summary>A client that is gone must not hold a tool for ever. OpenCode works on without us.</summary>
     [Test]
-    public async Task RunAsync_Should_Give_The_Call_Up_When_The_Client_Stays_Away()
+    [Arguments("stays away")]
+    [Arguments("breaks the connection")]
+    [Arguments("the server stops")]
+    public async Task RunAsync_Should_Give_The_Call_Up(string reason)
     {
         await StartAsync();
-        _time.IsImpatient = true;
-        await SendAsync("wait", state: null);
+        using var client = CancellationTokenSource.CreateLinkedTokenSource(_guard.Token);
+        if (reason != "breaks the connection")
+        {
+            _time.Hurry(Request);
+        }
+
+        if (reason == "stays away")
+        {
+            _time.Hurry(Absence);
+        }
+
+        var request = SendAsync("wait", state: null, client.Token);
+        await _work.Started.Task.WaitAsync(_guard.Token);
+        if (reason == "breaks the connection")
+        {
+            await client.CancelAsync();
+        }
+        else if (reason == "the server stops")
+        {
+            await request;
+            await _app!.StopAsync(_guard.Token);
+        }
 
         await _work.GivenUp.Task.WaitAsync(_guard.Token);
     }
@@ -121,11 +155,11 @@ public sealed class KeptCallsTests : IAsyncDisposable
     private Uri Endpoint => new(new Uri(_app!.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.Single()), "/mcp");
 
     /// <summary>Sends one request, as a client would that does not come back by itself.</summary>
-    private async Task<(string? State, string Text)> SendAsync(string tool, string? state)
+    private async Task<(string? State, string Text)> SendAsync(string tool, string? state, CancellationToken cancellationToken)
     {
         using var sockets = new SocketsHttpHandler { UseProxy = false };
         using var http = new HttpClient(sockets);
-        var call = JsonNode.Parse(Request)!;
+        var call = JsonNode.Parse(Call)!;
         call["params"]!["name"] = tool;
         call["params"]!["requestState"] = state;
         using var request = new HttpRequestMessage(HttpMethod.Post, Endpoint) { Content = new StringContent(call.ToJsonString()) };
@@ -135,22 +169,24 @@ public sealed class KeptCallsTests : IAsyncDisposable
             request.Headers.Add(name, value);
         }
 
-        using var response = await http.SendAsync(request, _guard.Token);
-        var text = await response.Content.ReadAsStringAsync(_guard.Token);
+        using var response = await http.SendAsync(request, cancellationToken);
+        var text = await response.Content.ReadAsStringAsync(cancellationToken);
         var json = JsonElement.Parse(text[text.IndexOf('{', StringComparison.Ordinal)..]);
         return (json.TryGetProperty("result", out var result) && result.TryGetProperty("requestState", out var next) ? next.GetString() : null, text);
     }
 
-    /// <summary>Every pause is over at once while it is impatient.</summary>
-    private sealed class ImpatientTime : TimeProvider
+    /// <summary>Some pauses are over at once, and all others take as long as they do for a user.</summary>
+    private sealed class HurryingTime : TimeProvider
     {
-        private readonly ConcurrentQueue<TimeSpan> _pauses = new();
+        private readonly ConcurrentQueue<TimeSpan> _hurried = new();
 
-        public bool IsImpatient { get; set; }
+        /// <summary>The next pause of this length is over at once.</summary>
+        public void Hurry(TimeSpan pause) => _hurried.Enqueue(pause);
 
-        public async Task WaitForPausesAsync(int count, CancellationToken token)
+        /// <summary>Waits until each hurried pause has begun.</summary>
+        public async Task WaitAsync(CancellationToken token)
         {
-            while (_pauses.Count < count)
+            while (!_hurried.IsEmpty)
             {
                 token.ThrowIfCancellationRequested();
                 await Task.Yield();
@@ -159,10 +195,8 @@ public sealed class KeptCallsTests : IAsyncDisposable
 
         public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
         {
-            _pauses.Enqueue(dueTime);
-            // A client that is away gets more time than a request, as with the real numbers.
-            var pause = TimeSpan.FromMilliseconds(dueTime > TimeSpan.FromSeconds(50) ? 500 : 20);
-            return System.CreateTimer(callback, state, IsImpatient && dueTime > TimeSpan.Zero ? pause : dueTime, period);
+            var isHurried = _hurried.TryPeek(out var next) && next == dueTime && _hurried.TryDequeue(out _);
+            return System.CreateTimer(callback, state, isHurried ? TimeSpan.FromMilliseconds(1) : dueTime, period);
         }
     }
 
@@ -176,7 +210,13 @@ public sealed class KeptCallsTests : IAsyncDisposable
 
         public TaskCompletionSource GivenUp { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
-        public void Start() => Interlocked.Increment(ref _starts);
+        public TaskCompletionSource Started { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public void Start()
+        {
+            Interlocked.Increment(ref _starts);
+            Started.TrySetResult();
+        }
     }
 
     private sealed class Tools(Work work)
@@ -205,7 +245,7 @@ public sealed class KeptCallsTests : IAsyncDisposable
             foreach (var question in new[] { "first", "second" })
             {
                 var answer = await KeptCall.Of(request)!.AskAsync(new ElicitRequestParams { Message = question, RequestedSchema = new() { Properties = { ["say"] = new ElicitRequestParams.StringSchema() } } }, cancellationToken);
-                said.Add($"{question}: {answer.Content!["say"]}");
+                said.Add($"{question}: {(answer.Content is { } content ? content["say"].GetString() : answer.Action)}");
             }
 
             return string.Join(", ", said);

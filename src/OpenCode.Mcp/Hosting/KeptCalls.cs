@@ -31,7 +31,7 @@ internal sealed class KeptCalls(IServiceProvider services, IHostApplicationLifet
     /// <exception cref="McpException">Nobody knows the number.</exception>
     public async ValueTask<CallToolResult> RunAsync(McpRequestHandler<CallToolRequestParams, CallToolResult> tool, RequestContext<CallToolRequestParams> request, CancellationToken cancellationToken)
     {
-        var call = await FindAsync(tool, request).ConfigureAwait(false);
+        var call = Find(tool, request);
         await call.WaitAsync(call.Rounds < 10 ? LongestRequest : Timeout.InfiniteTimeSpan, time, cancellationToken).ConfigureAwait(false);
         if (!call.HasEnded && !cancellationToken.IsCancellationRequested)
         {
@@ -51,20 +51,20 @@ internal sealed class KeptCalls(IServiceProvider services, IHostApplicationLifet
     }
 
     /// <summary>Finds the call that the client comes back to, or starts a new one.</summary>
-    private async Task<KeptCall> FindAsync(McpRequestHandler<CallToolRequestParams, CallToolResult> tool, RequestContext<CallToolRequestParams> request)
+    private KeptCall Find(McpRequestHandler<CallToolRequestParams, CallToolResult> tool, RequestContext<CallToolRequestParams> request)
     {
         if (request.Params.RequestState is not { } number)
         {
             return new KeptCall(tool, request, services, lifetime.ApplicationStopping);
         }
 
-        if (_away.TryRemove(number, out var call) && call.Tool == request.Params.Name)
+        // Of two requests at the same moment only one can remove it.
+        if (_away.TryGetValue(number, out var call) && call.Tool == request.Params.Name && _away.TryRemove(number, out _))
         {
             call.Take(request.Params.InputResponses);
             return call;
         }
 
-        await DropAsync(call).ConfigureAwait(false);
         throw new McpException("[unknown_call] This server does not know this call any more. `sessions` finds the task, and `wait` waits for it.");
     }
 
@@ -73,11 +73,6 @@ internal sealed class KeptCalls(IServiceProvider services, IHostApplicationLifet
     {
         await Task.Delay(limit, time, lifetime.ApplicationStopping).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
         _away.TryRemove(number, out var call);
-        await DropAsync(call).ConfigureAwait(false);
-    }
-
-    private static async Task DropAsync(KeptCall? call)
-    {
         using (call)
         {
             await (call?.GiveUpAsync() ?? Task.CompletedTask).ConfigureAwait(false);
