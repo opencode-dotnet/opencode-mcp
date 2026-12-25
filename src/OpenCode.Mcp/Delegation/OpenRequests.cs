@@ -65,7 +65,7 @@ internal sealed class OpenRequests(OpenCodeClient client, bool isOurs, Interacti
 
         while ((await session.ListFormsAsync(cancellationToken: cancellationToken).ConfigureAwait(false)).Forms is var forms && TakeNew(forms, static item => item.Id) is { } form)
         {
-            await HandleAsync(form.Id, DialogText.Show(form.Title, 200), () => SettleAsync(session, form, options: null, cancellationToken)).ConfigureAwait(false);
+            await HandleAsync(form.Id, FormDialog.GetName(form), () => SettleAsync(session, form, options: null, cancellationToken)).ConfigureAwait(false);
         }
     }
 
@@ -83,7 +83,7 @@ internal sealed class OpenRequests(OpenCodeClient client, bool isOurs, Interacti
             {
                 if (_handled.TryAdd(form.Id, null))
                 {
-                    await HandleAsync(form.Id, DialogText.Show(form.Title, 200),
+                    await HandleAsync(form.Id, FormDialog.GetName(form),
                         () => SettleAsync(client.Sessions.GetSessionClient(form.SessionId), form, new OpenCodeRequestOptions { Location = location }, cancellationToken)).ConfigureAwait(false);
                 }
 

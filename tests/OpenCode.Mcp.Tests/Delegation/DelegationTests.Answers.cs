@@ -103,7 +103,7 @@ public sealed partial class DelegationTests
             """);
 
         await Assert.That(_dialogs).IsEmpty();
-        await Assert.That(Notes(report)).Contains("Nobody could answer a question");
+        await Assert.That(Notes(report)).Contains("Nobody could answer a question, and OpenCode went on: Password");
     }
 
     /// <summary>

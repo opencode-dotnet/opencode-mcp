@@ -86,7 +86,8 @@ internal sealed record AgentReply(string RequestId, string? Decision, IDictionar
             throw new McpException("[invalid_answer] OpenCode did not accept the answer: " + refused.Message, error);
         }
 
-        return $"Sent `{Decision ?? "answers"}` for: {DialogText.Show(request.Text, 200)}";
+        // The names are enough, and the directory and all that follows stand in the request.
+        return $"Sent `{Decision ?? "answers"}` for: {DialogText.Show(request.Text.Split("\nin ", 2)[0], 200)}";
     }
 
     /// <summary>Compares as OpenCode does: "*" and "?" are open, and "git *" also means "git".</summary>

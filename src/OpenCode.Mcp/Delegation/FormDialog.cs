@@ -14,6 +14,9 @@ internal static partial class FormDialog
     public static string? ReadText(IEnumerable<KeyValuePair<string, JsonElement>>? values, string name) =>
         values?.FirstOrDefault(value => value.Key == name).Value is { ValueKind: JsonValueKind.String } text ? text.GetString() : null;
 
+    /// <summary>Names a question in a note. OpenCode's own question tool calls each one "Questions", so its fields say more.</summary>
+    public static string GetName(FormInfo form) => DialogText.Show(ReadText(form.Metadata, "kind") == "question" ? string.Join("; ", form.Fields.Select(static field => field.Title ?? field.Key)) : form.Title, 200);
+
     /// <summary>Creates the fields of the dialog. Returns null for a question that a dialog cannot show, or that asks for a secret.</summary>
     public static ElicitRequestParams.RequestSchema? Create(FormInfo form)
     {
