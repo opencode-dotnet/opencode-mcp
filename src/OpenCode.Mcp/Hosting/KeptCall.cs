@@ -40,7 +40,7 @@ internal sealed class KeptCall : IDisposable
     public string Tool { get; }
 
     /// <summary>Gets whether the work has ended.</summary>
-    public bool HasEnded => _work.IsCompleted;
+    public bool HasEnded { get; private set; }
 
     /// <summary>Finds the kept call of a request. Over stdio there is none, because the client stays connected.</summary>
     public static KeptCall? Of(RequestContext<CallToolRequestParams>? request) => request?.Items.TryGetValue(nameof(KeptCall), out var call) is true ? call as KeptCall : null;
@@ -96,6 +96,8 @@ internal sealed class KeptCall : IDisposable
         }
         finally
         {
+            // Whoever waits must see the end, not only the news of it.
+            HasEnded = true;
             _news.Writer.TryComplete();
         }
     }
