@@ -48,6 +48,25 @@ public sealed partial class DelegationTests
         await EndAsync(service);
     }
 
+    /// <summary>A subagent that ends leaves a report in the inbox for a moment. That is no prompt of anybody, so a stop with another agent must not be refused for it.</summary>
+    [Test]
+    public async Task Delegate_Should_Restart_While_A_Report_Waits()
+    {
+        using var service = await StartServiceAsync();
+        using var user = await ConnectUserAsync();
+        var id = await AddSessionAsync(user, "mine", Launch.WorkingDirectory);
+        var session = user.Sessions.GetSessionClient(id);
+        await session.PromptAsync(new SessionPromptRequest { Text = "HOLD\nSAY first" }, cancellationToken: _guard.Token);
+        await Model.WaitUntilHeldAsync(_guard.Token);
+        await session.AddSyntheticMessageAsync(new SessionSyntheticRequest { Text = "A subagent has ended.", Delivery = new(SessionInboxDelivery.Queue) }, cancellationToken: _guard.Token);
+        await Assert.That((await session.ListInboxAsync(cancellationToken: _guard.Token)).Inbox.Single()).IsTypeOf<SessionInboxSynthetic>();
+
+        var report = await ReadAsync(await CallToolAsync("delegate", "prompt", "SAY second", "session_id", id, "when_busy", "restart", "agent", "reviewer"));
+        await Assert.That(Notes(report)).Contains("was stopped");
+        await Assert.That((string?)report["answer"]).IsEqualTo("second");
+        await EndAsync(service);
+    }
+
     /// <summary>A request holds the turn. A prompt for this turn waits behind it, and a stop ends it.</summary>
     [Test]
     [Arguments("steer", "input_required")]
