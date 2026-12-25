@@ -74,17 +74,9 @@ internal sealed partial class OwnedMcpProcess : IAsyncDisposable
         }
     }
 
-    /// <summary>Takes over the folder of a launch, also when the test never starts the server.</summary>
-    internal void Own(ProcessLaunch launch) => _root = launch.OwnedRoot;
-
-    /// <summary>Starts the supplied child and begins owned diagnostic draining.</summary>
-    public async Task StartAsync(ProcessLaunch launch, CancellationToken cancellationToken)
+    /// <summary>Takes over the folder of a launch, also when the test never starts the server. The cleanup deletes it, so it must be one of ours.</summary>
+    internal void Own(ProcessLaunch launch)
     {
-        ArgumentNullException.ThrowIfNull(launch);
-        if (_startAttempted)
-        {
-            throw new InvalidOperationException("The owner can start only one child.");
-        }
         var root = _files.Path.GetFullPath(launch.OwnedRoot).TrimEnd(_files.Path.DirectorySeparatorChar, _files.Path.AltDirectorySeparatorChar);
         var parent = _files.Path.GetFullPath(ProductExecutable.FindParent(_files)).TrimEnd(_files.Path.DirectorySeparatorChar, _files.Path.AltDirectorySeparatorChar);
         var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
@@ -94,8 +86,19 @@ internal sealed partial class OwnedMcpProcess : IAsyncDisposable
         {
             throw new ArgumentException("The launch requires an opencode-mcp- child root containing its working directory.", nameof(launch));
         }
-        _startAttempted = true;
         _root = root;
+    }
+
+    /// <summary>Starts the supplied child and begins owned diagnostic draining.</summary>
+    public async Task StartAsync(ProcessLaunch launch, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(launch);
+        if (_startAttempted)
+        {
+            throw new InvalidOperationException("The owner can start only one child.");
+        }
+        Own(launch);
+        _startAttempted = true;
         try
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -237,8 +240,9 @@ internal sealed partial class OwnedMcpProcess : IAsyncDisposable
         {
             try
             {
-                // Git makes its files read-only, and Windows then refuses to delete them.
-                _files.Directory.GetFiles(_root, "*", SearchOption.AllDirectories).ToList().ForEach(file => _files.File.SetAttributes(file, FileAttributes.Normal));
+                // Git makes its files read-only, and Windows then refuses to delete them. A link can lead out of the folder, so nobody follows it.
+                var inside = new EnumerationOptions { RecurseSubdirectories = true, AttributesToSkip = FileAttributes.ReparsePoint };
+                _files.Directory.GetFiles(_root, "*", inside).ToList().ForEach(file => _files.File.SetAttributes(file, FileAttributes.Normal));
                 _files.Directory.Delete(_root, recursive: true);
             }
             catch (Exception held) when (held is IOException or UnauthorizedAccessException && !token.IsCancellationRequested)
