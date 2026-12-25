@@ -37,5 +37,5 @@ internal static class OpenCodeAddressPolicy
     private static bool IsAllowed(Uri address) => address is { UserInfo: "", AbsolutePath: "/", Query: "", Fragment: "" }
         && (address.Scheme == Uri.UriSchemeHttps || (address.Scheme == Uri.UriSchemeHttp && IsThisMachine(address)));
 
-    private static bool IsThisMachine(Uri address) => address.IdnHost == "localhost" || (IPAddress.TryParse(address.IdnHost, out var ip) && IPAddress.IsLoopback(ip) && !ip.IsIPv4MappedToIPv6);
+    private static bool IsThisMachine(Uri address) => address.Host == "localhost" || (IPAddress.TryParse(address.Host, out var ip) && IPAddress.IsLoopback(ip) && !ip.IsIPv4MappedToIPv6);
 }
