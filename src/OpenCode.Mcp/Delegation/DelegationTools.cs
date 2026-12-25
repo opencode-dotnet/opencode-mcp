@@ -39,7 +39,8 @@ internal sealed class DelegationTools(OpenCodeConnection connection, ProductIden
         [Description("Only when the user names a model. Copy it from `catalog`: `provider/model` or `provider/model#variant`.")] string? model = null,
         [AIParameterName("read_only"), Description("OpenCode changes nothing. It can still read secrets in the project. New session only.")] bool readOnly = false,
         [Description("One of the user's OpenCode commands, without `/`. `catalog` lists them. `prompt` becomes its arguments. `goal` only when the user asks for one: it can work for hours.")] string? command = null,
-        [Description("Work in a separate Git worktree that starts at the last commit, without uncommitted changes. For several tasks in one repository at the same time. New session only. One of: `worktree`.")] string? isolation = null,
+        [Description("Work in a separate Git worktree that starts at the last commit, without uncommitted changes. For several tasks in one repository at the same time. "
+            + "Name files in `prompt` relative to the project. The task's file tools cannot open the directory itself. New session only. One of: `worktree`.")] string? isolation = null,
         [AIParameterName("when_busy"), Description("When the session is still working: `queue` runs the prompt after the current turn, `steer` adds it to the current turn, `restart` stops the current turn first. "
             + "One of: `queue`, `steer`, `restart`. Default: `queue`.")] string whenBusy = "queue",
         [AIParameterName("wait_seconds"), Description("How long to wait for the answer, at most 3600.")] int waitSeconds = 60,
@@ -91,8 +92,9 @@ internal sealed class DelegationTools(OpenCodeConnection connection, ProductIden
         [Description("`once` allows this one action. One of: `once`, `reject`.")] string? decision = null,
         [Description("One answer for each field of the question, by the field's name.")] IDictionary<string, JsonElement>? answers = null,
         [Description("The reason, for OpenCode's model.")] string? message = null,
+        [AIParameterName("wait_seconds"), Description("At most 3600.")] int waitSeconds = 110,
         CancellationToken cancellationToken = default) =>
-        ReportAsync(sessionId, waitSeconds: 0, server, cancellationToken, isLooking: true, reply: new AgentReply(requestId, decision, answers, message));
+        ReportAsync(sessionId, waitSeconds, server, cancellationToken, isLooking: true, reply: new AgentReply(requestId, decision, answers, message));
 
 #pragma warning restore MEAI001
 
@@ -223,6 +225,8 @@ internal sealed class DelegationTools(OpenCodeConnection connection, ProductIden
                         await work.WaitAsync(TimeSpan.Zero, cancellationToken).ConfigureAwait(false);
                         notes.Add(await reply.SendAsync(client, requests, root.Session, TaskStart.HasPolicy(root.Session, policy), cancellationToken).ConfigureAwait(false));
                         before = requests.ForAgent.FindAll(item => item.RequestId != reply.RequestId);
+                        // From here on the call is a `wait`. When OpenCode restarts during it, the answer must not be sent again.
+                        (reply, isLooking) = (null, false);
                         work = new SessionWork(client, sessionId, Create(), time);
                     }
 

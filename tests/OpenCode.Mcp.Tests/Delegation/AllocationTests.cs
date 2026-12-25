@@ -46,7 +46,7 @@ public sealed class AllocationTests
             {
                 "delegate" => tools.DelegateAsync(null!, "Repair the test.", "/work", waitSeconds: 0),
                 "wait" => tools.WaitAsync(null!, FinishedAtOnce.Session, waitSeconds: 0),
-                "reply" => tools.ReplyAsync(null!, FinishedAtOnce.Session, "per_1", "once"),
+                "reply" => tools.ReplyAsync(null!, FinishedAtOnce.Session, "per_1", "once", waitSeconds: 0),
                 _ => tools.ReadAsync(null!, FinishedAtOnce.Session),
             };
             least = Math.Min(least, GC.GetAllocatedBytesForCurrentThread() - before);

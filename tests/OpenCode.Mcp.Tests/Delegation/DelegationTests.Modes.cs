@@ -37,8 +37,7 @@ public sealed partial class DelegationTests
         {
             var kind = (string)report["requests"]![0]!["kind"]!;
             asked.Add("agent: " + kind);
-            await ReplyAsync(report, kind == "permission" ? """{"decision":"once"}""" : """{"answers":{"q0":"A"}}""");
-            report = await WaitAsync(report);
+            report = await ReadAsync(await ReplyAsync(report, kind == "permission" ? """{"decision":"once"}""" : """{"answers":{"q0":"A"}}"""));
         }
 
         await Assert.That(string.Join(", ", asked)).IsEqualTo(expected);
@@ -69,7 +68,7 @@ public sealed partial class DelegationTests
         report = await WaitAsync(report, waitSeconds: 0);
         await Assert.That(_dialogs).HasSingleItem();
         await Assert.That(Notes(report)).Contains("Nobody could answer a question").Because("300 long choices do not fit into a result");
-        await Assert.That(Text(await ReplyAsync(report, """{"answers":{"one":"vvv"}}"""))).Contains("Sent `answers`");
+        await Assert.That(Text(await ReplyAsync(report, """{"answers":{"one":"vvv"}}""", waitSeconds: 0))).Contains("Sent `answers`");
         Model.Release();
         await EndAsync(service);
     }
