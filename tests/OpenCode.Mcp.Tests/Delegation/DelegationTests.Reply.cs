@@ -20,7 +20,7 @@ public sealed partial class DelegationTests
     {
         await AddShopsAsync("orchestrator", "cautious");
         // It has another default directory than the task.
-        using var service = await StartServiceAsync();
+        using var service = await StartWithShopsAsync();
         var report = await DelegateAsync(step + "\nSAY done", waitSeconds: 3600);
         await Assert.That((string?)report["status"]).IsEqualTo("input_required").Because("the agent must not wait for itself");
         await Assert.That(report["requests"]!.AsArray().Single()!.ToJsonString(McpJson)).Contains(text);
@@ -38,7 +38,7 @@ public sealed partial class DelegationTests
     public async Task Wait_Should_Keep_From_The_Agent_What_Is_Not_For_It()
     {
         await AddShopsAsync("orchestrator");
-        using var service = await StartServiceAsync();
+        using var service = await StartWithShopsAsync();
         using var user = await ConnectUserAsync();
         await AskAsUserAsync(user);
         var report = await DelegateAsync("HOLD\nSAY done", waitSeconds: 0);
@@ -60,7 +60,7 @@ public sealed partial class DelegationTests
     public async Task Delegate_Should_Not_Route_A_Question_When_Only_A_Background_Script_Works()
     {
         await AddShopsAsync("orchestrator", flags: "full_codemode");
-        using var service = await StartServiceAsync();
+        using var service = await StartWithShopsAsync();
         using var user = await ConnectUserAsync();
         await AskAsUserAsync(user);
         var report = await DelegateAsync("CALL execute {\"background\":true,\"code\":\"await tools.shell({command:'node -e \\\"setTimeout(()=>0,3000)\\\"',description:'x'})\"}\nSAY done");
