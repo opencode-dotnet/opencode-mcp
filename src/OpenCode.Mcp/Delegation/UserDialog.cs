@@ -14,6 +14,9 @@ internal sealed class UserDialog(McpServer server, string directory)
     private const string Decision = "decision";
     private const string Message = "message";
 
+    /// <summary>Gets how many dialogs this call has shown.</summary>
+    public int Shown { get; private set; }
+
     /// <summary>Gets whether the client has said that it can show dialogs.</summary>
     public bool CanAsk => server.ClientCapabilities?.Elicitation?.Form is not null;
 
@@ -69,6 +72,7 @@ internal sealed class UserDialog(McpServer server, string directory)
 
     private async Task<ElicitResult> ShowAsync(string message, ElicitRequestParams.RequestSchema schema, CancellationToken cancellationToken)
     {
+        Shown++;
         try
         {
             return await server.ElicitAsync(new ElicitRequestParams { Message = message, RequestedSchema = schema }, cancellationToken).ConfigureAwait(false);

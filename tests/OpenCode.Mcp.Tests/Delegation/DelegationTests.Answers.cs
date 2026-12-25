@@ -92,6 +92,19 @@ public sealed partial class DelegationTests
         await Assert.That(Model.Requests.Last()).Contains("SQLite").And.Contains("orders").And.Contains("invoices");
     }
 
+    /// <summary>MCP clients end a call with an error when it needs something for the eleventh time, and the model then knows neither the session nor the answer.</summary>
+    [Test]
+    public async Task Wait_Should_Go_On_After_Many_Dialogs()
+    {
+        AnswerWith("accept", """{"decision":"once"}""");
+        var report = await DelegateAsync(string.Concat(Enumerable.Repeat("CALL read {\"path\":\".env\"}\n", 12)) + "SAY done");
+        await Assert.That((string?)report["status"]).IsEqualTo("running");
+        report = await WaitAsync(report);
+
+        await Assert.That((string?)report["answer"]).IsEqualTo("done");
+        await Assert.That(_dialogs.Count).IsEqualTo(12);
+    }
+
     /// <summary>A dialog of an MCP client is no place for a password. OpenCode goes on without, and the user hears about it.</summary>
     [Test]
     public async Task Delegate_Should_Not_Ask_The_User_For_A_Secret()

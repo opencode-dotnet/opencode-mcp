@@ -29,6 +29,9 @@ internal sealed class OpenRequests(OpenCodeClient client, bool isOurs, Interacti
     /// <summary>Gets whether the calling agent answers.</summary>
     public bool IsForAgent => isOurs && mode == InteractionMode.Orchestrator;
 
+    /// <summary>Gets whether the next dialog must come in another call. MCP clients end a call that needs something for the eleventh time, and the last question can be asked three times.</summary>
+    public bool NeedsNewCall => dialog?.Shown >= 7;
+
     private bool IsAuto => mode == InteractionMode.Auto;
 
     /// <summary>Says what becomes of a request that this call leaves open.</summary>
@@ -46,7 +49,7 @@ internal sealed class OpenRequests(OpenCodeClient client, bool isOurs, Interacti
         var session = client.Sessions.GetSessionClient(sessionId);
         // The list is read again after each answer, because a dialog takes its time, and a refusal settles the other requests of the same step too.
         IReadOnlyList<PermissionRequest> before = [];
-        while (true)
+        while (!NeedsNewCall)
         {
             var requests = (await session.ListRequestsAsync(cancellationToken: cancellationToken).ConfigureAwait(false)).Requests;
             foreach (var gone in before.Where(item => requests.All(left => left.Id != item.Id) && _handled.TryAdd(item.Id, null)))
@@ -63,7 +66,7 @@ internal sealed class OpenRequests(OpenCodeClient client, bool isOurs, Interacti
             await HandleAsync(request.Id, Describe(request), () => SettleAsync(session, request, cancellationToken)).ConfigureAwait(false);
         }
 
-        while ((await session.ListFormsAsync(cancellationToken: cancellationToken).ConfigureAwait(false)).Forms is var forms && TakeNew(forms, static item => item.Id) is { } form)
+        while (!NeedsNewCall && (await session.ListFormsAsync(cancellationToken: cancellationToken).ConfigureAwait(false)).Forms is var forms && TakeNew(forms, static item => item.Id) is { } form)
         {
             await HandleAsync(form.Id, FormDialog.GetName(form), () => SettleAsync(session, form, options: null, cancellationToken)).ConfigureAwait(false);
         }
@@ -81,13 +84,13 @@ internal sealed class OpenRequests(OpenCodeClient client, bool isOurs, Interacti
         {
             if (FormDialog.ReadText(form.Metadata, "server") is { } server && await isOfTask(server).ConfigureAwait(false))
             {
-                if (_handled.TryAdd(form.Id, null))
+                if (!NeedsNewCall && _handled.TryAdd(form.Id, null))
                 {
                     await HandleAsync(form.Id, FormDialog.GetName(form),
                         () => SettleAsync(client.Sessions.GetSessionClient(form.SessionId), form, new OpenCodeRequestOptions { Location = location }, cancellationToken)).ConfigureAwait(false);
                 }
 
-                if (_handled[form.Id] is { } open && !Open.Contains(open))
+                if (_handled.GetValueOrDefault(form.Id) is { } open && !Open.Contains(open))
                 {
                     Open.Add(open);
                 }
