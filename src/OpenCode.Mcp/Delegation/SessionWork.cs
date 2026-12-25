@@ -96,7 +96,7 @@ internal sealed class SessionWork(OpenCodeClient client, string sessionId, OpenR
             await LookAsync(cancellationToken).ConfigureAwait(false);
             await (step?.Invoke() ?? Task.CompletedTask).ConfigureAwait(false);
             // `cancel` is there to end the one who asks.
-            if (ForAgent.Count > 0 && step is null)
+            if ((ForAgent.Count > 0 || requests.NeedsNewCall) && step is null)
             {
                 return false;
             }
