@@ -30,8 +30,6 @@ OpenCode's permission requests and questions: you in a dialog, your agent with `
 1. **The tries in Codex,** as they were done in Claude Code, and in both over HTTP.
 2. **The first preview with the tools.**
 
-Beside it: **one command for the development of this server.** It starts an OpenCode of its own, this server and the MCP Inspector, connected to each other. It is not part of any package.
-
 ## Open
 
 - **HTTP for other machines.** The server listens only on the machine on which it runs.

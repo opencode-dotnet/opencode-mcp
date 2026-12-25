@@ -109,8 +109,8 @@ governs publishing, not Origin validation. Aspire also adds the hidden, explicit
 `mcp-rebuilder` infrastructure resource; the tests require it never to start.
 The secret parameter `mcp-http-token` gives the server its token (`OPENCODE_MCP_HTTP_TOKEN`). Aspire makes a new value
 for each run, unless `Parameters:mcp-http-token` is configured.
-The AppHost starts no OpenCode server process, model provider, database, cache, container, or cloud
-service. Endpoints are discovered, not hardcoded.
+With `--OpenCode false` this is all, and the tests use that. Otherwise `DevelopmentEnvironment` adds an OpenCode of the version that the tests use, with its home in `.dev/`, the scripted model of the tests, and the MCP Inspector with
+a fixed version. Then the token is kept in the home of the user and the server has the port 5180, so that a client can go on after a restart. No database, container or cloud service is started.
 
 The AppHost uses the Aspire CLI bundle, which Aspire does not let anyone switch off, with
 `AspireCliInvocationMode=DnxPinned`, so an SDK-mediated launch runs the CLI version paired with the
@@ -138,7 +138,7 @@ these effects, and never delete or rewrite the real `.aspire` directory. Tests i
 child's home/config/cache/temp paths, not the hosting test process's profile.
 
 The CLI's `--isolated` switch randomizes development ports; it does not isolate certificates,
-profile state or caches. No `UserSecretsId` is added. For an owned lifecycle check, place dashboard
+profile state or caches. The `UserSecretsId` holds the token and the password of the development start. For an owned lifecycle check, place dashboard
 data under the owned Aspire home with `ASPIRE_DASHBOARD_DATA_DIRECTORY`; CLI logs and session
 metadata remain there too. The CLI can create an ignored repository-local `aspire.config.json`.
 The dashboard's SQLite store and authentication-related state are sensitive and are never uploaded.

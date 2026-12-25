@@ -529,14 +529,14 @@ public sealed class OwnedAppHostTests
         using var creation = CancellationTokenSource.CreateLinkedTokenSource(token);
         creation.CancelAfter(TimeSpan.FromSeconds(360)); // Resolve the actual AppHost entry point.
         return await DistributedApplicationTestingBuilder.CreateAsync<Projects.OpenCode_Mcp_AppHost>(
-            new DistributedApplicationTestingBuilderOptions { EnableDashboard = false }, [], creation.Token);
+            new DistributedApplicationTestingBuilderOptions { EnableDashboard = false }, ["--OpenCode", "false"], creation.Token);
     }
 
     internal static async Task<Dictionary<string, object>> ReadAuthoredEnvironmentAsync(IDistributedApplicationTestingBuilder builder,
-        CancellationToken token)
+        CancellationToken token, IResource? resource = null)
     {
         var environment = new Dictionary<string, object>(StringComparer.Ordinal);
-        var product = builder.Resources.OfType<DotnetProjectResource>().Single();
+        var product = resource ?? builder.Resources.OfType<DotnetProjectResource>().Single();
         var context = new EnvironmentCallbackContext(builder.ExecutionContext, product, environment, token);
         foreach (var annotation in product.Annotations.OfType<EnvironmentCallbackAnnotation>())
         {

@@ -4,7 +4,15 @@
     <OutputType>Exe</OutputType>
     <IsPackable>false</IsPackable>
     <AspireCliInvocationMode>DnxPinned</AspireCliInvocationMode>
+    <!-- Otherwise `dotnet run` becomes `aspire run`, which makes and trusts a development certificate. -->
+    <ASPIRE_SUPPRESS_CLI_RUN_HOOK>true</ASPIRE_SUPPRESS_CLI_RUN_HOOK>
+    <UserSecretsId>opencode-mcp-development</UserSecretsId>
   </PropertyGroup>
+
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <Compile Include="../../tests/OpenCode.Mcp.Tests/Delegation/Support/ScriptedModel.cs" Link="ScriptedModel.cs" />
+  </ItemGroup>
 
   <ItemGroup>
     <PackageReference Include="Aspire.Hosting.AppHost" />

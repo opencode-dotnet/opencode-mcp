@@ -30,7 +30,7 @@ public sealed class AppHostTests
         using var creation = CancellationTokenSource.CreateLinkedTokenSource(wholeTest.Token);
         creation.CancelAfter(TimeSpan.FromSeconds(360)); // Actual entry-point resolution.
         await using var builder = await DistributedApplicationTestingBuilder.CreateAsync<Projects.OpenCode_Mcp_AppHost>(
-            new DistributedApplicationTestingBuilderOptions { EnableDashboard = false }, [], creation.Token);
+            new DistributedApplicationTestingBuilderOptions { EnableDashboard = false }, ["--OpenCode", "false"], creation.Token);
         await Assert.That(builder.Resources.OfType<DotnetProjectResource>().Select(static resource => resource.Name))
             .IsEquivalentTo(["mcp"], CollectionOrdering.Matching);
         var product = builder.Resources.OfType<DotnetProjectResource>().Single();
@@ -63,6 +63,25 @@ public sealed class AppHostTests
         await Assert.That(product.Annotations.OfType<DisableForwardedHeadersAnnotation>()).Count().IsEqualTo(1);
         var rebuilder = builder.Resources.Single(static resource => resource.Name == "mcp-rebuilder");
         await Assert.That(rebuilder.Annotations.OfType<ExplicitStartupAnnotation>()).Count().IsEqualTo(1);
+    }
+
+    /// <summary>The start for development must never reach the developer's own OpenCode, neither through the server nor through its configuration.</summary>
+    [Test]
+    public async Task Add_Should_Give_The_Server_An_OpenCode_With_Its_Own_Home()
+    {
+        using var creation = new CancellationTokenSource(TimeSpan.FromSeconds(360)); // Actual entry-point resolution.
+        await using var builder = await DistributedApplicationTestingBuilder.CreateAsync<Projects.OpenCode_Mcp_AppHost>(
+            new DistributedApplicationTestingBuilderOptions { EnableDashboard = false },
+            ["--Parameters:mcp-http-token", "a", "--Parameters:opencode-password", "b", "--ASPIRE_DASHBOARD_OTLP_HTTP_ENDPOINT_URL", "http://localhost:1"], creation.Token);
+        var openCode = builder.Resources.OfType<ExecutableResource>().Single(static resource => resource.Name == "opencode");
+        var server = await OwnedAppHostTests.ReadAuthoredEnvironmentAsync(builder, creation.Token);
+        await Assert.That((server["OPENCODE_MCP_URL"] as EndpointReference)?.Resource).IsSameReferenceAs(openCode);
+
+        var environment = await OwnedAppHostTests.ReadAuthoredEnvironmentAsync(builder, creation.Token, openCode);
+        foreach (var name in OwnedAppHost.IsolationGroups.Take(3).SelectMany(static group => group.Skip(1)).Where(static name => name != "DOTNET_CLI_HOME"))
+        {
+            await Assert.That(environment[name].ToString()).Contains(_files.Path.Combine(".dev", "home"));
+        }
     }
 
     /// <summary>Real readiness exposes health bodies, modern discovery, exact tool metadata and a versioned pong.</summary>

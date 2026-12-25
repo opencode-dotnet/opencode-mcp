@@ -330,32 +330,28 @@ transports, protocol, token and HTTP restrictions are the same as above. A local
 
 Building the repository needs the .NET SDK version that [`global.json`](global.json) selects.
 
-For orchestrated HTTP development, use the repository's pinned Aspire local tool from the root.
-Give its bundle, CLI state and dashboard data an owned directory before the first build:
-set `ASPIRE_HOME` as above and `ASPIRE_DASHBOARD_DATA_DIRECTORY` to its `dashboard` subdirectory.
+One start brings an OpenCode of its own, this server and the [MCP Inspector](https://github.com/modelcontextprotocol/inspector). A scripted model answers, so you need no account:
 
 ```text
-dotnet tool restore
-dotnet tool run aspire start --apphost src/OpenCode.Mcp.AppHost/OpenCode.Mcp.AppHost.csproj --isolated --format Json --non-interactive
-dotnet tool run aspire wait mcp --apphost src/OpenCode.Mcp.AppHost/OpenCode.Mcp.AppHost.csproj --status healthy --timeout 120 --non-interactive
-dotnet tool run aspire describe mcp --apphost src/OpenCode.Mcp.AppHost/OpenCode.Mcp.AppHost.csproj --format Json --non-interactive
+npm ci --prefix tools/opencode --ignore-scripts
+dotnet run --project src/OpenCode.Mcp.AppHost
 ```
 
-Use the discovered `http` authority plus `/mcp`; no port is fixed. The AppHost makes a new token for each run, and the
-Aspire CLI does not show it. To connect a client, set your own value in the environment variable
-`Parameters__mcp_http_token` before `aspire start`. This starts only the MCP product, not OpenCode or a model provider.
-Stop the run you started when finished:
+1. Open the link to the dashboard that the start prints, and there the address of `inspector`. It has this server twice, over HTTP and over stdio. Press "Connect" at one of them.
+2. Call `delegate` with the directory `.dev/project` of this repository, as an absolute path, and the prompt `SAY hello`. The model does what the prompt says: `CALL write {"path":"a.txt","content":"x"};;SAY done` writes a file.
+   [`ScriptedModel`](tests/OpenCode.Mcp.Tests/Delegation/Support/ScriptedModel.cs) names the other steps.
+3. "Traces" in the dashboard shows what happened, down to the Git commands of OpenCode.
+4. After a change in the code, choose "Rebuild" at `mcp`. "Restart" keeps the old code.
 
-```text
-dotnet tool run aspire stop --apphost src/OpenCode.Mcp.AppHost/OpenCode.Mcp.AppHost.csproj --non-interactive
-```
+- **Your own OpenCode is not touched.** This one has its home in `.dev/`, which Git ignores. The token and the password for the Inspector are there too, in plain text. Delete the folder to begin anew.
+- **For another client,** the address is `http://127.0.0.1:5180/mcp`, and the dashboard shows the token at `mcp-http-token`. Both stay the same after a restart.
+- **No certificate is made or trusted.** Everything runs over `http` on this machine. The first build loads about 170 MB of Aspire into `~/.aspire`, or into `ASPIRE_HOME`. With `ASPIRE_CLI_TELEMETRY_OPTOUT=true` its build step keeps no telemetry.
+- **The Inspector needs Node.js** 22.23.4, 24.22.1 or 26.12.1, or a later one of these lines. Without it the rest still runs.
+- **Only the server:** `dotnet run --project src/OpenCode.Mcp.AppHost -- --OpenCode false`.
+- **One start at a time.** The ports are fixed, so a second one fails.
 
-Do not start this exact AppHost path over somebody else's run. The local tool pins the CLI paired
-with the AppHost rather than using a global Aspire installation. `--isolated` isolates ports,
-not the machine profile: hosting still uses the real `.aspire/cli/bch` and `.aspire/dev-certs` paths
-and can use the developer-certificate store. The full state boundary is documented in
-[hosting and packaging](docs/architecture/hosting-and-packaging.md#aspire-apphost-and-servicedefaults).
-Keep dashboard stores and login URLs private.
+[Hosting and packaging](docs/architecture/hosting-and-packaging.md#aspire-apphost-and-servicedefaults) has the details. Coding agents can use `dotnet tool run aspire start`, as in the
+[quality gates](docs/engineering/quality-gates.md#focused-apphost-checks). Keep dashboard stores and login URLs private.
 
 Before a pull request opens, run the local check that
 [`docs/engineering/quality-gates.md`](docs/engineering/quality-gates.md) describes; it has the

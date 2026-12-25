@@ -437,3 +437,6 @@ opencode.jsonc
 
 # Aspire CLI per-developer AppHost selection (regenerated locally; never commit)
 aspire.config.json
+
+# The home, project and tokens of the local development start
+/.dev/
