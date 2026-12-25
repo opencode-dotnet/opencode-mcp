@@ -108,7 +108,7 @@ public sealed partial class DelegationTests
         await Assert.That(string.Concat(Model.Requests)).DoesNotContain("1: first");
         await Assert.That(await _files.File.ReadAllTextAsync(key, _guard.Token)).IsEqualTo("first");
         await Assert.That(_files.File.Exists(_files.Path.Combine(Launch.WorkingDirectory, "made.txt"))).IsFalse();
-        await Assert.That(_dialogs.Count(static dialog => dialog.Message.EndsWith("edit: new.txt", StringComparison.Ordinal))).IsEqualTo(policy == "cautious" ? 1 : 0);
+        await Assert.That(_dialogs.Count(static dialog => dialog.Message.Contains("\n\nedit: new.txt\n", StringComparison.Ordinal))).IsEqualTo(policy == "cautious" ? 1 : 0);
 
         await WriteAsync("opencode.json", "{}");
         // OpenCode needs a moment until it has read its configuration again.

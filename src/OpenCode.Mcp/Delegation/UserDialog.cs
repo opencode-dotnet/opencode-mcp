@@ -20,6 +20,10 @@ internal sealed class UserDialog(McpServer server, string directory)
     /// <summary>Gets whether the client has said that it can show dialogs.</summary>
     public bool CanAsk => server.ClientCapabilities?.Elicitation?.Form is not null;
 
+    /// <summary>Says what a permission is for. The name of a file is little to decide on, so its change follows. A dialog is small, and a cut says how much is missing.</summary>
+    public static string Describe(PermissionRequest request) => DialogText.Show(request.Action, request.Resources)
+        + (request.Action == "edit" ? DialogText.Cut(AgentRequest.ShowChange(request)?.TrimEnd() ?? "\n[CUT: OpenCode does not show the change]", 600) : "");
+
     /// <summary>Asks for a permission. Returns null when the user has decided nothing.</summary>
     public async Task<SessionPermissionReplyRequest?> AskAsync(PermissionRequest request, CancellationToken cancellationToken)
     {
@@ -35,7 +39,7 @@ internal sealed class UserDialog(McpServer server, string directory)
         choices.Add(new() { Const = PermissionReply.Values.Reject, Title = "Reject" });
         schema.Properties[Decision] = new ElicitRequestParams.TitledSingleSelectEnumSchema { Title = "Decision", OneOf = choices };
         schema.Properties[Message] = new ElicitRequestParams.StringSchema { Title = "Message for OpenCode", Description = "Optional. Why, or what to do instead." };
-        var result = await ShowAsync($"OpenCode asks for a permission in {DialogText.Show(directory, 200)}\n\n{DialogText.Show(request.Action, request.Resources)}", schema, cancellationToken).ConfigureAwait(false);
+        var result = await ShowAsync($"OpenCode asks for a permission in {DialogText.Show(directory, 200)}\n\n{Describe(request)}", schema, cancellationToken).ConfigureAwait(false);
         var decision = result.IsAccepted && FormDialog.ReadText(result.Content, Decision) is { } chosen ? choices.Find(choice => choice.Const == chosen)?.Const : null;
         if (decision is null && result.Action != "decline")
         {
