@@ -98,7 +98,7 @@ RUN apt-get update && apt-get install -y nodejs npm
 - **OpenCode works as the owner of your folder,** so new files belong to you. When it cannot write there, `docker logs opencode-mcp` says so. On Linux that happens when the folder did not exist, because Docker then makes it for `root`.
 - **The container must start as root,** so leave out `--user` and, in Kubernetes, `runAsNonRoot`. It gives root up by itself, before OpenCode or a client can do anything.
 - **A task with a worktree of its own** works in the volume. When OpenCode commits there, the commits are in your repository, without a branch. Your agent merges them by the number in the report.
-- **It goes on after a restart.** Sessions, logins and running tasks stay. When OpenCode crashes, it starts again by itself. Do not restart it while your agent waits for a new task: the agent can then give the same task a second time, and both work in the same folder.
+- **It goes on after a restart.** Sessions, logins and running tasks stay. When OpenCode crashes, it starts again by itself. When your agent was waiting at that moment, its call can break. It then repeats the call and gets the session that works already.
 - **OpenCode does not update itself here.** A new image brings a new one, see [Update](#update).
 - **Limits** are up to you, for example `--memory 4g --pids-limit 1024`.
 - **Other options of the server** go behind the name of the image, for example [`--session-policy cautious`](usage.md#a-limit-for-every-task).

@@ -165,11 +165,19 @@ internal sealed class DelegationTools(OpenCodeConnection connection, ProductIden
         if (sending is null)
         {
             var isRepeated = lost.TryTake(call, out sending);
+            // The client of a server that was stopped comes to another one. Over stdio both end together.
+            if (!isRepeated && states is not null && call.SessionId is null && turn.State.SessionId is null
+                && await connection.GetAsync(cancellationToken).ConfigureAwait(false) is var client
+                && await UseAsync(client, sessionId: null, () => lost.FindAsync(client, call, cancellationToken)).ConfigureAwait(false) is { } other)
+            {
+                (isRepeated, sending) = (true, Task.FromResult(other));
+            }
+
             // A call that was found always has its session. Over stdio each client has its own server. Over HTTP another window can have the same task, and only the calling model knows whose call it was.
             if (isRepeated && states is not null)
             {
-                throw new McpException($"[repeated_call] Nothing was sent. A client stopped waiting for a call with the same inputs, and its session `{await sending!.ConfigureAwait(false)}` can still be working. If that was your call, call `wait` with this `session_id`. "
-                    + "If it was not, call `delegate` again with the same inputs.");
+                throw new McpException($"[repeated_call] Nothing was sent. A call with the same inputs started work in the session `{await sending!.ConfigureAwait(false)}` in the last ten minutes. If that was your call and you have no answer yet, call `wait` with this `session_id`. "
+                    + "To do the task once more, call `delegate` again with the same inputs.");
             }
 
             if (isRepeated)
@@ -254,9 +262,11 @@ internal sealed class DelegationTools(OpenCodeConnection connection, ProductIden
     {
         var notes = turn.Notes;
         var client = await connection.GetAsync(cancellationToken).ConfigureAwait(false);
+        // Only another server over HTTP looks for it.
+        var origin = states is null ? "" : $",\"server\":\"{lost.Server}\",\"call\":\"{call.Fingerprint}\"";
         var mark = new Dictionary<string, JsonElement>(StringComparer.Ordinal)
         {
-            [TaskStart.Mark] = JsonElement.Parse($$"""{"created_by":"{{identity.Name}}","version":"{{identity.Version}}"}"""),
+            [TaskStart.Mark] = JsonElement.Parse($$"""{"created_by":"{{identity.Name}}","version":"{{identity.Version}}"{{origin}}}"""),
         };
         var start = new TaskStart(client, policy, mark, time, notes);
         var id = await UseAsync(client, call.SessionId, () => call.SessionId is null

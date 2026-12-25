@@ -38,6 +38,10 @@ internal sealed partial class TaskStart(OpenCodeClient client, SessionPolicy pol
     /// <summary>Says whether `delegate` has started a session. OpenCode copies our mark into a copy that the user makes of a session, and into its subagents.</summary>
     public static bool IsOurs(SessionInfo session) => session is { Fork: null, ParentId: null, Metadata: { } metadata } && metadata.ContainsKey(Mark);
 
+    /// <summary>Reads what our mark says about a session that `delegate` has started.</summary>
+    public static string? ReadMark(SessionInfo session, string name) =>
+        IsOurs(session) && session.Metadata![Mark] is { ValueKind: JsonValueKind.Object } mark && mark.TryGetProperty(name, out var value) ? value.GetString() : null;
+
     /// <summary>Refuses a path that only this server's own directory would give a meaning.</summary>
     public static void CheckDirectory(string directory)
     {

@@ -29,7 +29,7 @@
 - `when_busy` says what happens to a follow-up while a turn is running: it waits for the end (`queue`, the default), joins the turn (`steer`), or stops it first (`restart`).
 - `result`, `sessions` and `catalog` end with `[opencode_slow]` when OpenCode has not answered within 50 seconds.
 - `sessions` finds OpenCode sessions by title or directory: those that `delegate` has started, or with `all` also your own. Archived sessions and subagents are left out.
-- When the client stops waiting before `delegate` answers, the same call within ten minutes returns the session that was started, as long as this server runs. Only `wait_seconds` may differ. Over HTTP the first repeated call starts nothing and names that session, because another window can have the same task.
+- When the client stops waiting before `delegate` answers, the same call within ten minutes returns the session that was started, as long as this server runs. Only `wait_seconds` may differ. Over HTTP the first repeated call starts nothing and names that session, because another window can have the same task. There it also works after a restart of the server.
 - Over HTTP the server keeps nothing between two requests. A waiting call goes on after a restart, or at another copy of the server with the same token and the same OpenCode.
 - `delegate` runs your own OpenCode commands with `command`. With `goal` OpenCode goes on until it finds the goal met or pauses it. `catalog` lists the commands.
 - `--public-url` or `OPENCODE_MCP_PUBLIC_URL` opens the HTTP server for clients on other machines, behind a program that ends the encryption. It takes only an `https://` address, and the token then needs at least 32 characters.
