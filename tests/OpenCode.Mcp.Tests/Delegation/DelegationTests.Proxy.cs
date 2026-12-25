@@ -8,13 +8,19 @@ public sealed partial class DelegationTests
 {
     /// <summary>A proxy cannot reach this machine, and it must not see OpenCode's password. It still gets what goes elsewhere, here the telemetry.</summary>
     [Test]
-    [Arguments(false)]
-    [Arguments(true)]
-    public async Task Delegate_Should_Reach_OpenCode_Past_The_Proxy(bool hasService)
+    [Arguments("own")]
+    [Arguments("service")]
+    [Arguments("named")]
+    public async Task Delegate_Should_Reach_OpenCode_Past_The_Proxy(string openCode)
     {
         var hosts = new ConcurrentQueue<string>();
         await using var proxy = await StartProxyAsync(hosts);
-        using var service = hasService ? await StartServiceAsync() : null;
+        var password = openCode == "named" ? "right" : null;
+        using var service = openCode == "own" ? null : await StartServiceAsync(password);
+        if (password is not null)
+        {
+            UseNamed(_address, password);
+        }
 
         await Assert.That((string?)(await DelegateAsync("SAY done"))["answer"]).IsEqualTo("done");
         while (!hosts.Contains("collector.invalid", StringComparer.Ordinal))
