@@ -16,6 +16,8 @@ internal sealed class SessionEvents(Func<IEvent, bool> isOfTask, TimeProvider ti
         [
             EventType.SessionCreated, EventType.SessionExecutionSucceeded, EventType.SessionExecutionFailed, EventType.SessionExecutionInterrupted,
             EventType.PermissionAsked, EventType.FormCreated, EventType.ExperimentalJobUpdated,
+            // The user can pause a goal while nothing works.
+            new("rpc.opencode.goal.changed"),
         ],
     };
 

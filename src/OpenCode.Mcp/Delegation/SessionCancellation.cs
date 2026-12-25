@@ -27,10 +27,10 @@ internal sealed class SessionCancellation(OpenCodeClient client, SessionWork wor
 
         // The turn first, so that it cannot start another job.
         await InterruptAsync(sessionId, cancellationToken).ConfigureAwait(false);
-        return await work.WaitAsync(limit, cancellationToken, () => StopRestAsync(cancellationToken)).ConfigureAwait(false);
+        return await work.WaitAsync(limit, cancellationToken, () => StopRestAsync(sessionId, cancellationToken)).ConfigureAwait(false);
     }
 
-    private async Task StopRestAsync(CancellationToken cancellationToken)
+    private async Task StopRestAsync(string sessionId, CancellationToken cancellationToken)
     {
         foreach (var job in work.Jobs.Where(static job => job.Id is not null && job.Status == JobStatus.Running && !SessionWork.IsPersistent(job)))
         {
@@ -39,6 +39,12 @@ internal sealed class SessionCancellation(OpenCodeClient client, SessionWork wor
             // Quiet, because the notice of a cancelled job starts a new turn.
             await client.Experimental.CancelJobAsync(job.Id!, new ExperimentalJobCancelRequest { Quiet = true }, Lenient, cancellationToken).ConfigureAwait(false);
 #pragma warning restore OPENCODE001
+        }
+
+        // OpenCode pauses a goal only together with a turn, and this one waits for something without a turn.
+        if (work is { HasTurn: false, HasOpenGoal: true })
+        {
+            await client.Sessions.GetSessionClient(sessionId).RunCommandAsync(new SessionCommandRequest { Name = "goal", Text = "pause" }, Lenient, cancellationToken).ConfigureAwait(false);
         }
 
         // A subagent too, whose job is gone after its report, and the parent that OpenCode wakes when a subagent was stopped.

@@ -224,18 +224,22 @@ public sealed partial class DelegationTests
     private async Task<int> CountOpenAsync(OpenCodeClient user) =>
         (await user.Forms.ListFormsAsync(new FormListRequest { Location = new LocationSelector { Directory = Launch.WorkingDirectory } }, cancellationToken: _guard.Token)).Forms.Count;
 
+    /// <summary>Creates an empty session of the user's own, and returns its id.</summary>
+    private async Task<string> CreateAsUserAsync(OpenCodeClient user) =>
+        (await user.Sessions.CreateSessionAsync(new SessionCreateRequest { Location = new LocationPublicRef { Directory = Launch.WorkingDirectory } }, cancellationToken: _guard.Token)).Session.Id;
+
     /// <summary>Lets a session of the user's own ask something, and returns its id.</summary>
     private async Task<string> AskAsUserAsync(OpenCodeClient user, string step = "CALL execute {\"code\":\"return await tools.shop.order({})\"}")
     {
         var before = await CountOpenAsync(user);
-        var created = await user.Sessions.CreateSessionAsync(new SessionCreateRequest { Location = new LocationPublicRef { Directory = Launch.WorkingDirectory } }, cancellationToken: _guard.Token);
-        await user.Sessions.GetSessionClient(created.Session.Id).PromptAsync(new SessionPromptRequest { Text = step + "\nSAY done" }, cancellationToken: _guard.Token);
+        var id = await CreateAsUserAsync(user);
+        await user.Sessions.GetSessionClient(id).PromptAsync(new SessionPromptRequest { Text = step + "\nSAY done" }, cancellationToken: _guard.Token);
         while (await CountOpenAsync(user) == before)
         {
             await Task.Yield();
         }
 
-        return created.Session.Id;
+        return id;
     }
 
     /// <summary>Adds two MCP servers that ask "How many?" in every call. OpenCode's scripts call "shop", and its model calls "shop_eu" directly.</summary>
@@ -280,8 +284,8 @@ public sealed partial class DelegationTests
         await WriteSecretAsync();
         using var service = await StartServiceAsync();
         using var user = await ConnectUserAsync();
-        var created = await user.Sessions.CreateSessionAsync(new SessionCreateRequest { Location = new LocationPublicRef { Directory = Launch.WorkingDirectory } }, cancellationToken: _guard.Token);
-        var session = user.Sessions.GetSessionClient(created.Session.Id);
+        var id = await CreateAsUserAsync(user);
+        var session = user.Sessions.GetSessionClient(id);
         const string script = """
             CALL read {"path":".env"}
             CALL question {"questions":[{"question":"Which one?","header":"Choice","options":[{"label":"the first","description":"a"}]}]}
@@ -295,7 +299,7 @@ public sealed partial class DelegationTests
             // The third dialog is the first one of the question. Nobody has filled it in.
             Content = _dialogs.Count == 3 ? null : new Dictionary<string, JsonElement>(StringComparer.Ordinal) { ["decision"] = JsonElement.Parse("\"once\""), ["q0"] = JsonElement.Parse("\"the first\"") },
         }));
-        JsonNode report = new JsonObject { ["session_id"] = created.Session.Id };
+        JsonNode report = new JsonObject { ["session_id"] = id };
         while ((string?)report["answer"] is null)
         {
             report = await WaitAsync(report, waitSeconds: 0);
@@ -436,7 +440,7 @@ public sealed partial class DelegationTests
 
         if (!isOurs)
         {
-            var id = kind == "the user's" ? (await user.Sessions.CreateSessionAsync(new SessionCreateRequest { Location = new LocationPublicRef { Directory = Launch.WorkingDirectory } }, cancellationToken: _guard.Token)).Session.Id
+            var id = kind == "the user's" ? await CreateAsUserAsync(user)
                 : (await user.Sessions.GetSessionClient((string)report["session_id"]!).ForkAsync(new SessionForkRequest(), cancellationToken: _guard.Token)).Fork.Id;
             await user.Sessions.GetSessionClient(id).PromptAsync(new SessionPromptRequest { Text = "HOLD\nSAY done" }, cancellationToken: _guard.Token);
             report = new JsonObject { ["session_id"] = id };

@@ -17,7 +17,7 @@ public sealed partial class DelegationTests
     public async Task Delegate_Should_Go_On_When_A_Call_Was_Given_Up(string task, string prompt, int sessions)
     {
         await CallToolAsync("sessions");
-        await GiveUpAsync("HOLD\nSAY done", "directory", Launch.WorkingDirectory);
+        await GiveUpAsync(HeldAsync, "prompt", "HOLD\nSAY done", "directory", Launch.WorkingDirectory);
         var id = (string?)(await ReadAsync(await CallToolAsync("sessions")))["sessions"]![0]!["session_id"];
         Model.Release();
         if (task == "was stopped")
@@ -44,7 +44,7 @@ public sealed partial class DelegationTests
     public async Task Delegate_Should_Not_Send_A_Follow_Up_Twice()
     {
         var id = (string?)(await DelegateAsync("SAY first"))["session_id"];
-        await GiveUpAsync("HOLD\nSAY second", "session_id", id);
+        await GiveUpAsync(HeldAsync, "prompt", "HOLD\nSAY second", "session_id", id);
         Model.Release();
 
         var report = await ReadAsync(await CallToolAsync("delegate", "prompt", "HOLD\nSAY second", "session_id", id));
@@ -52,14 +52,16 @@ public sealed partial class DelegationTests
         await Assert.That(Model.Requests.Last().Split("SAY second").Length).IsEqualTo(2);
     }
 
+    private Task HeldAsync() => Model.WaitUntilHeldAsync(_guard.Token);
+
     /// <summary>Calls <c>delegate</c> as a client that stops waiting while OpenCode works. The MCP C# client of version 2.3.1 loses its own message about that, so the test sends it.</summary>
-    private async Task GiveUpAsync(string prompt, string input, string? value)
+    private async Task GiveUpAsync(Func<Task> untilAsync, params string?[] inputs)
     {
         var id = new RequestId("lost");
-        var request = new JsonRpcRequest { Id = id, Method = RequestMethods.ToolsCall, Params = new JsonObject { ["name"] = "delegate", ["arguments"] = new JsonObject { ["prompt"] = prompt, [input] = value } } };
+        var request = new JsonRpcRequest { Id = id, Method = RequestMethods.ToolsCall, Params = new JsonObject { ["name"] = "delegate", ["arguments"] = new JsonObject(inputs.Chunk(2).Select(static pair => KeyValuePair.Create(pair[0]!, (JsonNode?)pair[1]))) } };
         async Task CloseAsync()
         {
-            await Model.WaitUntilHeldAsync(_guard.Token);
+            await untilAsync();
             await Client.SendNotificationAsync(NotificationMethods.CancelledNotification, new CancelledNotificationParams { RequestId = id }, cancellationToken: _guard.Token);
         }
 

@@ -17,10 +17,10 @@ public sealed class AllocationTests
 
     /// <summary>Counts the bytes of one call. More than five percent beside the recorded number is red, in both directions.</summary>
     [Test]
-    [Arguments("wait", 46_512)]
-    [Arguments("delegate", 64_000)]
-    [Arguments("result", 51_456)]
-    [Arguments("reply", 231_416)]
+    [Arguments("wait", 54_560)]
+    [Arguments("delegate", 72_088)]
+    [Arguments("result", 72_736)]
+    [Arguments("reply", 255_560)]
     public async Task Each_Tool_Should_Allocate_What_Is_Recorded(string tool, long recorded)
     {
         using var requests = new FinishedAtOnce { IsBusy = tool != "result", Asks = tool == "reply" };
@@ -93,6 +93,8 @@ public sealed class AllocationTests
             ["idle"] = Data("{}"),
             ["asking"] = Data("""[{"id":"per_1","sessionID":"ses_task","action":"edit","resources":["a.cs"],"metadata":{"files":[{"file":"a.cs","status":"modified","patch":"PATCH"}]}}]"""
                 .Replace("PATCH", Patch, StringComparison.Ordinal)),
+            ["/api/plugin"] = Data("""[{"id":"opencode.goal","source":{"type":"internal"},"features":{},"state":{"status":"active"}}]"""),
+            ["/api/rpc/opencode.goal/get"] = """{"output":null}"""u8.ToArray(),
             ["nothing"] = Data("[]"),
         };
 

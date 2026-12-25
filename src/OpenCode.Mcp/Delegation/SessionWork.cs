@@ -23,12 +23,15 @@ internal sealed class SessionWork(OpenCodeClient client, string sessionId, OpenR
     /// <summary>After a restart the background service needed up to three seconds until its subagents worked again.</summary>
     private static readonly TimeSpan SilenceLimit = TimeSpan.FromSeconds(15);
 
+    private static readonly RpcMethod<Dictionary<string, string>, SessionGoal> GetGoal = new RpcDefinition("opencode.goal").Method("get", DelegationJson.Default.DictionaryStringString, DelegationJson.Default.SessionGoal);
+
     /// <summary>The events are compared with it while a look fills it.</summary>
     private readonly ConcurrentDictionary<string, SessionInfo> _sessions = new(StringComparer.Ordinal);
 
     /// <summary>Since when each job gives no sign of life.</summary>
     private readonly Dictionary<string, long> _silent = [with(StringComparer.Ordinal)];
     private long? _onlyInboxSince;
+    private bool _isLoaded;
 
     /// <summary>Gets the background jobs that the last look found alive.</summary>
     public IReadOnlyList<IJobInfo> Jobs { get; private set; } = [];
@@ -47,6 +50,12 @@ internal sealed class SessionWork(OpenCodeClient client, string sessionId, OpenR
 
     /// <summary>Gets whether a turn runs or is about to start. Without one only the background jobs are left.</summary>
     public bool HasTurn { get; private set; }
+
+    /// <summary>Gets the goal of the session, or null when it has none.</summary>
+    public SessionGoal? Goal { get; private set; }
+
+    /// <summary>Gets whether OpenCode goes on with the goal, also when nothing works at the moment.</summary>
+    public bool HasOpenGoal => Goal?.Status == "active";
 
     /// <summary>Gets a sentence for each request that waits for the user.</summary>
     public IEnumerable<string> OpenRequests => requests.Open;
@@ -101,7 +110,7 @@ internal sealed class SessionWork(OpenCodeClient client, string sessionId, OpenR
                 return false;
             }
 
-            quietLooks = IsWorking ? 0 : quietLooks + 1;
+            quietLooks = IsWorking || HasOpenGoal ? 0 : quietLooks + 1;
             if (quietLooks == 2)
             {
                 return true;
@@ -171,6 +180,23 @@ internal sealed class SessionWork(OpenCodeClient client, string sessionId, OpenR
         HasTurn = active.Count > 0;
         _onlyInboxSince = Waiting > 0 && !IsWorking ? _onlyInboxSince ?? time.GetTimestamp() : null;
         HasTurn |= _onlyInboxSince is { } since && time.GetElapsedTime(since) < InboxLimit;
+        // The goal last, because the end of its last turn decides about it.
+        Goal = await ReadGoalAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    private async Task<SessionGoal?> ReadGoalAsync(CancellationToken cancellationToken)
+    {
+        var directory = (await FindAsync(sessionId, cancellationToken).ConfigureAwait(false))!.Location.Directory;
+        try
+        {
+            _isLoaded = _isLoaded || await new OpenCodeCatalog(client, directory, time).WaitUntilLoadedAsync(cancellationToken).ConfigureAwait(false);
+            return await client.Rpc.CallAsync(GetGoal, new(StringComparer.Ordinal) { ["sessionID"] = sessionId }, new LocationSelector { Directory = directory }, cancellationToken: cancellationToken).ConfigureAwait(false);
+        }
+        catch (OpenCodeApiException error) when (error is OpenCodeRpcException rpc ? rpc.ErrorType == "rpc.unavailable" : error.Error is LocationNotFoundError)
+        {
+            // The user has switched the plugin off, or the directory is gone.
+            return null;
+        }
     }
 
     /// <summary>OpenCode names the MCP server and the directory of a question, but not the call. So a session of the task must be calling a tool of that server at this moment.</summary>
@@ -266,6 +292,7 @@ internal sealed class SessionWork(OpenCodeClient client, string sessionId, OpenR
         ISessionScopedEvent scoped => IsKnown(scoped.SessionId),
         // OpenCode announces the end of every command so, and the turn that waits for one goes on.
         ExperimentalJobUpdated job => !HasTurn && IsKnown(job.Data.Info.SessionId),
+        EventRpc goal => IsKnown(FormDialog.ReadText(goal.Data, "sessionID")),
         // The question of an MCP server belongs to a directory. And what happens before the stream opens, the first time or after a break, has no event but the one that says so.
         _ => true,
     };

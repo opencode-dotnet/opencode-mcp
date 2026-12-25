@@ -160,10 +160,10 @@ public sealed partial class DelegationTests : IAsyncDisposable
         using var service = await StartServiceAsync();
         using var user = await ConnectUserAsync();
         await _files.File.WriteAllTextAsync(_files.Path.Combine(Launch.WorkingDirectory, ".env"), "KEY=in-the-file", _guard.Token);
-        var created = await user.Sessions.CreateSessionAsync(new SessionCreateRequest { Location = new LocationPublicRef { Directory = Launch.WorkingDirectory } }, cancellationToken: _guard.Token);
-        var session = user.Sessions.GetSessionClient(created.Session.Id);
+        var id = await CreateAsUserAsync(user);
+        var session = user.Sessions.GetSessionClient(id);
         await session.PromptAsync(new SessionPromptRequest { Text = "CALL read {\"path\":\".env\"}\nSAY done" }, cancellationToken: _guard.Token);
-        JsonNode report = new JsonObject { ["session_id"] = created.Session.Id };
+        JsonNode report = new JsonObject { ["session_id"] = id };
         do
         {
             report = await WaitAsync(report, waitSeconds: 0);
@@ -178,7 +178,7 @@ public sealed partial class DelegationTests : IAsyncDisposable
         report = await waiting;
         await Assert.That((string?)report["answer"]).IsEqualTo("done");
         await Assert.That(Notes(report)).DoesNotContain("waits for").Because("the user has answered during the wait");
-        report = await ReadAsync(await CallToolAsync("cancel", "session_id", created.Session.Id));
+        report = await ReadAsync(await CallToolAsync("cancel", "session_id", id));
         await Assert.That(Notes(report)).Contains("the user's own").Because("the calling model has stopped something that it did not start");
         await EndAsync(service);
     }
@@ -293,15 +293,17 @@ public sealed partial class DelegationTests : IAsyncDisposable
     [Test]
     public async Task Catalog_Should_Return_Only_Names_That_Delegate_Accepts()
     {
+        Configure("""{"permissions":[],"commands":{"same":{"template":"$ARGUMENTS"}}}""");
         var overview = await ReadAsync(await CallToolAsync("catalog", "directory", Launch.WorkingDirectory));
         await Assert.That((string?)overview["default_model"]).IsEqualTo("p/m");
         await Assert.That(overview["providers"]!.AsArray().Select(static name => (string?)name)).Contains("p");
         var found = await ReadAsync(await CallToolAsync("catalog", "directory", Launch.WorkingDirectory, "query", "P/"));
         var inputs = overview["agents"]!.AsArray().Select(static item => ("agent", $"{item!["agent"]}"))
-            .Concat(found["models"]!.AsArray().Select(static item => ("model", $"{item!["model"]}#{item["variants"]![0]}"))).ToArray();
+            .Concat(found["models"]!.AsArray().Select(static item => ("model", $"{item!["model"]}#{item["variants"]![0]}")))
+            .Concat(overview["commands"]!.AsArray().Select(static item => ("command", $"{item!["command"]}")).Where(static item => item.Item2 == "same")).ToArray();
         await Assert.That(inputs).Contains(("agent", "plan")).And.DoesNotContain(("agent", "title")).Because("OpenCode hides the agents that do its own work");
         await Assert.That(inputs[0]).IsEqualTo(("agent", "build")).Because("a session that only looks takes the first agent of the list as OpenCode's default");
-        await Assert.That(inputs).Contains(static item => item.Item2.StartsWith("p/other#", StringComparison.Ordinal));
+        await Assert.That(inputs).Contains(static item => item.Item2.StartsWith("p/other#", StringComparison.Ordinal)).And.Contains(("command", "same"));
         foreach (var (input, name) in inputs)
         {
             var report = await ReadAsync(await CallToolAsync("delegate", "prompt", "SAY works", "directory", Launch.WorkingDirectory, input, name));
