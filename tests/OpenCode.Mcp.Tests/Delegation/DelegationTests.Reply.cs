@@ -26,8 +26,9 @@ public sealed partial class DelegationTests
         await Assert.That(report["requests"]!.AsArray().Single()!.ToJsonString(McpJson)).Contains(text);
         await Assert.That(((string)report["requests"]![0]!["text"]!).Contains("\nin " + Launch.WorkingDirectory, StringComparison.Ordinal)).IsEqualTo((string?)report["requests"]![0]!["kind"] == "permission");
 
-        await Assert.That(Notes(await ReadAsync(await ReplyAsync(report, answer)))).Contains("Sent `").And.DoesNotContain(Launch.WorkingDirectory).Because("the caller has just read all of the request");
-        await Assert.That((string?)(await WaitAsync(report))["answer"]).IsEqualTo("done");
+        report = await ReadAsync(await ReplyAsync(report, answer));
+        await Assert.That(Notes(report)).Contains("Sent `").And.DoesNotContain(Launch.WorkingDirectory).Because("the caller has just read all of the request");
+        await Assert.That((string?)report["answer"]).IsEqualTo("done");
         await Assert.That(string.Concat(_files.Directory.GetFiles(Launch.WorkingDirectory)) + Model.Requests.Last()).Contains(expected);
         await Assert.That(_files.Directory.GetFiles(Launch.WorkingDirectory).Length).IsEqualTo(expected == "a.txt" ? 1 : 0);
         await EndAsync(service);
@@ -102,7 +103,7 @@ public sealed partial class DelegationTests
         await session.CreatePermissionAsync(new SessionPermissionCreateRequest { Action = "read", Resources = ["second.env"] }, cancellationToken: _guard.Token);
 
         report = new JsonObject { ["session_id"] = id, ["requests"] = new JsonArray(new JsonObject { ["request_id"] = request }) };
-        await Assert.That(Text(await ReplyAsync(report, answer))).Contains(expected);
+        await Assert.That(Text(await ReplyAsync(report, answer, waitSeconds: 0))).Contains(expected);
         Model.Release();
         await EndAsync(service);
     }
@@ -118,7 +119,6 @@ public sealed partial class DelegationTests
 
         await Assert.That(Text(await ReplyAsync(report, """{"decision":"once"}"""))).Contains(expected);
         await ReplyAsync(report, """{"decision":"reject"}""");
-        await WaitAsync(report);
         await Assert.That(_files.Directory.GetFiles(Launch.WorkingDirectory).Length).IsEqualTo(agent == "general" ? 1 : 0);
     }
 
@@ -193,10 +193,10 @@ public sealed partial class DelegationTests
     }
 
     /// <summary>Answers the first request of a report.</summary>
-    private async Task<CallToolResult> ReplyAsync(JsonNode report, string answer)
+    private async Task<CallToolResult> ReplyAsync(JsonNode report, string answer, int waitSeconds = 60)
     {
         var inputs = JsonNode.Parse(answer)!.AsObject();
         inputs.TryAdd("request_id", (string?)report["requests"]![0]!["request_id"]);
-        return await CallToolAsync("reply", ["session_id", (string?)report["session_id"], .. inputs.SelectMany(static pair => new object?[] { pair.Key, pair.Value })]);
+        return await CallToolAsync("reply", ["session_id", (string?)report["session_id"], "wait_seconds", waitSeconds, .. inputs.SelectMany(static pair => new object?[] { pair.Key, pair.Value })]);
     }
 }

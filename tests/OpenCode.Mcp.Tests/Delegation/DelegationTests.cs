@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Text.Json.Nodes;
@@ -520,7 +521,16 @@ public sealed partial class DelegationTests : IAsyncDisposable
 
     private async Task EndAsync(Process service)
     {
-        service.Kill(entireProcessTree: true);
+        try
+        {
+            service.Kill(entireProcessTree: true);
+        }
+        catch (AggregateException error) when (OperatingSystem.IsWindows() && error.InnerExceptions.All(static inner => inner is Win32Exception))
+        {
+            // Windows refuses to end a process that is ending already. The wait shows whether OpenCode has ended, and a child that stays holds the folder of the test, whose cleanup then fails.
+            await service.WaitForExitAsync(_guard.Token);
+        }
+
         await service.WaitForExitAsync(_guard.Token);
     }
 

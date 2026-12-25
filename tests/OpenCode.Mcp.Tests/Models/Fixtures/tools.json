@@ -35,7 +35,7 @@
             "type": "string"
           },
           "isolation": {
-            "description": "Work in a separate Git worktree that starts at the last commit, without uncommitted changes. For several tasks in one repository at the same time. New session only.",
+            "description": "Work in a separate Git worktree that starts at the last commit, without uncommitted changes. For several tasks in one repository at the same time. Name files in `prompt` relative to the project. The task's file tools cannot open the directory itself. New session only.",
             "type": "string",
             "enum": [
               "worktree"
@@ -198,6 +198,11 @@
           "message": {
             "description": "The reason, for OpenCode's model.",
             "type": "string"
+          },
+          "wait_seconds": {
+            "description": "At most 3600.",
+            "type": "integer",
+            "default": 110
           }
         },
         "required": [

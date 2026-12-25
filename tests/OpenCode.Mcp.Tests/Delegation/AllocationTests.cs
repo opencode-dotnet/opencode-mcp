@@ -46,7 +46,7 @@ public sealed class AllocationTests
             {
                 "delegate" => tools.DelegateAsync(null!, "Repair the test.", "/work", waitSeconds: 0),
                 "wait" => tools.WaitAsync(null!, FinishedAtOnce.Session, waitSeconds: 0),
-                "reply" => tools.ReplyAsync(null!, FinishedAtOnce.Session, "per_1", "once"),
+                "reply" => tools.ReplyAsync(null!, FinishedAtOnce.Session, "per_1", "once", waitSeconds: 0),
                 _ => tools.ReadAsync(null!, FinishedAtOnce.Session),
             };
             least = Math.Min(least, GC.GetAllocatedBytesForCurrentThread() - before);
@@ -70,7 +70,7 @@ public sealed class AllocationTests
     }
 
     /// <summary>An OpenCode with one session that works, asks for a change of 10,000 characters, or has finished.</summary>
-    private sealed class FinishedAtOnce : HttpMessageHandler
+    internal sealed class FinishedAtOnce : HttpMessageHandler
     {
         public const string Session = "ses_task";
         private const string Info = """
@@ -104,10 +104,27 @@ public sealed class AllocationTests
 
         public bool IsAnswered { get; set; }
 
+        /// <summary>Gets the end of the path whose request loses its connection once, from the answer on.</summary>
+        public string? Breaks { get; set; }
+
+        /// <summary>Gets whether the answer has an effect although its connection breaks.</summary>
+        public bool ArrivesBroken { get; init; }
+
+        /// <summary>Gets how often an answer was sent.</summary>
+        public int Answers { get; private set; }
+
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             var path = request.RequestUri!.AbsolutePath;
             var isReply = path.EndsWith("/reply", StringComparison.Ordinal);
+            Answers += isReply ? 1 : 0;
+            if (Answers > 0 && Breaks is { } end && path.EndsWith(end, StringComparison.Ordinal))
+            {
+                Breaks = null;
+                IsAnswered |= ArrivesBroken;
+                throw new HttpRequestException("The connection broke.");
+            }
+
             IsAnswered |= isReply;
             var name = path switch
             {

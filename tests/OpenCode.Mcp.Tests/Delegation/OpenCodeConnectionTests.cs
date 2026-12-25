@@ -42,6 +42,22 @@ public sealed class OpenCodeConnectionTests
         await Assert.That(await connection.GetAsync(CancellationToken.None)).IsNotSameReferenceAs(client);
     }
 
+    /// <summary>When the connection breaks, nobody knows whether an answer has arrived. A second one would be an error, or would answer something else.</summary>
+    [Test]
+    [Arguments("/reply", false, "input_required")]
+    [Arguments("/reply", true, "running")]
+    [Arguments("/active", false, "running")]
+    public async Task ReplyAsync_Should_Send_Its_Answer_Once_When_The_Connection_Breaks(string path, bool hasArrived, string status)
+    {
+        using var requests = new AllocationTests.FinishedAtOnce { IsBusy = true, Asks = true, Breaks = path, ArrivesBroken = hasArrived };
+        await using var server = new OwnOpenCode(requests);
+        await using var connection = new Connection(server);
+        var tools = new DelegationTools(connection, new ProductIdentity(), new Interaction(InteractionMode.Orchestrator, InteractionMode.Orchestrator), SessionPolicy.Inherit, new LostCalls(TimeProvider.System), TimeProvider.System);
+
+        await Assert.That((await tools.ReplyAsync(null!, AllocationTests.FinishedAtOnce.Session, "per_1", "once", waitSeconds: 0)).Status).IsEqualTo(status);
+        await Assert.That(requests.Answers).IsEqualTo(1);
+    }
+
     internal sealed class Connection(params OpenCodeServer[] servers) : OpenCodeConnection(TimeProvider.System)
     {
         private int _next;
