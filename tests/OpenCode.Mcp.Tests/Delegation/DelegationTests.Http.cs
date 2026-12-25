@@ -199,6 +199,23 @@ public sealed partial class DelegationTests
         await EndAsync(service);
     }
 
+    /// <summary>A client with the older handshake cannot come back and cannot show a dialog here, because the server keeps no session for it. It gets its answer in one request, however long that takes.</summary>
+    [Test]
+    public async Task Delegate_Should_Answer_An_Older_Client_In_One_Request()
+    {
+        await WriteSecretAsync();
+        using var service = await StartServiceAsync("right");
+        var server = await StartServerAsync(TimeSpan.FromMilliseconds(1));
+        AnswerWith("accept", """{"decision":"once"}""");
+        await UseOlderClientAsync(server);
+        var report = await DelegateAsync(SlowStep + "\nCALL read {\"path\":\".env\"}\nSAY done");
+        await Assert.That((string?)report["answer"]).IsEqualTo("done");
+        await Assert.That(Notes(report)).Contains("Refused, because nobody answered");
+        await Assert.That(_dialogs).IsEmpty();
+        await Assert.That(Client.SessionId).IsNull();
+        await EndAsync(service);
+    }
+
     private async Task PrepareRepositoryAsync()
     {
         await WriteSecretAsync();
@@ -284,13 +301,19 @@ public sealed partial class DelegationTests
         _http.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", BootstrapAssertions.HttpToken);
     }
 
-    private async Task<McpClient> ConnectHttpAsync()
+    private async Task UseOlderClientAsync(WebApplication server)
     {
-        var endpoint = new Uri(await _server.WaitForHttpEndpointAsync(_guard.Token), "/mcp");
+        UseHttp();
+        _client = await ConnectHttpAsync(new Uri(server.Urls.Single()), "2025-11-25");
+    }
+
+    private async Task<McpClient> ConnectHttpAsync(Uri server, string protocol = ProtocolData.Revision)
+    {
+        var endpoint = new Uri(server, "/mcp");
         await using var transport = new HttpClientTransport(new HttpClientTransportOptions { Endpoint = endpoint, TransportMode = HttpTransportMode.StreamableHttp }, _http);
         return await McpClient.CreateAsync(transport, new McpClientOptions
         {
-            ProtocolVersion = ProtocolData.Revision,
+            ProtocolVersion = protocol,
             Handlers = new McpClientHandlers { ElicitationHandler = LatestUser },
         }, cancellationToken: _guard.Token);
     }

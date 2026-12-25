@@ -43,11 +43,11 @@ public sealed class McpAppTests
             .WithParameterName("errors");
     }
 
-    /// <summary>Both modes advertise the product assembly's version; only HTTP is limited to one protocol version.</summary>
+    /// <summary>Both modes advertise the product assembly's version and are open for every protocol version.</summary>
     [Test]
-    [Arguments(McpTransport.Stdio, null)]
-    [Arguments(McpTransport.Http, "2026-07-28")]
-    public async Task Configure_Should_Register_Product_Identity_And_Protocol_When_Transport_Is_Selected(McpTransport mode, string? protocol)
+    [Arguments(McpTransport.Stdio)]
+    [Arguments(McpTransport.Http)]
+    public async Task Configure_Should_Register_Product_Identity_And_Protocol_When_Transport_Is_Selected(McpTransport mode)
     {
         var builder = new McpHostBuilder().Build();
         McpApp.Configure(builder, mode);
@@ -64,7 +64,7 @@ public sealed class McpAppTests
         await Assert.That(services.GetRequiredService<ProductIdentity>()).IsSameReferenceAs(identity);
         await Assert.That(advertised.Name).IsEqualTo(ProductName);
         await Assert.That(advertised.Version).IsEqualTo(expectedVersion);
-        await Assert.That(options.ProtocolVersion).IsEqualTo(protocol);
+        await Assert.That(options.ProtocolVersion).IsNull();
     }
 
     /// <summary>Both transports offer the same tools, and the connectivity probe has its safety metadata.</summary>

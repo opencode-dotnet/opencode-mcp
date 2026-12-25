@@ -122,7 +122,7 @@ The MCP server is built for MCP revision `2026-07-28`, through the MCP C# SDK.
   `2024-11-05` to `2025-11-25`. The product has no code for it, and such a client gets only what the SDK gives it. This
   stays as long as it takes no feature away from `2026-07-28` and needs no code; the day it does, it goes. A connection
   with the older handshake never counts as proof of the modern protocol.
-- **HTTP** speaks `2026-07-28` only.
+- **Older clients on HTTP** get the same without a session, because the server keeps none. So they count as clients without dialogs, get no state, and their request lasts as long as the call. If this ever needs a change for `2026-07-28`, it goes.
 - Discovery is optional in the specification. This product's test contract requires it, and
   requires discovery to report the server identity, version, and capabilities.
 - Out of scope: legacy SSE, stateful compatibility sessions, the Apps and Tasks extensions,

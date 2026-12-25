@@ -40,7 +40,7 @@
 - With `--session-policy cautious` OpenCode asks before it runs a shell command or changes a file, unless you have allowed that with "Always". You answer, or your agent in the mode `orchestrator`. With `read-only` every task can only read, search and ask. Your agent cannot loosen it.
 - `OpenCodeDotNet.Mcp.any`, a package that runs on the .NET 10 runtime. The SDK selects it on a machine without a native package.
 - Native packages for Alpine Linux, `OpenCodeDotNet.Mcp.linux-musl-x64` and `OpenCodeDotNet.Mcp.linux-musl-arm64`. The SDK selects them there. Before, it installed the package for other Linux systems, and the command did not start.
-- Over standard input and output, the server also answers clients that start with the older MCP handshake, `initialize`, such as Zed. Before, it refused them. Local HTTP still needs a client of MCP `2026-07-28`.
+- The server also answers clients that start with the older MCP handshake, `initialize`, such as Zed. Before, it refused them. Over local HTTP they get no dialogs.
 
 ### Security
 

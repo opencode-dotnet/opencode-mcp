@@ -34,7 +34,6 @@ Beside it: **one command for the development of this server.** It starts an Open
 
 ## Open
 
-- **Older MCP clients over HTTP.** Over stdio they work. Over HTTP the server accepts only the protocol version `2026-07-28`.
 - **HTTP for other machines.** The server listens only on the machine on which it runs.
 
 ## Later

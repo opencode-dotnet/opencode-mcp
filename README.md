@@ -14,7 +14,7 @@ The server's contract is to:
 
 - run over standard input and output by default, or on request as a loopback-only Streamable HTTP
   endpoint that needs a token;
-- speak MCP revision `2026-07-28`, and over standard input and output also answer clients that start with the
+- speak MCP revision `2026-07-28`, and also answer clients that start with the
   older handshake;
 - give a task to OpenCode with `delegate` and bring its answer back, with `wait` for longer ones and `result` for a
   look in between. It uses the OpenCode background service of the user, or starts an
@@ -296,7 +296,7 @@ dotnet ./src/OpenCode.Mcp/bin/Release/net10.0/OpenCode.Mcp.dll --transport http 
 
 Port `0` requests an available port. Read the actual address from the `Now listening on:` lifetime
 log on standard error and append `/mcp` for the client's Streamable HTTP endpoint. The endpoint is
-stateless and has the same tools as stdio. It needs a client of MCP `2026-07-28`. `/health` and `/alive` exist only in
+stateless and has the same tools as stdio. A client from before MCP `2026-07-28` works too, but it gets no dialogs: what you would be asked is refused, unless your agent answers with `--interaction-mode orchestrator`. Its requests last as long as the call. `/health` and `/alive` exist only in
 Development and need no token there. Ctrl+C stops the host.
 
 A request without the right token gets HTTP 401. The server does not log the token. HTTP is loopback-only and has no

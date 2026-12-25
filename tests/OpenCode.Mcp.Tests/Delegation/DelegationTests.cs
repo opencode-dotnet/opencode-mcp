@@ -511,7 +511,7 @@ public sealed partial class DelegationTests : IAsyncDisposable
         if (_client is null)
         {
             await _server.StartAsync(Launch, _guard.Token);
-            _client = _overHttp ? await ConnectHttpAsync() : await _server.ConnectStdioAsync(_guard.Token, answer: LatestUser);
+            _client = _overHttp ? await ConnectHttpAsync(await _server.WaitForHttpEndpointAsync(_guard.Token)) : await _server.ConnectStdioAsync(_guard.Token, answer: LatestUser);
         }
 
         var arguments = inputs.Chunk(2).ToDictionary(static pair => (string)pair[0]!, static pair => pair[1], StringComparer.Ordinal);

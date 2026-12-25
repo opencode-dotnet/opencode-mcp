@@ -262,7 +262,8 @@ internal sealed class DelegationTools(OpenCodeConnection connection, ProductIden
 
     private CallTurn Begin(RequestContext<CallToolRequestParams> request, int waitSeconds)
     {
-        var turn = new CallTurn(request, states, TimeSpan.FromSeconds(Math.Clamp(waitSeconds, 0, LongestWait)), time, lifetime?.ApplicationStopping ?? CancellationToken.None);
+        // A client with the older handshake cannot come back, so its request lasts as long as the call.
+        var turn = new CallTurn(request, states is not null && request.Server.IsMrtrSupported ? states : null, TimeSpan.FromSeconds(Math.Clamp(waitSeconds, 0, LongestWait)), time, lifetime?.ApplicationStopping ?? CancellationToken.None);
         turn.Notes.AddRange(turn.State.Notes);
         turn.TakeAnswer();
         return turn;

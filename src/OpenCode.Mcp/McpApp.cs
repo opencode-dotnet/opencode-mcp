@@ -79,8 +79,7 @@ public static class McpApp
         {
             options.ServerInfo = new Implementation { Name = identity.Name, Version = identity.Version };
             options.ServerInstructions = Instructions + Describe(interaction);
-            // Without a version, the MCP C# SDK also answers clients that start with the older handshake. HTTP does not.
-            options.ProtocolVersion = mode == McpTransport.Http ? "2026-07-28" : null;
+            // Without a version, the MCP C# SDK also answers clients that start with the older handshake.
         }).WithTools<BootstrapTools>().WithTools<DelegationTools>(DelegationJson.CreateToolOptions());
         if (!interaction.Has(InteractionMode.Orchestrator) && !interaction.Has(InteractionMode.AskUserOrOrchestrator))
         {
