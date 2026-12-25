@@ -52,6 +52,8 @@ variables. There is no launcher container. `McpApplication.RunAsync` checks the 
 Those failures propagate. The generic-host `RunAsync` extension owns shutdown and host disposal,
 awaiting asynchronous disposal where supported; the launcher returns zero after it completes.
 
+- **Proxy.** `Program.cs` sets `LocalBypassProxy` as .NET's default proxy before any client exists: requests to this machine
+  go direct, all others to the user's proxy. OpenCode's program does the same through `NO_PROXY`; the SDK leaves it to the program.
 - **Logging.** The composition clears the default logging providers, adds the console provider with
   every level written to standard error, and only then adds the standard ServiceDefaults, so the
   clearing does not remove the OpenTelemetry provider. Neither mode writes a banner or a console
