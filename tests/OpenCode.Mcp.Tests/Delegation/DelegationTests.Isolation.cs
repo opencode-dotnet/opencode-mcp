@@ -169,7 +169,7 @@ public sealed partial class DelegationTests
         await EndAsync(service);
     }
 
-    private const string Slow = "export default { id: \"slow\", async setup(ctx) { await new Promise((end) => setTimeout(end, 9000)) } }\n";
+    private const string Slow = "export default { id: \"slow\", async setup(ctx) { await new Promise((end) => setTimeout(end, 60000)) } }\n";
     private const string Plugin = "export default { id: \"guard\", async setup(ctx) {} }\n";
 
     private async Task WriteAsync(string file, string text)

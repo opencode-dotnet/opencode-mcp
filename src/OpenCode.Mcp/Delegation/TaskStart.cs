@@ -283,9 +283,9 @@ internal sealed partial class TaskStart(OpenCodeClient client, SessionPolicy pol
     private static bool IsAbout(PermissionRule rule, string action, bool ignoresCase) =>
         FileSystemName.MatchesSimpleExpression(rule.Action.EndsWith(" *", StringComparison.Ordinal) ? rule.Action[..^2] : rule.Action, action, ignoresCase);
 
-    /// <summary>A prompt that waits would run with the new agent or model too. A turn does not count when it is stopped first.</summary>
+    /// <summary>A prompt that waits would run with the new agent or model too. A turn, and a report that a subagent leaves for it, do not count when the turn is stopped first.</summary>
     private async Task<bool> IsBusyAsync(SessionClient session, string sessionId, bool restarts, CancellationToken cancellationToken) =>
-        (await session.ListInboxAsync(cancellationToken: cancellationToken).ConfigureAwait(false)).Inbox.Count > 0
+        (await session.ListInboxAsync(cancellationToken: cancellationToken).ConfigureAwait(false)).Inbox.Any(item => !restarts || item is not SessionInboxSynthetic)
         || (!restarts && (await client.Sessions.GetActiveAsync(cancellationToken: cancellationToken).ConfigureAwait(false)).Active.ContainsKey(sessionId));
 
     private static bool IsSamePath(string left, string right) => IsInside(left, right) && IsInside(right, left);
