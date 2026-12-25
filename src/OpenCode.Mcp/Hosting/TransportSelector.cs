@@ -14,7 +14,6 @@ public static class TransportSelector
     {
         ArgumentNullException.ThrowIfNull(arguments);
         const string invalidTransport = "Select 'stdio' or 'http' once using '--transport <value>'.";
-        const string invalidMode = "Select 'ask-user', 'orchestrator' or 'auto' once using '--interaction-mode <value>'.";
         const string invalidPolicy = "Select 'inherit', 'cautious' or 'read-only' once using '--session-policy <value>'.";
         if (arguments.Any(static argument => argument is null))
         {
@@ -28,23 +27,31 @@ public static class TransportSelector
             "http" => McpTransport.Http,
             _ => throw new ArgumentException(invalidTransport, nameof(arguments)),
         };
-        var mode = Take(rest, "--interaction-mode", invalidMode) switch
-        {
-            null or "ask-user" => InteractionMode.AskUser,
-            "auto" => InteractionMode.Auto,
-            "orchestrator" => InteractionMode.Orchestrator,
-            "ask-user-or-orchestrator" => throw new ArgumentException("The interaction mode 'ask-user-or-orchestrator' does not exist yet. " + invalidMode, nameof(arguments)),
-            _ => throw new ArgumentException(invalidMode, nameof(arguments)),
-        };
+        var both = TakeMode(rest, "--interaction-mode") ?? InteractionMode.AskUser;
+        var interaction = new Interaction(TakeMode(rest, "--permission-mode") ?? both, TakeMode(rest, "--question-mode") ?? both);
         var policy = Take(rest, "--session-policy", invalidPolicy) switch
         {
             null or "inherit" => SessionPolicy.Inherit,
-            "cautious" when mode == InteractionMode.Auto => throw new ArgumentException("'--session-policy cautious' asks before a command or a change, and '--interaction-mode auto' allows them without asking. Use only one of them.", nameof(arguments)),
+            "cautious" when interaction.Permissions == InteractionMode.Auto => throw new ArgumentException("'--session-policy cautious' asks before a command or a change, and with the permission mode 'auto' they are allowed without asking. Use only one of them.", nameof(arguments)),
             "cautious" => SessionPolicy.Cautious,
             "read-only" => SessionPolicy.ReadOnly,
             _ => throw new ArgumentException(invalidPolicy, nameof(arguments)),
         };
-        return new LaunchOptions(transport, rest.AsReadOnly()) { InteractionMode = mode, SessionPolicy = policy };
+        return new LaunchOptions(transport, rest.AsReadOnly()) { Interaction = interaction, SessionPolicy = policy };
+    }
+
+    private static InteractionMode? TakeMode(List<string> arguments, string name)
+    {
+        var invalidMode = $"Select 'ask-user', 'orchestrator', 'ask-user-or-orchestrator' or 'auto' once using '{name} <value>'.";
+        return Take(arguments, name, invalidMode) switch
+        {
+            null => null,
+            "ask-user" => InteractionMode.AskUser,
+            "orchestrator" => InteractionMode.Orchestrator,
+            "ask-user-or-orchestrator" => InteractionMode.AskUserOrOrchestrator,
+            "auto" => InteractionMode.Auto,
+            _ => throw new ArgumentException(invalidMode, nameof(arguments)),
+        };
     }
 
     /// <summary>Removes an option with its value, and returns the value. The host would read the option in more forms than this server allows.</summary>

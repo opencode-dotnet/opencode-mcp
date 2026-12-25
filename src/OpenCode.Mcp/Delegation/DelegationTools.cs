@@ -14,11 +14,11 @@ namespace OpenCode.Mcp.Delegation;
 /// <summary>Gives tasks to OpenCode and brings the answers back.</summary>
 /// <param name="connection">The shared connection to OpenCode.</param>
 /// <param name="identity">The name and version for our mark on a session.</param>
-/// <param name="mode">Who answers OpenCode.</param>
+/// <param name="interaction">Who answers OpenCode.</param>
 /// <param name="policy">What the sessions can do at most.</param>
 /// <param name="lost">The calls that the client has given up.</param>
 /// <param name="time">Measures the waiting.</param>
-internal sealed class DelegationTools(OpenCodeConnection connection, ProductIdentity identity, InteractionMode mode, SessionPolicy policy, LostCalls lost, TimeProvider time)
+internal sealed class DelegationTools(OpenCodeConnection connection, ProductIdentity identity, Interaction interaction, SessionPolicy policy, LostCalls lost, TimeProvider time)
 {
     private const int LongestWait = 3600;
     private const int LongestStop = 10;
@@ -62,33 +62,36 @@ internal sealed class DelegationTools(OpenCodeConnection connection, ProductIden
     [Description("Read an OpenCode session now, without waiting: its status, last answer, changed files and open requests. `cursor` goes back to earlier turns. "
         + "`offset` continues an answer that was cut. To wait for a running session, use `wait`.")]
     public Task<SessionReport> ReadAsync(
+        McpServer server,
         [AIParameterName("session_id"), Description("The session to read.")] string sessionId,
         [Description("The `next_cursor` of an earlier `result`.")] string? cursor = null,
         [Description("The `next_offset` of an answer that was cut.")] int offset = 0,
         CancellationToken cancellationToken = default) =>
-        ReportAsync(sessionId, waitSeconds: 0, server: null, cancellationToken, page: new ResultPage(cursor, offset));
+        ReportAsync(sessionId, waitSeconds: 0, server, cancellationToken, isLooking: true, page: new ResultPage(cursor, offset));
 
     /// <summary>Stops a session with everything that works for it.</summary>
     [McpServerTool(Name = "cancel", Title = "OpenCode: stop a session", ReadOnly = false, Destructive = true, Idempotent = true, OpenWorld = false)]
     [Description("Stop an OpenCode session: its turn, its subagents, its background jobs and the prompts you queued. Files that it has changed stay changed. "
         + "`delegate` can continue the session later.")]
     public Task<SessionReport> CancelAsync(
+        McpServer server,
         [AIParameterName("session_id"), Description("The session to stop.")] string sessionId,
         CancellationToken cancellationToken = default) =>
-        ReportAsync(sessionId, LongestStop, server: null, cancellationToken, stops: true);
+        ReportAsync(sessionId, LongestStop, server, cancellationToken, isLooking: true, stops: true);
 
     /// <summary>Answers for the user, who has allowed that with the interaction mode.</summary>
     [McpServerTool(Name = "reply", Title = "OpenCode: answer a request", ReadOnly = false, Destructive = true, Idempotent = false, OpenWorld = true)]
     [Description("Answer a permission request or a question that a result routed to you. Approve only what the user allowed. If unsure, reject and say what is missing. "
         + "A permission request (`per_…`) takes `decision`; a question (`frm_…`) takes `answers`, or `decision: reject` to decline it.")]
     public Task<SessionReport> ReplyAsync(
+        McpServer server,
         [AIParameterName("session_id"), Description("The session of the result.")] string sessionId,
         [AIParameterName("request_id"), Description("The request's ID from the result.")] string requestId,
         [Description("`once` allows this one action. One of: `once`, `reject`.")] string? decision = null,
         [Description("One answer for each field of the question, by the field's name.")] IDictionary<string, JsonElement>? answers = null,
         [Description("The reason, for OpenCode's model.")] string? message = null,
         CancellationToken cancellationToken = default) =>
-        ReportAsync(sessionId, waitSeconds: 0, server: null, cancellationToken, reply: new AgentReply(requestId, decision, answers, message));
+        ReportAsync(sessionId, waitSeconds: 0, server, cancellationToken, isLooking: true, reply: new AgentReply(requestId, decision, answers, message));
 
 #pragma warning restore MEAI001
 
@@ -172,7 +175,7 @@ internal sealed class DelegationTools(OpenCodeConnection connection, ProductIden
         return id;
     }
 
-    private async Task<SessionReport> ReportAsync(string sessionId, int waitSeconds, McpServer? server, CancellationToken cancellationToken, bool stops = false,
+    private async Task<SessionReport> ReportAsync(string sessionId, int waitSeconds, McpServer server, CancellationToken cancellationToken, bool isLooking = false, bool stops = false,
         ResultPage? page = null, AgentReply? reply = null, IReadOnlyList<string>? said = null)
     {
         var limit = TimeSpan.FromSeconds(Math.Clamp(waitSeconds, 0, LongestWait));
@@ -208,15 +211,16 @@ internal sealed class DelegationTools(OpenCodeConnection connection, ProductIden
                         notes.Add("The session is the user's own, not one that `delegate` has started.");
                     }
 
-                    var requests = new OpenRequests(client, isOurs, mode, server is null ? null : new UserDialog(server, root.Session.Location.Directory), notes);
+                    OpenRequests Create() => new(client, isOurs, interaction, new UserDialog(server, root.Session.Location.Directory), isLooking, notes);
+                    var requests = Create();
                     var work = new SessionWork(client, sessionId, requests, time);
                     List<AgentRequest> before = [];
                     if (reply is not null)
                     {
                         await work.WaitAsync(TimeSpan.Zero, cancellationToken).ConfigureAwait(false);
-                        notes.Add(await reply.SendAsync(client, requests.ForAgent, root.Session, TaskStart.HasPolicy(root.Session, policy), cancellationToken).ConfigureAwait(false));
+                        notes.Add(await reply.SendAsync(client, requests, root.Session, TaskStart.HasPolicy(root.Session, policy), cancellationToken).ConfigureAwait(false));
                         before = requests.ForAgent.FindAll(item => item.RequestId != reply.RequestId);
-                        work = new SessionWork(client, sessionId, new OpenRequests(client, isOurs, mode, dialog: null, notes), time);
+                        work = new SessionWork(client, sessionId, Create(), time);
                     }
 
                     var left = limit - time.GetElapsedTime(start);

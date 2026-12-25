@@ -20,15 +20,14 @@ internal sealed record AgentReply(string RequestId, string? Decision, IDictionar
     /// <param name="hasPolicy">Whether the session has the user's own policy.</param>
     /// <param name="cancellationToken">The client has given up.</param>
     /// <returns>A sentence about what was sent.</returns>
-    public async Task<string> SendAsync(OpenCodeClient client, IEnumerable<AgentRequest> open, SessionInfo root, bool hasPolicy, CancellationToken cancellationToken)
+    public async Task<string> SendAsync(OpenCodeClient client, OpenRequests open, SessionInfo root, bool hasPolicy, CancellationToken cancellationToken)
     {
         if (!TaskStart.IsOurs(root))
         {
             throw new McpException("[user_session] This session is the user's own. Tell the user to answer in OpenCode.");
         }
 
-        var request = open.FirstOrDefault(item => item.RequestId == RequestId)
-            ?? throw new McpException($"[request_not_found] No request with the ID '{RequestId}' is open for you in this session. Somebody can have answered it before. `result` shows what is open.");
+        var request = open.Find(RequestId);
         var isRejected = Decision == PermissionReply.Values.Reject;
         var session = client.Sessions.GetSessionClient(request.Permission?.SessionId ?? request.Form!.SessionId);
         try

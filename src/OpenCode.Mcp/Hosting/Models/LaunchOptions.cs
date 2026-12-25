@@ -6,7 +6,7 @@ namespace OpenCode.Mcp.Hosting.Models;
 public sealed record LaunchOptions(McpTransport Transport, IReadOnlyList<string> HostArguments)
 {
     /// <summary>Gets who answers OpenCode.</summary>
-    public InteractionMode InteractionMode { get; init; }
+    public Interaction Interaction { get; init; } = new(InteractionMode.AskUser, InteractionMode.AskUser);
 
     /// <summary>Gets what the sessions can do at most.</summary>
     public SessionPolicy SessionPolicy { get; init; }

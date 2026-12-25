@@ -31,7 +31,7 @@ public sealed partial class DelegationTests
         var session = user.Sessions.GetSessionClient(created.Session.Id);
         await session.PromptAsync(new SessionPromptRequest { Text = prompt }, cancellationToken: _guard.Token);
         var time = new SessionWorkTests.ShortTime();
-        var requests = new OpenRequests(user, isOurs: true, InteractionMode.Orchestrator, dialog: null, []);
+        var requests = new OpenRequests(user, isOurs: true, new Interaction(InteractionMode.Orchestrator, InteractionMode.Orchestrator), dialog: null, isLooking: false, []);
         var work = new SessionWork(user, created.Session.Id, requests, time);
         var waiting = work.WaitAsync(TimeSpan.FromMinutes(1), _guard.Token);
         await Task.WhenAny(time.WaitForOnlyEventsAsync(), waiting);

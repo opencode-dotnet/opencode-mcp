@@ -19,7 +19,7 @@ public sealed class SessionWorkTests
         using var handler = new QuietOpenCode { LateJob = status };
         using var client = new OpenCodeClient(new OpenCodeClientOptions { Endpoint = new Uri("http://127.0.0.1:1"), HttpHandler = handler });
 
-        var ended = await new SessionWork(client, "ses_task", new OpenRequests(client, isOurs: true, InteractionMode.AskUser, dialog: null, []), TimeProvider.System).WaitAsync(TimeSpan.Zero, CancellationToken.None);
+        var ended = await new SessionWork(client, "ses_task", new OpenRequests(client, isOurs: true, new Interaction(InteractionMode.AskUser, InteractionMode.AskUser), dialog: null, isLooking: true, []), TimeProvider.System).WaitAsync(TimeSpan.Zero, CancellationToken.None);
 
         await Assert.That(ended).IsFalse();
     }
@@ -43,7 +43,7 @@ public sealed class SessionWorkTests
     {
         using var handler = new QuietOpenCode { HasMessage = true };
         using var client = new OpenCodeClient(new OpenCodeClientOptions { Endpoint = new Uri("http://127.0.0.1:1"), HttpHandler = handler });
-        var work = new SessionWork(client, "ses_task", new OpenRequests(client, isOurs: true, InteractionMode.AskUser, dialog: null, []), TimeProvider.System);
+        var work = new SessionWork(client, "ses_task", new OpenRequests(client, isOurs: true, new Interaction(InteractionMode.AskUser, InteractionMode.AskUser), dialog: null, isLooking: true, []), TimeProvider.System);
 
         await Assert.That(await work.WaitAsync(TimeSpan.FromSeconds(30), CancellationToken.None)).IsTrue();
         await Assert.That(work.Waiting).IsEqualTo(1);
@@ -91,7 +91,7 @@ public sealed class SessionWorkTests
         await Assert.That(await waiting.WaitAsync(TimeSpan.FromSeconds(30))).IsTrue();
     }
 
-    private static SessionWork Create(OpenCodeClient client, TimeProvider time, string session = "ses_task") => new(client, session, new OpenRequests(client, isOurs: true, InteractionMode.AskUser, dialog: null, []), time);
+    private static SessionWork Create(OpenCodeClient client, TimeProvider time, string session = "ses_task") => new(client, session, new OpenRequests(client, isOurs: true, new Interaction(InteractionMode.AskUser, InteractionMode.AskUser), dialog: null, isLooking: false, []), time);
 
     private static string Ended(string session) => $$$"""{"id":"evt_2","created":1,"type":"session.execution.succeeded","data":{"sessionID":"{{{session}}}"},"durable":{"aggregateID":"{{{session}}}","seq":1,"version":1}}""";
 

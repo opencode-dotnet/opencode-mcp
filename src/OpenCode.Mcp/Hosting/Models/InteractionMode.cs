@@ -9,6 +9,9 @@ public enum InteractionMode
     /// <summary>The agent that calls this server, with <c>reply</c>.</summary>
     Orchestrator,
 
+    /// <summary>The user where the client can show dialogs, and the calling agent elsewhere.</summary>
+    AskUserOrOrchestrator,
+
     /// <summary>Nobody. What the user has not forbidden is approved once, and questions are cancelled.</summary>
     Auto,
 }

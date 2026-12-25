@@ -22,6 +22,23 @@ public static class McpApp
 
     private const string AgentAnswers = " When `delegate` or `wait` returns `input_required`, answer OpenCode's requests with `reply`. Approve only what the user allowed.";
 
+    private static string Describe(Interaction interaction) => interaction switch
+    {
+        { Permissions: InteractionMode.AskUser, Questions: InteractionMode.AskUser } => UserAnswers,
+        { Permissions: InteractionMode.Orchestrator, Questions: InteractionMode.Orchestrator } => AgentAnswers,
+        { Permissions: InteractionMode.Auto, Questions: InteractionMode.Auto } => "",
+        _ => $" Permission requests: {Describe(interaction.Permissions)} Questions: {Describe(interaction.Questions)}",
+    };
+
+    private static string Describe(InteractionMode mode) => mode switch
+    {
+        InteractionMode.Auto => "nobody is asked.",
+        InteractionMode.Orchestrator => "the call returns `input_required`, and you answer with `reply`. Approve only what the user allowed.",
+        InteractionMode.AskUserOrOrchestrator => "the user answers in a dialog. Where this client cannot show one, the call returns `input_required`, and you answer with `reply`. Approve only what the user allowed.",
+        InteractionMode.AskUser => "the user answers in a dialog. Where this client cannot show one, they are refused.",
+        _ => throw new ArgumentOutOfRangeException(nameof(mode)),
+    };
+
     /// <summary>Constructs the launcher and forwards caller replacements to each host's composition.</summary>
     /// <param name="errors">The caller-owned selection diagnostic writer.</param>
     /// <param name="overrideServices">Optional replacements applied after production registrations.</param>
@@ -41,31 +58,26 @@ public static class McpApp
     /// <param name="builder">The host receiving the production registrations.</param>
     /// <param name="mode">The validated transport selection.</param>
     /// <param name="overrideServices">Optional replacements applied after production registrations.</param>
-    /// <param name="interactionMode">Who answers OpenCode.</param>
+    /// <param name="interaction">Who answers OpenCode, or null for the user.</param>
     /// <param name="sessionPolicy">What the sessions can do at most.</param>
     /// <exception cref="ArgumentNullException"><paramref name="builder"/> is null.</exception>
     /// <exception cref="InvalidOperationException">The product assembly has no informational version.</exception>
     public static void Configure(
         IHostApplicationBuilder builder, McpTransport mode, Action<IServiceCollection>? overrideServices = null,
-        InteractionMode interactionMode = InteractionMode.AskUser, SessionPolicy sessionPolicy = SessionPolicy.Inherit)
+        Interaction? interaction = null, SessionPolicy sessionPolicy = SessionPolicy.Inherit)
     {
         ArgumentNullException.ThrowIfNull(builder);
         builder.Logging.ClearProviders();
         builder.Logging.AddConsole(static options => options.LogToStandardErrorThreshold = LogLevel.Trace);
         builder.AddServiceDefaults();
 
+        interaction ??= new Interaction(InteractionMode.AskUser, InteractionMode.AskUser);
         var identity = new ProductIdentity();
         builder.Services.AddSingleton(identity);
         var mcp = builder.Services.AddMcpServer(options =>
         {
             options.ServerInfo = new Implementation { Name = identity.Name, Version = identity.Version };
-            options.ServerInstructions = (mode, interactionMode) switch
-            {
-                (McpTransport.Http, _) => null,
-                (_, InteractionMode.Auto) => Instructions,
-                (_, InteractionMode.Orchestrator) => Instructions + AgentAnswers,
-                _ => Instructions + UserAnswers,
-            };
+            options.ServerInstructions = mode == McpTransport.Http ? null : Instructions + Describe(interaction);
             // Without a version, the MCP C# SDK also answers clients that start with the older handshake. HTTP does not.
             options.ProtocolVersion = mode == McpTransport.Http ? "2026-07-28" : null;
         }).WithTools<BootstrapTools>();
@@ -73,12 +85,12 @@ public static class McpApp
         if (mode == McpTransport.Stdio)
         {
             mcp.WithStdioServerTransport().WithTools<DelegationTools>(DelegationJson.CreateToolOptions());
-            if (interactionMode != InteractionMode.Orchestrator)
+            if (!interaction.Has(InteractionMode.Orchestrator) && !interaction.Has(InteractionMode.AskUserOrOrchestrator))
             {
                 builder.Services.PostConfigure<ModelContextProtocol.Server.McpServerOptions>(static options => _ = options.ToolCollection is { } tools && tools.TryGetPrimitive("reply", out var reply) && tools.Remove(reply));
             }
 
-            builder.Services.Add(new ServiceDescriptor(typeof(InteractionMode), interactionMode));
+            builder.Services.AddSingleton(interaction);
             builder.Services.Add(new ServiceDescriptor(typeof(SessionPolicy), sessionPolicy));
             builder.Services.AddSingleton<OpenCodeConnection>();
             builder.Services.AddSingleton<LostCalls>();

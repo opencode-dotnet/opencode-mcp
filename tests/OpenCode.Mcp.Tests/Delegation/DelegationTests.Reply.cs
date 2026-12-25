@@ -47,6 +47,8 @@ public sealed partial class DelegationTests
         await AskForSecretFileAsync(session, isRequired: true);
         await session.CreateFormAsync(new SessionFormCreateRequest { Title = "The password", Fields = [new FormStringField { Key = "value" }] }, cancellationToken: _guard.Token);
         await session.CreateFormAsync(new SessionFormCreateRequest { Title = "Input", Metadata = new Dictionary<string, JsonElement>(StringComparer.Ordinal) { ["message"] = JsonElement.Parse("\"Enter your password\"") }, Fields = [new FormStringField { Key = "value" }] }, cancellationToken: _guard.Token);
+        var required = (await session.ListRequestsAsync(cancellationToken: _guard.Token)).Requests.Single().Id;
+        await Assert.That(Text(await CallToolAsync("reply", "session_id", (string?)report["session_id"], "request_id", required, "decision", "once"))).Contains("[request_not_for_you]").And.Contains("`wait` settles it");
         report = await WaitAsync(report, waitSeconds: 0);
 
         await Assert.That(report["requests"]).IsNull();
