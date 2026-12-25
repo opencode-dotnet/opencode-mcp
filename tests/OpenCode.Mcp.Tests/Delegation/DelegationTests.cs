@@ -451,6 +451,10 @@ public sealed partial class DelegationTests : IAsyncDisposable
         await EndAsync(service);
     }
 
+    /// <summary>TUnit drops an error of <see cref="DisposeAsync"/> without a word. In a hook it makes the test red.</summary>
+    [After(Test)]
+    public Task CleanUpAsync() => DisposeAsync().AsTask();
+
     public async ValueTask DisposeAsync()
     {
         await _server.DisposeAsync();
