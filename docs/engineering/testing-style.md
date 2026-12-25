@@ -199,8 +199,9 @@ cannot own its server fails.
   profiler variable, and nothing of the user's secrets or global state. The owner drains standard
   error concurrently and records redacted lines within a bound. Explicit inputs override the
   scrubbed environment, but an explicit isolation-path variable is refused. The launch explicitly
-  transfers an owned root: a direct child of the temporary directory whose name starts with
-  `opencode-mcp-` and which contains the working directory. The owner refuses other roots before
+  transfers an owned root: a direct child of the temporary directory, on Windows of `ProgramData`, whose name starts with
+  `opencode-mcp-` and which contains the working directory. OpenCode reads configuration in every folder above a project, and on Windows the
+  temporary directory lies in the home of the user. The owner refuses other roots before
   starting a process and deletes only that root. Home, config, cache and temp paths are assigned
   beneath it by the owner last. Both process owners, direct and AppHost, also set
   `DOTNET_ADD_GLOBAL_TOOLS_TO_PATH=false` in the child: the .NET CLI's first-run setup in a new home

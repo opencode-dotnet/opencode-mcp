@@ -295,6 +295,7 @@ public sealed partial class DelegationTests : IAsyncDisposable
     [Test]
     public async Task Catalog_Should_Return_Only_Names_That_Delegate_Accepts()
     {
+        await Assert.That(Launch.OwnedRoot).DoesNotStartWith(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), StringComparison.OrdinalIgnoreCase).Because("OpenCode reads agents, skills and plugins in every folder above a project");
         Configure("""{"permissions":[],"commands":{"same":{"template":"$ARGUMENTS"}}}""");
         var overview = await ReadAsync(await CallToolAsync("catalog", "directory", Launch.WorkingDirectory));
         await Assert.That((string?)overview["default_model"]).IsEqualTo("p/m");

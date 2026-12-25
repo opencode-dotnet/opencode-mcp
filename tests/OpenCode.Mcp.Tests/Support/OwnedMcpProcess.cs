@@ -83,13 +83,13 @@ internal sealed partial class OwnedMcpProcess : IAsyncDisposable
             throw new InvalidOperationException("The owner can start only one child.");
         }
         var root = _files.Path.GetFullPath(launch.OwnedRoot).TrimEnd(_files.Path.DirectorySeparatorChar, _files.Path.AltDirectorySeparatorChar);
-        var temp = _files.Path.GetFullPath(_files.Path.GetTempPath()).TrimEnd(_files.Path.DirectorySeparatorChar, _files.Path.AltDirectorySeparatorChar);
+        var parent = _files.Path.GetFullPath(ProductExecutable.FindParent(_files)).TrimEnd(_files.Path.DirectorySeparatorChar, _files.Path.AltDirectorySeparatorChar);
         var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
-        if (!string.Equals(_files.Path.GetDirectoryName(root), temp, comparison)
+        if (!string.Equals(_files.Path.GetDirectoryName(root), parent, comparison)
             || !_files.Path.GetFileName(root).StartsWith("opencode-mcp-", StringComparison.Ordinal)
             || !_files.Path.GetFullPath(launch.WorkingDirectory).StartsWith(root + _files.Path.DirectorySeparatorChar, comparison))
         {
-            throw new ArgumentException("The launch requires an opencode-mcp- temp child root containing its working directory.", nameof(launch));
+            throw new ArgumentException("The launch requires an opencode-mcp- child root containing its working directory.", nameof(launch));
         }
         _startAttempted = true;
         _root = root;
