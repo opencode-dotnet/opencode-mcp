@@ -95,7 +95,7 @@ merge commit triggers on `master` is green. Which changes skip those jobs, and w
 requires, are in `workflow.md`.
 
 Every build and test command in the completion gate and local check runs with an owned
-`ASPIRE_HOME` beneath the user's temp folder. Without it, the AppHost SDK installs the Aspire
+`ASPIRE_HOME` beneath the user's temp folder. Without it, the build of the AppHost installs the Aspire
 bundle into the shared `%USERPROFILE%/.aspire` directory. Set it before the first build and keep
 it until all tests finish because generated metadata retains its bundle paths. Set `ASPIRE_HOME`
 to an owned directory named `opencode-mcp-aspire-home` under the system temp folder.
@@ -333,7 +333,7 @@ This is the decided CI contract; `../ROADMAP.md` records whether it is in place.
   a call of `release.yml`.
 - **Aspire home input.** Lint and build/test supply an owned `ASPIRE_HOME` under each job's temporary
   directory before building or testing the solution, and retain it through that job's tests. Dashboard
-  data stays beneath that home. The AppHost SDK's normal build acquires its paired CLI bundle
+  data stays beneath that home. The AppHost's normal build acquires its paired CLI bundle
   through `DnxPinned`; no global Aspire, Docker, native compiler or certificate-trust preparation
   is required for this HTTP-only, container-free graph. Build output is never shared between OSes.
 - **Build/test legs.** Windows, Linux and macOS legs (`windows-2025`, `ubuntu-24.04`, `macos-15`)

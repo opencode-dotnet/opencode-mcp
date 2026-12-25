@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Net;
 using System.Net.Sockets;
 using Aspire.Hosting;
+using Aspire.Hosting.Dotnet;
 using Aspire.Hosting.ApplicationModel;
 using Aspire.Hosting.Testing;
 using Microsoft.Extensions.DependencyInjection;
@@ -27,7 +28,7 @@ public sealed class OwnedAppHostTests
         Dictionary<string, object> authored;
         try
         {
-            builder.CreateResourceBuilder(builder.Resources.OfType<ProjectResource>().Single())
+            builder.CreateResourceBuilder(builder.Resources.OfType<DotnetProjectResource>().Single())
                 .WithEnvironment("OTEL_RESOURCE_ATTRIBUTES", "service.instance.id=authored-instance")
                 .WithEnvironment("OTEL_SERVICE_NAME", "authored-product");
             authored = await ReadAuthoredEnvironmentAsync(builder, wholeTest.Token);
@@ -54,7 +55,7 @@ public sealed class OwnedAppHostTests
         var expectedNames = authored.Keys.Concat(ownedNames).ToHashSet(StringComparer.OrdinalIgnoreCase);
         await Assert.That(environment.Keys).IsEquivalentTo(expectedNames).Using(StringComparer.OrdinalIgnoreCase);
         IReadOnlyList<EnvironmentVariableSnapshot>? childEnvironment = null;
-        builder.Eventing.Subscribe<ResourceReadyEvent>(builder.Resources.OfType<ProjectResource>().Single(), (ready, _) =>
+        builder.Eventing.Subscribe<ResourceReadyEvent>(builder.Resources.OfType<DotnetProjectResource>().Single(), (ready, _) =>
         {
             var notifications = ready.Services.GetService(typeof(ResourceNotificationService)) as ResourceNotificationService
                 ?? throw new InvalidOperationException("Resource notifications are unavailable.");
@@ -158,7 +159,7 @@ public sealed class OwnedAppHostTests
         var expected = new InvalidOperationException("resource-ready callback failed");
         Process? independent = null;
         var exit = Task.CompletedTask;
-        builder.Eventing.Subscribe<ResourceReadyEvent>(builder.Resources.OfType<ProjectResource>().Single(), async (ready, _) =>
+        builder.Eventing.Subscribe<ResourceReadyEvent>(builder.Resources.OfType<DotnetProjectResource>().Single(), async (ready, _) =>
         {
             var notifications = ready.Services.GetService(typeof(ResourceNotificationService)) as ResourceNotificationService
                 ?? throw new InvalidOperationException("Resource notifications are unavailable.");
@@ -303,7 +304,7 @@ public sealed class OwnedAppHostTests
         using var caller = CancellationTokenSource.CreateLinkedTokenSource(wholeTest.Token);
         var builder = await CreateBuilderAsync(wholeTest.Token);
         await using var owner = new OwnedAppHost(_files, builder);
-        var product = builder.Resources.OfType<ProjectResource>().Single();
+        var product = builder.Resources.OfType<DotnetProjectResource>().Single();
         Process? independent = null;
         Task? exit = null;
         Uri? endpoint = null;
@@ -535,7 +536,7 @@ public sealed class OwnedAppHostTests
         CancellationToken token)
     {
         var environment = new Dictionary<string, object>(StringComparer.Ordinal);
-        var product = builder.Resources.OfType<ProjectResource>().Single();
+        var product = builder.Resources.OfType<DotnetProjectResource>().Single();
         var context = new EnvironmentCallbackContext(builder.ExecutionContext, product, environment, token);
         foreach (var annotation in product.Annotations.OfType<EnvironmentCallbackAnnotation>())
         {

@@ -1,7 +1,9 @@
 using System.Net;
 using System.Net.Http.Headers;
 using System.Xml.Linq;
+using Aspire.Hosting;
 using Aspire.Hosting.ApplicationModel;
+using Aspire.Hosting.Dotnet;
 using Aspire.Hosting.Testing;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
@@ -29,10 +31,10 @@ public sealed class AppHostTests
         creation.CancelAfter(TimeSpan.FromSeconds(360)); // Actual entry-point resolution.
         await using var builder = await DistributedApplicationTestingBuilder.CreateAsync<Projects.OpenCode_Mcp_AppHost>(
             new DistributedApplicationTestingBuilderOptions { EnableDashboard = false }, [], creation.Token);
-        await Assert.That(builder.Resources.OfType<ProjectResource>().Select(static resource => resource.Name))
+        await Assert.That(builder.Resources.OfType<DotnetProjectResource>().Select(static resource => resource.Name))
             .IsEquivalentTo(["mcp"], CollectionOrdering.Matching);
-        var product = builder.Resources.OfType<ProjectResource>().Single();
-        await Assert.That(product.GetProjectMetadata()).IsTypeOf<Projects.OpenCode_Mcp>();
+        var product = builder.Resources.OfType<DotnetProjectResource>().Single();
+        await Assert.That(_files.Path.GetFileName(product.GetProjectMetadata().ProjectPath)).IsEqualTo("OpenCode.Mcp.csproj");
         var arguments = new List<object>();
         var argumentContext = new CommandLineArgsCallbackContext(arguments, product, creation.Token);
         foreach (var annotation in product.Annotations.OfType<CommandLineArgsCallbackAnnotation>())
@@ -197,8 +199,7 @@ public sealed class AppHostTests
 
     private async Task<string> ExpectedVersionAsync(CancellationToken token)
     {
-        var project = new Projects.OpenCode_Mcp().ProjectPath;
-        var directory = _files.Path.GetDirectoryName(project) ?? throw new InvalidOperationException("The product project has no directory.");
+        var directory = Projects.OpenCode_Mcp_AppHost.ProjectPath;
         var props = XDocument.Parse(await _files.File.ReadAllTextAsync(_files.Path.Combine(directory, "..", "..", "Directory.Build.props"), token));
         var prefix = props.Descendants("VersionPrefix").Single().Value;
         var suffix = props.Descendants("VersionSuffix").Single().Value;

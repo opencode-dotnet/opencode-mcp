@@ -224,8 +224,8 @@ claude --dangerously-skip-permissions
 ## Run from source
 
 From the repository root, build Release. Run every build and test command with an owned
-`ASPIRE_HOME` under your temp folder, and keep it until the tests finish: without it, the AppHost
-SDK installs the Aspire bundle into the shared `%USERPROFILE%/.aspire` directory.
+`ASPIRE_HOME` under your temp folder, and keep it until the tests finish: without it, the
+build of the AppHost installs the Aspire bundle into the shared `%USERPROFILE%/.aspire` directory.
 Set `ASPIRE_HOME` to an owned directory named `opencode-mcp-aspire-home` under your system temp
 folder before the first build.
 
@@ -330,7 +330,7 @@ dotnet tool run aspire stop --apphost src/OpenCode.Mcp.AppHost/OpenCode.Mcp.AppH
 ```
 
 Do not start this exact AppHost path over somebody else's run. The local tool pins the CLI paired
-with the AppHost SDK rather than using a global Aspire installation. `--isolated` isolates ports,
+with the AppHost rather than using a global Aspire installation. `--isolated` isolates ports,
 not the machine profile: hosting still uses the real `.aspire/cli/bch` and `.aspire/dev-certs` paths
 and can use the developer-certificate store. The full state boundary is documented in
 [hosting and packaging](docs/architecture/hosting-and-packaging.md#aspire-apphost-and-servicedefaults).
