@@ -168,6 +168,7 @@ The tests start the server and a real OpenCode, with a scripted model.
 ## 🤝 Help and contributing
 
 - **Questions, bugs and ideas:** open an [issue](https://github.com/opencode-dotnet/opencode-mcp/issues). For a bug there is a [form](https://github.com/opencode-dotnet/opencode-mcp/issues/new?template=bug_report.yml).
+- **Vulnerabilities:** privately, with ["Report a vulnerability"](https://github.com/opencode-dotnet/opencode-mcp/security/advisories/new) in the Security tab. Never in a public issue.
 - **Pull requests:** the [contributing guide](.github/CONTRIBUTING.md) shows how to build, try and check a change.
 
 ## Other OpenCode .NET projects
