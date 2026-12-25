@@ -257,6 +257,7 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           dotnet test --solution OpenCode.Mcp.slnx --configuration Release --no-build --report-trx --results-directory artifacts/test-results --minimum-expected-tests 1 --timeout 25m --hangdump --hangdump-timeout 15m --hangdump-type Mini
+          Select-String '::warning::[^<]*' artifacts/test-results/*.trx | ForEach-Object { $_.Matches.Value } # A test that passes shows its output nowhere else.
           exit $LASTEXITCODE
 
       - name: List tests after failure
