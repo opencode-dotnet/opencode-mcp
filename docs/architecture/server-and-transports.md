@@ -215,6 +215,7 @@ SDK's source or internals. The code is in `src/OpenCode.Mcp/Delegation/`. Both t
   them: the rules of the session come after those of the agent, the last match wins, and a denied tool is not offered to its model. So there is no
   shell, no code tool and no subagent. The rules of the agent also hold what the user has forbidden. So what they say about these four actions is said again
   after the "deny", and before each follow-up when it has changed. Such a session keeps its agent. Rules hold for the agent, not for plugins and MCP servers, which start with the directory.
+  A denied `read` of a file does not cover `grep`: OpenCode checks there only the text that it searches for, so its lines can still show.
 - **The user's own policy** (`--session-policy`, `TaskStart`). `read-only` gives each new session the rules above. `cautious` asks for `shell` and `edit`, says the denials of the agent again, and denies the tools
   that let something else work or write files without a question (`opencode_session_prompt`, `opencode_worktree_create`, `automation_create`, `automation_update`, `automation_resume`). It does not start together with `auto`. A follow-up needs a session that `delegate` has started with the policy
   or stricter; we never change the rules of the user's own. A subagent gets the rules of the session after those of its own agent, so under `cautious` a denial of its agent becomes a question.
