@@ -63,7 +63,7 @@ internal sealed class CallTurn(RequestContext<CallToolRequestParams> request, Ca
         throw ComeBack(dialog);
     }
 
-    /// <summary>Asks the client to come back, and gives it all that the next request needs.</summary>
+    /// <summary>Asks the client to come back, and gives it all that the next request needs. Only a call over HTTP does that, so there is somebody who signs the state.</summary>
     /// <param name="dialog">What the client shows to the user before.</param>
     /// <param name="isStarting">Whether this server goes on starting the task.</param>
     public InputRequiredException ComeBack(ElicitRequestParams? dialog = null, bool isStarting = false)

@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Net;
 using System.Text;
+using ModelContextProtocol;
 using OpenCode.Mcp.Delegation;
 using OpenCode.Mcp.Hosting;
 using OpenCode.Mcp.Hosting.Models;
@@ -32,6 +33,27 @@ public sealed class AllocationTests
         await Assert.That(Math.Abs(measured - recorded) * 100).IsLessThanOrEqualTo(recorded * TolerancePercent).Because(string.Create(CultureInfo.InvariantCulture, $"`{tool}` allocates {measured} bytes, and {recorded} are recorded"));
     }
 
+    /// <summary>An OpenCode that hangs must not hold a call that only reads until the client gives up, because then the calling model learns nothing.</summary>
+    [Test]
+    [Arguments("result")]
+    [Arguments("sessions")]
+    [Arguments("catalog")]
+    public async Task A_Call_That_Only_Reads_Should_End_When_OpenCode_Hangs(string tool)
+    {
+        using var requests = new Hanging();
+        await using var server = new OpenCodeConnectionTests.OwnOpenCode(requests);
+        await using var connection = new OpenCodeConnectionTests.Connection(server);
+        var time = new NoTime { EndsLongWaits = true };
+        var tools = new DelegationTools(connection, new ProductIdentity(), new Interaction(InteractionMode.Orchestrator, InteractionMode.Orchestrator), SessionPolicy.Inherit, new LostCalls(time), time);
+
+        await Assert.That(async () => _ = tool switch
+        {
+            "result" => (object)await tools.ReadAsync(null!, "ses_task"),
+            "sessions" => await tools.FindAsync(),
+            _ => await tools.ListAsync("/work"),
+        }).Throws<McpException>().WithMessageMatching("[opencode_slow]*");
+    }
+
     /// <summary>
     /// The least of ten runs counts, because the first ones cost more. Each answer is there at once, so a call stays on this thread, and nothing that runs beside it counts.
     /// </summary>
@@ -59,14 +81,27 @@ public sealed class AllocationTests
         return least;
     }
 
-    /// <summary>Every pause is over at once.</summary>
+    /// <summary>Every pause is over at once. The limit of a call is not, unless a test wants that.</summary>
     private sealed class NoTime : TimeProvider
     {
+        public bool EndsLongWaits { get; init; }
+
         public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
         {
-            callback(state);
+            if (EndsLongWaits || dueTime < TimeSpan.FromSeconds(50))
+            {
+                callback(state);
+            }
+
             return System.CreateTimer(static _ => { }, null, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
         }
+    }
+
+    /// <summary>An OpenCode that takes every request and answers none.</summary>
+    private sealed class Hanging : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
+            new TaskCompletionSource<HttpResponseMessage>().Task.WaitAsync(cancellationToken);
     }
 
     /// <summary>An OpenCode with one session that works, asks for a change of 10,000 characters, or has finished.</summary>

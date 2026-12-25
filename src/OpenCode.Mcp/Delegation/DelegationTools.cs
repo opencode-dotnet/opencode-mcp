@@ -25,6 +25,9 @@ internal sealed class DelegationTools(OpenCodeConnection connection, ProductIden
     private const int LongestWait = 3600;
     private const int LongestStop = 10;
 
+    /// <summary>Many clients give up after 60 seconds.</summary>
+    private static readonly TimeSpan LongestRead = TimeSpan.FromSeconds(50);
+
 #pragma warning disable MEAI001 // Microsoft marks the attribute as experimental. It gives an input the approved name, which our C# naming rules do not allow.
     /// <summary>Starts a session with the task and waits for its answer.</summary>
     [McpServerTool(Name = "delegate", Title = "OpenCode: delegate a task", ReadOnly = false, Destructive = true, Idempotent = false, OpenWorld = true)]
@@ -71,7 +74,7 @@ internal sealed class DelegationTools(OpenCodeConnection connection, ProductIden
         [Description("The `next_cursor` of an earlier `result`.")] string? cursor = null,
         [Description("The `next_offset` of an answer that was cut.")] int offset = 0,
         CancellationToken cancellationToken = default) =>
-        ReportAsync(sessionId, waitSeconds: 0, Begin(request, 0), cancellationToken, isLooking: true, page: new ResultPage(cursor, offset));
+        ReadAsync(token => ReportAsync(sessionId, waitSeconds: 0, Begin(request, 0), token, isLooking: true, page: new ResultPage(cursor, offset)), cancellationToken);
 
     /// <summary>Stops a session with everything that works for it.</summary>
     [McpServerTool(Name = "cancel", Title = "OpenCode: stop a session", ReadOnly = false, Destructive = true, Idempotent = true, OpenWorld = false)]
@@ -104,20 +107,23 @@ internal sealed class DelegationTools(OpenCodeConnection connection, ProductIden
     [McpServerTool(Name = "catalog", Title = "OpenCode: list agents, commands and models", ReadOnly = false, Destructive = false, Idempotent = true, OpenWorld = false)]
     [Description("List the agents, commands and models that `delegate` accepts in a directory. Without `query`: the agents, the commands, the default model and the providers. "
         + "With `query`: the models of that name or provider, each as the text that `delegate` takes. This starts the plugins and MCP servers of the directory.")]
-    public async Task<CatalogReport> ListAsync(
+    public Task<CatalogReport> ListAsync(
         [Description("Absolute path of the project.")] string directory,
         [Description("Part of a model's or provider's name.")] string? query = null,
         CancellationToken cancellationToken = default)
     {
         TaskStart.CheckDirectory(directory);
-        var client = await connection.GetAsync(cancellationToken).ConfigureAwait(false);
-        return await UseAsync(client, sessionId: null, () => new OpenCodeCatalog(client, directory, time).ReadAsync(query, cancellationToken)).ConfigureAwait(false);
+        return ReadAsync(async token =>
+        {
+            var client = await connection.GetAsync(token).ConfigureAwait(false);
+            return await UseAsync(client, sessionId: null, () => new OpenCodeCatalog(client, directory, time).ReadAsync(query, token)).ConfigureAwait(false);
+        }, cancellationToken);
     }
 
     /// <summary>Lists the sessions of the user's OpenCode.</summary>
     [McpServerTool(Name = "sessions", Title = "OpenCode: find a session", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false)]
     [Description("List OpenCode sessions, newest first; without `all`, only those started from here. `query` searches the titles.")]
-    public async Task<SessionList> FindAsync(
+    public Task<SessionList> FindAsync(
         [Description("Words from the title.")] string? query = null,
         [Description("Absolute path. Only sessions in this directory or below it, also when they work in a worktree of it.")] string? directory = null,
         [Description("Also the user's own sessions.")] bool all = false,
@@ -129,18 +135,37 @@ internal sealed class DelegationTools(OpenCodeConnection connection, ProductIden
             TaskStart.CheckDirectory(directory);
         }
 
-        var client = await connection.GetAsync(cancellationToken).ConfigureAwait(false);
-        return await UseAsync(client, sessionId: null, () => new SessionSearch(client).FindAsync(query, directory, all, cursor, cancellationToken)).ConfigureAwait(false);
+        return ReadAsync(async token =>
+        {
+            var client = await connection.GetAsync(token).ConfigureAwait(false);
+            return await UseAsync(client, sessionId: null, () => new SessionSearch(client).FindAsync(query, directory, all, cursor, token)).ConfigureAwait(false);
+        }, cancellationToken);
+    }
+
+    /// <summary>Ends a call that only reads before the client gives up, so that the calling model learns why.</summary>
+    private async Task<T> ReadAsync<T>(Func<CancellationToken, Task<T>> read, CancellationToken cancellationToken)
+    {
+        using var limit = new CancellationTokenSource(LongestRead, time);
+        using var end = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, limit.Token);
+        try
+        {
+            return await read(end.Token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException error) when (limit.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
+        {
+            throw new McpException("[opencode_slow] OpenCode has not answered within 50 seconds. This call has started no task, so you can try it again.", error);
+        }
     }
 
     private async Task<SessionReport> RunAsync(DelegateCall call, RequestContext<CallToolRequestParams> request, int waitSeconds, CancellationToken cancellationToken)
     {
         var turn = Begin(request, waitSeconds);
+        // A state of a sent call always names its session.
         var sending = turn.State.IsSent || await HasArrivedAsync(turn, cancellationToken).ConfigureAwait(false) ? Task.FromResult(turn.State.SessionId!) : null;
         if (sending is null)
         {
             var isRepeated = lost.TryTake(call, out sending);
-            // Over stdio each client has its own server. Over HTTP another window can have the same task, and only the calling model knows whose call it was.
+            // A call that was found always has its session. Over stdio each client has its own server. Over HTTP another window can have the same task, and only the calling model knows whose call it was.
             if (isRepeated && states is not null)
             {
                 throw new McpException($"[repeated_call] Nothing was sent. A client stopped waiting for a call with the same inputs, and its session `{await sending!.ConfigureAwait(false)}` can still be working. If that was your call, call `wait` with this `session_id`. "
