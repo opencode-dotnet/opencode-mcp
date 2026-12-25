@@ -343,7 +343,7 @@ dotnet run --project src/OpenCode.Mcp.AppHost
 3. "Traces" in the dashboard shows what happened, down to the Git commands of OpenCode.
 4. After a change in the code, choose "Rebuild" at `mcp`. "Restart" keeps the old code.
 
-- **Your own OpenCode is not touched.** This one has its home in `.dev/`, which Git ignores. The token and the password for the Inspector are there too, in plain text. Delete the folder to begin anew.
+- **Your own OpenCode is not touched.** This one has its home in `.dev/`, which Git ignores, reads no configuration from the folders above it, and gets no key from your shell. The token and the password for the Inspector are there too, in plain text. Delete the folder to begin anew.
 - **For another client,** the address is `http://127.0.0.1:5180/mcp`, and the dashboard shows the token at `mcp-http-token`. Both stay the same after a restart.
 - **No certificate is made or trusted.** Everything runs over `http` on this machine. The first build loads about 170 MB of Aspire into `~/.aspire`, or into `ASPIRE_HOME`. With `ASPIRE_CLI_TELEMETRY_OPTOUT=true` its build step keeps no telemetry.
 - **The Inspector needs Node.js** 22.23.4, 24.22.1 or 26.12.1, or a later one of these lines. Without it the rest still runs.
