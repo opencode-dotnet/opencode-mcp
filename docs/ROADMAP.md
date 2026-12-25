@@ -1,6 +1,6 @@
 # Roadmap
 
-Date: 2026-12-23
+Date: 2026-12-25
 
 Operational state: what exists today, what is queued next, what is still open, and what is known to
 be incomplete. This file is a summary and shrinks as work lands. `../AGENTS.md` routes to the
@@ -15,9 +15,11 @@ of the family. No date is promised for any item.
 You can install the server on six platforms, start it over stdio or HTTP, and check the connection with
 `bootstrap_ping`. It cannot give work to OpenCode yet.
 
-**On `master`, not published:** over stdio, an agent gives OpenCode a task in a new or an existing session with `delegate`, also read-only or with a chosen agent and model from `catalog`, waits with `wait` until
-the task and its background jobs have ended, looks at it with `result`, stops it with `cancel`, and finds it again with `sessions`. The user answers permission requests and questions in
-dialogs, lets the agent answer with `reply`, sets that nobody is asked, or limits every task. Tried with Claude Code 2.1.347 and OpenCode 2.6.7. Not tried yet: Codex, and `--interaction-mode auto` with a real model inside OpenCode. Both come before the first package with these tools.
+**On `master`, not published, over stdio:** an agent gives OpenCode a task with `delegate`, in a new or an existing session, also read-only, in a Git worktree of its own, with a chosen agent and model from `catalog`, or as one
+of your OpenCode commands. `wait` returns when the task and its background jobs have ended, `result` shows how far it is, `cancel` stops it, and `sessions` finds it again. You decide who answers
+OpenCode's permission requests and questions: you in a dialog, your agent with `reply`, or nobody. You can also limit every task, or name an OpenCode that runs in a container or on another machine.
+
+**Tried** with Claude Code 2.1.353, OpenCode 2.6.7 and a real model inside OpenCode. **Not tried yet:** Codex.
 
 ## Goal
 
@@ -25,15 +27,16 @@ dialogs, lets the agent answer with `reply`, sets that nobody is asked, or limit
 
 ## Next, in order
 
-1. **The tools for OpenCode.** They use the published OpenCode .NET SDK.
-   - `delegate` gives OpenCode a task, in a new or an existing session. It can work in a Git worktree of its own, or
-     read only.
-   - `wait` returns when the work is finished, background jobs included.
-   - `result` shows the answer, the changed files and the open questions.
-   - `cancel` stops a session with its subagents and jobs.
-   - `reply` answers a permission request or a question, if you allow the agent to do that.
-   - `sessions` and `catalog` list sessions, agents and models.
-2. **The first preview with these tools.** Before it, real models try the tool descriptions.
+1. **The same tools over HTTP.** Today HTTP has only `bootstrap_ping`. Stdio and HTTP will offer the same tools, dialogs and settings.
+2. **The tries in Codex,** as they were done in Claude Code.
+3. **The first preview with the tools.**
+
+Beside it: **one command for the development of this server.** `aspire start` brings an OpenCode of its own, this server and the MCP Inspector, connected to each other. It is not part of any package.
+
+## Open
+
+- **Older MCP clients over HTTP.** Over stdio they work. Over HTTP the server accepts only the protocol version `2026-07-28`.
+- **HTTP for other machines.** The server listens only on the machine on which it runs.
 
 ## Later
 
