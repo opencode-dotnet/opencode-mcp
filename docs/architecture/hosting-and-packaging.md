@@ -156,8 +156,8 @@ selected Core 2.5.0; no product reference or transitive pin changes that graph. 
 process keeps its own MCP dependency graph.
 
 ServiceDefaults keeps the standard Aspire behaviour: OpenTelemetry logs with formatted messages and
-scopes; ASP.NET Core, HTTP client, and runtime metrics; application, ASP.NET Core, and HTTP client
-traces that exclude the health endpoints; OTLP export when an endpoint is configured; a `self`
+scopes; ASP.NET Core, HTTP client, and runtime metrics; when `OTEL_EXPORTER_OTLP_ENDPOINT` is set, OTLP export and
+application, ASP.NET Core, and HTTP client traces that exclude the health endpoints (Aspire sets it for its resources, and OpenCode makes traces only with it too); a `self`
 liveness check; service discovery; and factory-created `HttpClient` instances with the standard
 resilience handler and service discovery. `/health` and `/alive` are mapped in Development only.
 The adaptation changes names, namespaces, central package management, and real Native AOT
