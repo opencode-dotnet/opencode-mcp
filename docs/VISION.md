@@ -11,7 +11,7 @@ part of the work: a short task with one answer, or a longer goal that OpenCode p
 
 ## What done means
 
-The eight approved [product tools](architecture/tool-surface.md) are in the published package, and
+The seven approved [product tools](architecture/tool-surface.md) are in the published package, and
 each has been used from a real MCP client.
 
 ## What it is not

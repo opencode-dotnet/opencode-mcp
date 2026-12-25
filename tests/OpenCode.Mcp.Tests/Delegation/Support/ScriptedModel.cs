@@ -8,7 +8,7 @@ namespace OpenCode.Mcp.Tests.Delegation.Support;
 
 /// <summary>
 /// A model provider on this machine that does what the prompt says, so the tests need no account and no network. Each line of the prompt is
-/// one step: <c>CALL tool {input}</c>, <c>HOLD</c> until the test releases it, or <c>HOLD word</c> only when the model has read the word since the prompt, <c>FAIL</c>, and <c>SAY text</c>.
+/// one step: <c>CALL tool {input}</c>, <c>HOLD</c> until the test releases it, or <c>HOLD word</c> only when the model has read the word since the prompt, <c>FAIL</c>, and <c>SAY text</c>. <c>;;</c> separates steps too, for a client with one line for the prompt.
 /// </summary>
 internal sealed class ScriptedModel : IAsyncDisposable
 {
@@ -71,7 +71,7 @@ internal sealed class ScriptedModel : IAsyncDisposable
         var messages = JsonNode.Parse(request)!["messages"]!.AsArray();
         var start = messages.ToList().FindLastIndex(static message => Text(message).Contains("SAY ", StringComparison.Ordinal) && (string?)message!["role"] == "user");
         // OpenCode also asks for a title, without a script.
-        var steps = start < 0 ? ["SAY title"] : Text(messages[start]).Split('\n');
+        var steps = start < 0 ? ["SAY title"] : Text(messages[start]).Split(["\n", ";;"], StringSplitOptions.None);
         // OpenCode asks with the whole goal in the question whether it is met, and wants no call then.
         var calls = steps.Where(step => step.StartsWith("CALL ", StringComparison.Ordinal) && !steps[0].Contains("the reviewer for", StringComparison.Ordinal)).ToArray();
         var done = messages.Skip(start + 1).Count(static message => (string?)message!["role"] == "tool");

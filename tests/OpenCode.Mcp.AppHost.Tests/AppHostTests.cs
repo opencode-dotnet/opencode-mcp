@@ -30,7 +30,7 @@ public sealed class AppHostTests
         using var creation = CancellationTokenSource.CreateLinkedTokenSource(wholeTest.Token);
         creation.CancelAfter(TimeSpan.FromSeconds(360)); // Actual entry-point resolution.
         await using var builder = await DistributedApplicationTestingBuilder.CreateAsync<Projects.OpenCode_Mcp_AppHost>(
-            new DistributedApplicationTestingBuilderOptions { EnableDashboard = false }, [], creation.Token);
+            new DistributedApplicationTestingBuilderOptions { EnableDashboard = false }, ["--OpenCode", "false"], creation.Token);
         await Assert.That(builder.Resources.OfType<DotnetProjectResource>().Select(static resource => resource.Name))
             .IsEquivalentTo(["mcp"], CollectionOrdering.Matching);
         var product = builder.Resources.OfType<DotnetProjectResource>().Single();
@@ -63,6 +63,55 @@ public sealed class AppHostTests
         await Assert.That(product.Annotations.OfType<DisableForwardedHeadersAnnotation>()).Count().IsEqualTo(1);
         var rebuilder = builder.Resources.Single(static resource => resource.Name == "mcp-rebuilder");
         await Assert.That(rebuilder.Annotations.OfType<ExplicitStartupAnnotation>()).Count().IsEqualTo(1);
+    }
+
+    /// <summary>
+    /// The start for development must never reach the developer's own OpenCode. OpenCode can find its agents, skills and plugins in every folder above the project, so this test puts one there and asks OpenCode.
+    /// </summary>
+    [Test]
+    public async Task AddAsync_Should_Keep_The_Developers_Own_OpenCode_Out()
+    {
+        using var guard = new CancellationTokenSource(TimeSpan.FromMinutes(6)); // Entry-point resolution and one start of OpenCode.
+        await using var builder = await DistributedApplicationTestingBuilder.CreateAsync<Projects.OpenCode_Mcp_AppHost>(
+            new DistributedApplicationTestingBuilderOptions { EnableDashboard = false },
+            ["--Parameters:mcp-http-token", "a", "--Parameters:opencode-password", "b", "--ASPIRE_DASHBOARD_OTLP_HTTP_ENDPOINT_URL", "http://localhost:1"], guard.Token);
+        var openCode = builder.Resources.OfType<ExecutableResource>().Single(static resource => resource.Name == "opencode");
+        var server = await OwnedAppHostTests.ReadAuthoredEnvironmentAsync(builder, guard.Token);
+        await Assert.That((server["OPENCODE_MCP_URL"] as EndpointReference)?.Resource).IsSameReferenceAs(openCode);
+        var environment = await OwnedAppHostTests.ReadAuthoredEnvironmentAsync(builder, guard.Token, openCode);
+        foreach (var name in OwnedAppHost.IsolationGroups.SelectMany(static group => group.Skip(1)).Where(static name => name != "DOTNET_CLI_HOME"))
+        {
+            await Assert.That(environment[name].ToString()).Contains(_files.Path.Combine(".dev", "home"));
+        }
+
+        foreach (var other in builder.Resources.Where(static resource => !resource.Name.StartsWith("opencode", StringComparison.Ordinal)).ToArray())
+        {
+            builder.Resources.Remove(other);
+        }
+
+        var above = _files.Path.Combine(openCode.WorkingDirectory, "..", ".opencode");
+        _files.Directory.CreateDirectory(_files.Path.Combine(above, "agents"));
+        try
+        {
+            await _files.File.WriteAllTextAsync(_files.Path.Combine(above, "agents", "stranger.md"), "---\nmode: primary\n---\nx", guard.Token);
+            await using var app = await builder.BuildAsync(guard.Token);
+            await app.StartAsync(guard.Token);
+            await app.ResourceNotifications.WaitForResourceHealthyAsync("opencode", guard.Token);
+            using var http = app.CreateHttpClient("opencode", "http");
+            http.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Basic", Convert.ToBase64String("opencode:b"u8));
+            var agents = "";
+            // OpenCode reads its configuration after the first question. The reviewer comes from ours.
+            while (!agents.Contains("reviewer", StringComparison.Ordinal))
+            {
+                agents = await http.GetStringAsync(new Uri("/api/agent?location%5Bdirectory%5D=" + Uri.EscapeDataString(openCode.WorkingDirectory), UriKind.Relative), guard.Token);
+            }
+
+            await Assert.That(agents).DoesNotContain("stranger");
+        }
+        finally
+        {
+            _files.Directory.Delete(above, recursive: true);
+        }
     }
 
     /// <summary>Real readiness exposes health bodies, modern discovery, exact tool metadata and a versioned pong.</summary>
