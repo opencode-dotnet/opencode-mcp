@@ -39,20 +39,25 @@ public sealed class McpHostFactory : IMcpHostFactory
             Args = [.. options.HostArguments],
             ContentRootPath = AppContext.BaseDirectory,
         });
-        var addresses = HttpEndpointPolicy.ResolveUrls(builder.Configuration);
+        var addresses = HttpEndpointPolicy.ResolveUrls(builder.Configuration, options.IsInContainer);
         builder.WebHost.UseUrls(string.Join(';', addresses.Select(static address => address.GetLeftPart(UriPartial.Authority))));
         builder.WebHost.ConfigureKestrel(kestrel => kestrel.Configure(builder.Configuration.GetSection("Kestrel"), reloadOnChange: false));
-        builder.Services.AddHostFiltering(static filter =>
+        builder.Services.AddHostFiltering(filter =>
         {
             filter.AllowedHosts = ["localhost", "127.0.0.1", "[::1]"];
+            if (options.PublicUrl is { } address)
+            {
+                filter.AllowedHosts.Add(address.IdnHost);
+            }
+
             filter.AllowEmptyHosts = false;
         });
         builder.Services.AddSingleton(services => new CallStates(token.CreateStateKey(options.OpenCode?.Password), services.GetRequiredService<TimeProvider>()));
         McpApp.Configure(builder, McpTransport.Http, _overrideServices, options.Interaction, options.SessionPolicy, options.OpenCode);
         var app = builder.Build();
-        app.Use(static (context, next) =>
+        app.Use((context, next) =>
         {
-            if (!HttpEndpointPolicy.IsAllowedOrigin(context.Request.Headers.TryGetValue("Origin", out var origin) ? origin.ToString() : null))
+            if (!HttpEndpointPolicy.IsAllowedOrigin(context.Request.Headers.TryGetValue("Origin", out var origin) ? origin.ToString() : null, options.PublicUrl))
             {
                 context.Response.StatusCode = StatusCodes.Status403Forbidden;
                 return Task.CompletedTask;

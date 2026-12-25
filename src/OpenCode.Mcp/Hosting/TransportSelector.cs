@@ -38,7 +38,13 @@ public static class TransportSelector
             _ => throw new ArgumentException(invalidPolicy, nameof(arguments)),
         };
         var url = Take(rest, OpenCodeAddressPolicy.UrlOption, $"Pass the address of an OpenCode server once using '{OpenCodeAddressPolicy.UrlOption} <url>'.");
-        return new LaunchOptions(transport, rest.AsReadOnly()) { Interaction = interaction, SessionPolicy = policy, NamedOpenCode = url };
+        var publicUrl = Take(rest, PublicAddressPolicy.UrlOption, $"Pass the address that clients use once using '{PublicAddressPolicy.UrlOption} <url>'.");
+        if (publicUrl is not null && transport == McpTransport.Stdio)
+        {
+            throw new ArgumentException($"'{PublicAddressPolicy.UrlOption}' needs '--transport http'.", nameof(arguments));
+        }
+
+        return new LaunchOptions(transport, rest.AsReadOnly()) { Interaction = interaction, SessionPolicy = policy, NamedOpenCode = url, NamedPublicAddress = publicUrl };
     }
 
     private static InteractionMode? TakeMode(List<string> arguments, string name)

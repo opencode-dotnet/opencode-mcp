@@ -7,7 +7,7 @@ namespace OpenCode.Mcp.Tests.Hosting;
 /// <summary>Checks the listening and browser-origin boundaries without starting a server.</summary>
 public sealed class HttpEndpointPolicyTests
 {
-    private const string InvalidUrl = "HTTP URLs must use HTTP and a loopback host, without user information, a path, query or fragment.";
+    private const string InvalidUrl = "HTTP URLs must use HTTP and a loopback host, without user information, a path, query or fragment. In a container, 'http://0.0.0.0:<port>' works too.";
     private const string DynamicLoopbackUrl = "http://127.0.0.1:0";
 
     /// <summary>An absent URL selects a dynamic numeric loopback listener.</summary>
@@ -55,6 +55,24 @@ public sealed class HttpEndpointPolicyTests
     [Arguments("http://localhost.example.com:80")]
     [Arguments("http://127.0.0.1:0;http://0.0.0.0:0")]
     public async Task ResolveUrls_Should_Reject_Urls_When_Host_Is_Not_Loopback(string configuredValue) => await RejectUrl(configuredValue);
+
+    /// <summary>A container cannot be reached from outside when the server listens only on its loopback address. So every address is allowed there, and the token must be long. No other address is.</summary>
+    [Test]
+    [Arguments("http://0.0.0.0:8080", true)]
+    [Arguments("http://[::]:8080", false)]
+    [Arguments("http://192.0.2.1:80", false)]
+    [Arguments("http://example.com:80", false)]
+    public async Task ResolveUrls_Should_Accept_Every_Address_Only_In_A_Container(string configuredValue, bool isAccepted)
+    {
+        var configuration = Configuration(configuredValue);
+        if (isAccepted)
+        {
+            await Assert.That(HttpEndpointPolicy.ResolveUrls(configuration, isInContainer: true).Single()).IsEqualTo(new Uri(configuredValue));
+            return;
+        }
+
+        await Assert.That(() => HttpEndpointPolicy.ResolveUrls(configuration, isInContainer: true)).ThrowsExactly<InvalidOperationException>().WithMessage(InvalidUrl, StringComparison.Ordinal);
+    }
 
     /// <summary>Listeners use HTTP only, not TLS or another URI scheme.</summary>
     [Test]

@@ -12,16 +12,24 @@ internal static class HttpAuthorizationPolicy
         "HTTP needs a token. Set " + TokenVariable + "=<token> for the server, and let the client send 'Authorization: Bearer <token>'.";
     private const string InvalidToken = TokenVariable + " may have letters, digits and '-._~+/', and '=' at its end.";
     private const string BearerPrefix = "Bearer ";
+    private const int ShortestOpenToken = 32;
     private static readonly SearchValues<char> TokenCharacters =
         SearchValues.Create("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~+/");
 
     /// <summary>Accepts a token that a Bearer header can carry; a refusal never repeats the value.</summary>
-    /// <exception cref="InvalidOperationException">The token is missing or a header cannot carry it.</exception>
-    internal static HttpBearerToken ResolveToken(string? value)
+    /// <param name="value">The token.</param>
+    /// <param name="isOpen">Whether others than this machine can reach the server and try tokens.</param>
+    /// <exception cref="InvalidOperationException">The token is missing, a header cannot carry it, or others could guess it.</exception>
+    internal static HttpBearerToken ResolveToken(string? value, bool isOpen = false)
     {
         if (string.IsNullOrEmpty(value))
         {
             throw new InvalidOperationException(MissingToken);
+        }
+
+        if (isOpen && value.Length < ShortestOpenToken)
+        {
+            throw new InvalidOperationException($"{TokenVariable} needs at least {ShortestOpenToken} characters when other machines can reach the server, because they can try to guess it. Make one, for example with 'openssl rand -hex 32'.");
         }
 
         return IsBearerToken(value) ? new HttpBearerToken(value) : throw new InvalidOperationException(InvalidToken);

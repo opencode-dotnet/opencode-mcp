@@ -40,7 +40,7 @@ public sealed class HttpTransportTests
         {
             await using var host = (WebApplication)new McpHostFactory().Create(HttpOptions(HostArguments(arguments: ["--urls", "http://0.0.0.0:0"])));
         }).ThrowsExactly<InvalidOperationException>().WithMessage(
-            "HTTP URLs must use HTTP and a loopback host, without user information, a path, query or fragment.", StringComparison.Ordinal);
+            "HTTP URLs must use HTTP and a loopback host, without user information, a path, query or fragment. In a container, 'http://0.0.0.0:<port>' works too.", StringComparison.Ordinal);
 
     /// <summary>Kestrel endpoint configuration cannot bypass the factory's listener policy.</summary>
     [Test]

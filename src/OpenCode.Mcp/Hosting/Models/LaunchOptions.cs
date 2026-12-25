@@ -17,6 +17,15 @@ public sealed record LaunchOptions(McpTransport Transport, IReadOnlyList<string>
     /// <summary>Gets the OpenCode that the user has named. Without one the server finds or starts one.</summary>
     public OpenCodeAddress? OpenCode { get; init; }
 
+    /// <summary>Gets the value of `--public-url`, or null.</summary>
+    public string? NamedPublicAddress { get; init; }
+
+    /// <summary>Gets the address for clients on other machines, or null.</summary>
+    public Uri? PublicUrl { get; init; }
+
+    /// <summary>Gets whether the server runs in a container. Only the environment says it, because an argument could pretend it.</summary>
+    public bool IsInContainer { get; init; }
+
     /// <summary>Gets the validated credential for the local HTTP host.</summary>
     public HttpBearerToken? HttpToken { get; init; }
 }
