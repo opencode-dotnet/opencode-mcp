@@ -12,7 +12,7 @@ answer. A longer task returns `running` after a minute, and the agent goes on wi
 - **OpenCode works with your OpenCode permissions, not with those of your agent.** Where OpenCode would ask you, your agent's client shows a
   dialog: allow it once, always, or not. Nothing is allowed without your answer. A client that cannot show dialogs, and
   `claude -p`, refuse, and the report names it. In a session that you have started yourself they refuse nothing; you answer there.
-- **"Only look, change nothing"** makes a session in which OpenCode can read and search and nothing else: no edits, no shell, no
+- **"Only look, change nothing"** makes a session in which OpenCode can read, list and search files and ask you questions, and nothing else: no edits, no shell, no
   subagents. Two limits: it can read secrets in the project, and
   OpenCode starts the plugins and MCP servers of the project as always.
 - **A file that you have forbidden OpenCode to read is not secret yet.** The tool `read` refuses it, also in a session that only looks. But the search, `grep`, shows the lines of such a file,
