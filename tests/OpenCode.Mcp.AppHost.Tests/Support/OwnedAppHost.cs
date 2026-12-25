@@ -50,6 +50,8 @@ internal sealed class OwnedAppHost : IAsyncDisposable
             builder.CreateResourceBuilder(build).WithArgs(static context =>
             {
                 context.Args.Clear();
+                // On Windows, Aspire adds a property for MSBuild, which `dotnet --version` refuses.
+                context.Args.Add("msbuild");
                 context.Args.Add("--version");
             });
         }
