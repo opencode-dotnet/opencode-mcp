@@ -30,6 +30,10 @@ public static class McpApp
         _ => $" Permission requests: {Describe(interaction.Permissions)} Questions: {Describe(interaction.Questions)}",
     };
 
+    /// <summary>The calling agent knows a project by its path on the user's machine, and an OpenCode in a container by another one.</summary>
+    private static string Describe(OpenCodeAddress? openCode) => openCode?.Projects is { } folder
+        ? $" OpenCode runs in a container. The folder `{folder}` of the user's machine is `/projects` there. In every `directory` and in every path that you write into a task, put `/projects` in its place. In every path that comes from OpenCode, put the folder back." : "";
+
     private static string Describe(InteractionMode mode) => mode switch
     {
         InteractionMode.Auto => "nobody is asked.",
@@ -78,7 +82,7 @@ public static class McpApp
         var mcp = builder.Services.AddMcpServer(options =>
         {
             options.ServerInfo = new Implementation { Name = identity.Name, Version = identity.Version };
-            options.ServerInstructions = Instructions + Describe(interaction);
+            options.ServerInstructions = Instructions + Describe(interaction) + Describe(openCode);
             // Without a version, the MCP C# SDK also answers clients that start with the older handshake.
         }).WithTools<BootstrapTools>().WithTools<DelegationTools>(DelegationJson.CreateToolOptions());
         if (!interaction.Has(InteractionMode.Orchestrator) && !interaction.Has(InteractionMode.AskUserOrOrchestrator))

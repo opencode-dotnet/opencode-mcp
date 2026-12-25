@@ -31,6 +31,7 @@
 - When the client stops waiting before `delegate` answers, the same call within ten minutes returns the session that was started, as long as this server runs. Only `wait_seconds` may differ. Over HTTP the first repeated call starts nothing and names that session, because another window can have the same task.
 - Over HTTP the server keeps nothing between two requests. A waiting call goes on after a restart, or at another copy of the server with the same token and the same OpenCode.
 - `delegate` runs your own OpenCode commands with `command`. With `goal` OpenCode goes on until it finds the goal met or pauses it. `catalog` lists the commands.
+- `--public-url` or `OPENCODE_MCP_PUBLIC_URL` opens the HTTP server for clients on other machines, behind a program that ends the encryption. It takes only an `https://` address, and the token then needs at least 32 characters.
 - `--opencode-url` or `OPENCODE_MCP_URL` names the OpenCode to use, for example in a container or on another machine. Its password goes into `OPENCODE_MCP_PASSWORD`.
 - With `isolation: "worktree"` a task works in a Git worktree of its own, so that several tasks can work in one repository at the same time.
 - The report has the changed files, the cost with the subagents, and the rest of a long answer. `result` goes back to earlier turns.

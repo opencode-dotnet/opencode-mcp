@@ -9,6 +9,7 @@ internal static class OpenCodeAddressPolicy
     internal const string UrlOption = "--opencode-url";
     internal const string UrlVariable = "OPENCODE_MCP_URL";
     internal const string PasswordVariable = "OPENCODE_MCP_PASSWORD";
+    internal const string ProjectsVariable = "OPENCODE_MCP_PROJECTS";
 
     /// <summary>Returns null when the user has named none.</summary>
     /// <param name="url">The value of the option, which wins over the variable.</param>
@@ -29,7 +30,7 @@ internal static class OpenCodeAddressPolicy
             (_, "") => throw new InvalidOperationException($"{PasswordVariable} is empty. Set the password of the OpenCode server, or remove the variable."),
             (null, not null) => throw new InvalidOperationException($"{PasswordVariable} belongs to an address. Set {UrlOption} or {UrlVariable} too, or remove the variable."),
             (null, _) => null,
-            _ => new OpenCodeAddress(address, password),
+            _ => new OpenCodeAddress(address, password) { Projects = environment(ProjectsVariable) is { Length: > 0 } projects ? projects : null },
         };
     }
 

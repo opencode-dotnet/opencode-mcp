@@ -76,7 +76,7 @@ awaiting asynchronous disposal where supported; the launcher returns zero after 
 
 ## Local HTTP exposure
 
-The HTTP mode is a local development and integration endpoint. It is never a public service.
+The HTTP mode is for the machine on which it runs. Other machines should reach it only through a program in front that ends the encryption, when the user has named the public address.
 
 - **Loopback only.** The endpoint policy (`HttpEndpointPolicy`, a stateless static class) resolves
   the listening URL before Kestrel starts. The default is `http://127.0.0.1:0`, a dynamic loopback
@@ -86,8 +86,11 @@ The HTTP mode is a local development and integration endpoint. It is never a pub
   malformed URL is refused. A `Kestrel:Endpoints` section with a value or descendants is refused
   before URL resolution, even when its endpoints are loopback. The boundary is enforced at startup;
   the factory configures Kestrel endpoint configuration with `reloadOnChange: false`.
+  **In a container** `http://0.0.0.0:<port>` is accepted too, because a server that listens only on the loopback address of its container cannot be reached from outside. The token must be long there: other containers on the same network, and with Docker's `--network host` every machine that reaches this one, can try to guess it. The server cannot see for whom the port is published, and it does not encrypt. So the guide publishes it for the own machine only. `DOTNET_RUNNING_IN_CONTAINER`, which every .NET image sets, says that it is one.
+  OpenCode then has other paths than the client. `OPENCODE_MCP_PROJECTS` names the folder of the user's machine that is `/projects` there, and the server tells the calling agent to translate.
+- **Public address** (`PublicAddressPolicy`). `--public-url` or `OPENCODE_MCP_PUBLIC_URL` names it, only with `https://` and without a path. Its host and its origin are accepted beside the local ones, and a line on standard error says that the server is open and what its token allows. With it, and always in a container, the token needs at least 32 characters.
 - **Host filtering.** Requests are accepted only for the hosts `localhost`, `127.0.0.1`, and
-  `[::1]`. The slim host's Host-filtering startup filter applies that allow-list, with
+  `[::1]`, and for that of the public address. The slim host's Host-filtering startup filter applies that allow-list, with
   `AllowEmptyHosts=false`; an untrusted or absent Host receives HTTP 400.
 - **Origin-header validation.** The MCP transport specification requires a Streamable HTTP server
   to validate the `Origin` header; host filtering and the absence of a permissive CORS policy do
@@ -96,7 +99,7 @@ The HTTP mode is a local development and integration endpoint. It is never a pub
   the MCP C# SDK's handler nor ASP.NET Core Host filtering supplies this Origin check. The pure
   `HttpEndpointPolicy.IsAllowedOrigin` decision accepts missing Origin for non-browser clients.
   A present Origin must be an absolute HTTP/HTTPS origin with exactly `localhost`, `127.0.0.1`, or
-  `[::1]` as host, at any valid port; it need not share the listener's port or scheme. Empty, opaque
+  `[::1]` as host, at any valid port, or exactly the public address; a local one need not share the listener's port or scheme. Empty, opaque
   `null`, list-valued, wildcard, remote, deceptive-suffix, malformed, credential-bearing, and
   non-origin URI values are refused with an empty HTTP 403. The check covers every request,
   including MCP path variants and the Development health endpoints.

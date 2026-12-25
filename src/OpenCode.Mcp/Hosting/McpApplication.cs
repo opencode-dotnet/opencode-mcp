@@ -43,7 +43,14 @@ public sealed class McpApplication
             options = options with { OpenCode = OpenCodeAddressPolicy.Resolve(options.NamedOpenCode, _environment) };
             if (options.Transport == McpTransport.Http)
             {
-                options = options with { HttpToken = HttpAuthorizationPolicy.ResolveToken(_environment(HttpAuthorizationPolicy.TokenVariable)) };
+                var publicUrl = PublicAddressPolicy.Resolve(options.NamedPublicAddress, _environment);
+                var isInContainer = _environment(PublicAddressPolicy.ContainerVariable) == "true";
+                options = options with
+                {
+                    PublicUrl = publicUrl,
+                    IsInContainer = isInContainer,
+                    HttpToken = HttpAuthorizationPolicy.ResolveToken(_environment(HttpAuthorizationPolicy.TokenVariable), isOpen: isInContainer || publicUrl is not null),
+                };
             }
         }
         catch (Exception error) when (error is ArgumentException or InvalidOperationException)
@@ -52,7 +59,13 @@ public sealed class McpApplication
             return 2;
         }
 
-        await _factory.Create(options).RunAsync(cancellationToken).ConfigureAwait(false);
+        var host = _factory.Create(options);
+        if (options.PublicUrl is { } address)
+        {
+            await _errors.WriteLineAsync(PublicAddressPolicy.Describe(address, options).AsMemory(), cancellationToken).ConfigureAwait(false);
+        }
+
+        await host.RunAsync(cancellationToken).ConfigureAwait(false);
         return 0;
     }
 }

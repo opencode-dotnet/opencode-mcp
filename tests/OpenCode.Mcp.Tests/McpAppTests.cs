@@ -67,6 +67,21 @@ public sealed class McpAppTests
         await Assert.That(options.ProtocolVersion).IsNull();
     }
 
+    /// <summary>An agent that names a project by its path on the user's machine would only get `[directory_not_found]` from an OpenCode in a container.</summary>
+    [Test]
+    [Arguments(@"C:\Users\you\src", true)]
+    [Arguments(null, false)]
+    public async Task Configure_Should_Say_Where_The_Projects_Are_In_A_Container(string? projects, bool isSaid)
+    {
+        var builder = new McpHostBuilder().Build();
+        var openCode = OpenCodeAddressPolicy.Resolve("http://127.0.0.1:4096", name => name == "OPENCODE_MCP_PROJECTS" ? projects : null);
+        McpApp.Configure(builder, McpTransport.Http, openCode: openCode);
+        using var services = builder.Services.BuildServiceProvider();
+
+        var said = services.GetRequiredService<IOptions<McpServerOptions>>().Value.ServerInstructions;
+        await Assert.That(said!.Contains($"`{projects}` of the user's machine is `/projects` there", StringComparison.Ordinal)).IsEqualTo(isSaid);
+    }
+
     /// <summary>Both transports offer the same tools, and the connectivity probe has its safety metadata.</summary>
     [Test]
     [Arguments(McpTransport.Stdio, InteractionMode.AskUser, new[] { "bootstrap_ping", "cancel", "catalog", "delegate", "result", "sessions", "wait" })]
