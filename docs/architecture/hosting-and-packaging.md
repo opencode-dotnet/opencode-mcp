@@ -41,7 +41,7 @@ The product uses `Microsoft.NET.Sdk.Web` with explicit `OutputType=Exe` and is t
 packable project.
 The Web SDK supplies `Microsoft.AspNetCore.App` implicitly. Its top-level entry point delegates to
 the launcher; HTTP uses a slim web builder and stdio a generic builder
-(`server-and-transports.md`). The [README's source-launch commands](../../README.md#run-from-source)
+(`server-and-transports.md`). The [source-launch commands](../../.github/CONTRIBUTING.md#run-from-source)
 run a managed development build that needs .NET and establishes no native, package, or installation
 claim.
 

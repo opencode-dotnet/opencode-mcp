@@ -17,7 +17,7 @@ maintenance.
 | Decision rationale | `docs/adr/` | Accepted decision context, trade-offs, consequences, and reversal triggers |
 | Domain vocabulary | `GLOSSARY.md` | Current terms and explicitly avoided synonyms |
 | Operational state | `docs/ROADMAP.md` | What is done, next, open, and known to be incomplete; shrinks as work lands |
-| Consumer documentation | `README.md`, `CHANGELOG.md` | How to use the MCP server, complete on its own (Consumer documentation, below) |
+| Consumer documentation | `README.md`, `docs/install.md`, `docs/usage.md`, `CHANGELOG.md` | How to use the MCP server, complete on its own (Consumer documentation, below) |
 
 Plans, dated research, and session operations live outside this repository. Verification evidence
 belongs in pull requests, not in documents. Canonical documentation is complete without task
@@ -80,9 +80,10 @@ ships or a newer handoff supersedes them.
 
 ## Consumer documentation
 
-`README.md` and `CHANGELOG.md` speak to people who run the MCP server and connect MCP clients to it.
+`README.md`, `docs/install.md`, `docs/usage.md` and `CHANGELOG.md` speak to people who run the MCP server and connect MCP clients to it.
 
-- A change that alters what a consumer sees updates the README section that describes it, in the
+- The README is the first minute: what the server does, one way to try it, and what one then sees. It stays below about 90 lines. Everything else for consumers is in the two guides.
+- A change that alters what a consumer sees updates the page that describes it, in the
   same pull request.
 - From the first package on, `CHANGELOG.md` gets an entry under `[Unreleased]` for every
   user-facing change, in the same pull request. A released section is the delta from the previous
