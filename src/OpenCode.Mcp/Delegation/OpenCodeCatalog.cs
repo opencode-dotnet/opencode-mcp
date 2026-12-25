@@ -16,6 +16,9 @@ internal sealed class OpenCodeCatalog(OpenCodeClient client, string directory, T
     /// <summary>OpenCode's own client waits as long for a directory that is loading.</summary>
     private static readonly TimeSpan LoadLimit = TimeSpan.FromSeconds(5);
 
+    /// <summary>A task is refused when the names or the rules that it needs are not there yet, so it is worth waiting longer.</summary>
+    private static readonly TimeSpan TaskLimit = TimeSpan.FromSeconds(20);
+
     private readonly LocationSelector _location = new() { Directory = directory };
 
     /// <summary>Reads the overview of a directory, or the models that a query finds.</summary>
@@ -48,7 +51,7 @@ internal sealed class OpenCodeCatalog(OpenCodeClient client, string directory, T
             return (null, null);
         }
 
-        var hint = await WaitUntilLoadedAsync(cancellationToken).ConfigureAwait(false) ? "" : " " + StillLoading;
+        var hint = await WaitUntilLoadedAsync(cancellationToken, TaskLimit).ConfigureAwait(false) ? "" : " " + StillLoading;
         AgentInfo? found = null;
         if (needsAgent && hint.Length > 0)
         {
@@ -88,13 +91,15 @@ internal sealed class OpenCodeCatalog(OpenCodeClient client, string directory, T
     private static string Name(ModelInfo model) => $"{model.ProviderId}/{model.Id}";
 
     /// <summary>A directory that OpenCode opens for the first time lists only some of its agents and models until its plugins are active, and no plugin before that.</summary>
+    /// <param name="cancellationToken">Stops the waiting.</param>
+    /// <param name="limit">How long to wait, or null for as long as OpenCode's own client does.</param>
     /// <returns>False when the time was up before.</returns>
-    public async Task<bool> WaitUntilLoadedAsync(CancellationToken cancellationToken)
+    public async Task<bool> WaitUntilLoadedAsync(CancellationToken cancellationToken, TimeSpan? limit = null)
     {
         var start = time.GetTimestamp();
         while ((await client.Plugins.ListPluginsAsync(new PluginListRequest { Location = _location }, cancellationToken: cancellationToken).ConfigureAwait(false)).Plugins.Count == 0)
         {
-            if (time.GetElapsedTime(start) >= LoadLimit)
+            if (time.GetElapsedTime(start) >= (limit ?? LoadLimit))
             {
                 return false;
             }
