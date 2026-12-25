@@ -15,7 +15,7 @@ dotnet build src/OpenCode.Mcp -c Release
 claude mcp add --scope user opencode -- dotnet "$PWD/src/OpenCode.Mcp/bin/Release/net10.0/OpenCode.Mcp.dll" --transport stdio
 ```
 
-Go on with step 3 in the [README](../README.md#try-it-with-claude-code). Keep the folder, because Claude Code starts the server from it. For another client, the command is `dotnet`, and the arguments are the same.
+Go on with [your first task](../README.md#-your-first-task) in the README. Keep the folder, because Claude Code starts the server from it. For another client, the command is `dotnet`, and the arguments are the same.
 
 ### A native executable
 

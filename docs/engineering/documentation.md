@@ -82,7 +82,7 @@ ships or a newer handoff supersedes them.
 
 `README.md`, `docs/install.md`, `docs/usage.md` and `CHANGELOG.md` speak to people who run the MCP server and connect MCP clients to it.
 
-- The README is the first minute: what the server does, one way to try it, and what one then sees. It stays below about 90 lines. Everything else for consumers is in the two guides.
+- The README is the first minute: what the server does, one way to try it, and what one then sees. It also names everything that the server can do, what to know before real use, and its limits, each with a link to its heading in a guide. The details are in the two guides.
 - A change that alters what a consumer sees updates the page that describes it, in the
   same pull request.
 - From the first package on, `CHANGELOG.md` gets an entry under `[Unreleased]` for every
