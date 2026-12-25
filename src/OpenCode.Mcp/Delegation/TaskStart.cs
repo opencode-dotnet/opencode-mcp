@@ -62,47 +62,71 @@ internal sealed partial class TaskStart(OpenCodeClient client, SessionPolicy pol
     }
 
     /// <summary>Creates a session and returns its ID.</summary>
-    public async Task<string> CreateAsync(string? directory, string? agent, string? model, bool readOnly, CancellationToken cancellationToken)
+    public async Task<string> CreateAsync(string? directory, string? agent, string? model, bool readOnly, string? isolation, CancellationToken cancellationToken)
     {
         CheckDirectory(directory ?? throw new McpException("[invalid_arguments] Pass `directory` for a new session, or `session_id` for a follow-up."));
 
         readOnly |= policy == SessionPolicy.ReadOnly;
-        var hasRules = readOnly || policy == SessionPolicy.Cautious;
-        var (agentInfo, modelRef) = await new OpenCodeCatalog(client, directory, time).FindAsync(agent, model, needsAgent: hasRules, cancellationToken).ConfigureAwait(false);
-        var created = await client.Sessions.CreateSessionAsync(new SessionCreateRequest
+        if (isolation is not (null or "worktree") || (isolation is not null && readOnly))
         {
-            Location = new LocationPublicRef { Directory = directory },
-            Metadata = new(mark),
-            Agent = agentInfo is null ? default : new(agentInfo.Id),
-            Model = modelRef is null ? default : new(modelRef),
-            Permissions = hasRules && agentInfo is not null ? new(CreateRules(agentInfo, readOnly, directory)) : default,
-        }, cancellationToken: cancellationToken).ConfigureAwait(false);
-        return created.Session.Id;
+            throw new McpException("[invalid_arguments] `isolation` is `worktree` or left out. A session that only looks needs none, so leave it out there.");
+        }
+
+        var needsRules = readOnly || policy == SessionPolicy.Cautious || isolation is not null;
+        var (agentInfo, modelRef) = await new OpenCodeCatalog(client, directory, time).FindAsync(agent, model, needsRules, cancellationToken).ConfigureAwait(false);
+        await NameOthersAsync(directory, isolation, cancellationToken).ConfigureAwait(false);
+        var worktree = isolation is null ? null : await TaskWorktree.CreateAsync(client, policy, directory, cancellationToken).ConfigureAwait(false);
+        try
+        {
+            // What is only in the uncommitted configuration is not there.
+            var old = worktree is null ? [] : await CheckWorktreeAsync(agentInfo!.Id, model, worktree.Directory, worktree.Home, cancellationToken).ConfigureAwait(false);
+            var created = await client.Sessions.CreateSessionAsync(new SessionCreateRequest
+            {
+                Location = new LocationPublicRef { Directory = worktree?.Directory ?? directory },
+                Metadata = new(worktree is null ? mark : TaskWorktree.AddHome(mark, worktree.Home)),
+                Agent = agentInfo is null ? default : new(agentInfo.Id),
+                Model = modelRef is null ? default : new(modelRef),
+                Permissions = needsRules && agentInfo is not null ? new(CreateRules(agentInfo, readOnly, policy == SessionPolicy.Cautious, old, worktree?.Home ?? directory)) : default,
+            }, cancellationToken: cancellationToken).ConfigureAwait(false);
+            return created.Session.Id;
+        }
+        catch (Exception failure) when (worktree is not null)
+        {
+            try
+            {
+                await worktree.RemoveAsync().ConfigureAwait(false);
+            }
+            catch (OpenCodeException left)
+            {
+                throw new McpException($"{failure.Message} The worktree in '{worktree.Directory}' is left, because OpenCode could not remove it: {left.Message}", failure);
+            }
+
+            throw failure is OpenCodeApiException { Error: LocationNotFoundError } ? new McpException($"[no_worktree] The last commit has no files in '{directory}', so a worktree would not have it. Ask the user whether to commit them.", failure) : failure;
+        }
+    }
+
+    /// <summary>Two tasks can get in each other's way in one directory. Only the calling model knows whether they do.</summary>
+    private async Task NameOthersAsync(string directory, string? isolation, CancellationToken cancellationToken)
+    {
+        if (isolation is null && (await client.Sessions.GetActiveAsync(cancellationToken: cancellationToken).ConfigureAwait(false)).Active is { Count: > 0 } active)
+        {
+            var newest = await client.Sessions.ListSessionsAsync(new SessionListRequest { ParentId = SessionParentFilter.RootOnly, Limit = 50 }, cancellationToken: cancellationToken).ConfigureAwait(false);
+            foreach (var other in newest.Sessions.Where(other => active.ContainsKey(other.Id) && IsOurs(other) && !IsReadOnly(other) && IsSamePath(other.Location.Directory, directory)))
+            {
+                notes.Add($"The session {other.Id} works in this directory too. When both can change the same files, start the next one with `isolation`, or let one wait.");
+            }
+        }
     }
 
     /// <summary>Checks that a follow-up asks for nothing that only a new session can have, changes the agent and the model from now on, and returns its ID.</summary>
-    public async Task<string> ContinueAsync(string sessionId, string? directory, string? agent, string? model, bool readOnly, bool restarts, CancellationToken cancellationToken)
+    public async Task<string> ContinueAsync(string sessionId, string? directory, string? agent, string? model, bool readOnly, string? isolation, bool restarts, CancellationToken cancellationToken)
     {
         var session = client.Sessions.GetSessionClient(sessionId);
         var info = (await session.GetAsync(cancellationToken: cancellationToken).ConfigureAwait(false)).Session;
-        // Models often repeat what is true already.
-        if (directory is not null && !IsSamePath(directory, info.Location.Directory))
-        {
-            throw new McpException($"[invalid_arguments] The session works in '{info.Location.Directory}'. Leave `directory` out, or leave `session_id` out for a new session.");
-        }
-
-        if (readOnly && !IsReadOnly(info))
-        {
-            throw new McpException("[invalid_arguments] This session can change files, and `read_only` works only for a new one. Leave `session_id` out.");
-        }
-
-        var hasRules = HasRules(info);
-        if (!HasPolicy(info, policy))
-        {
-            throw new McpException("[policy_not_applicable] This session does not have the policy that the user has set for this server. For a new session leave `session_id` out and pass `directory`, or tell the user to go on in OpenCode.");
-        }
-
-        var (agentInfo, modelRef) = await new OpenCodeCatalog(client, info.Location.Directory, time).FindAsync(agent ?? (hasRules ? info.Agent : null), model, needsAgent: hasRules, cancellationToken).ConfigureAwait(false);
+        CheckFollowUp(info, directory, readOnly, isolation);
+        var home = TaskWorktree.GetHome(info);
+        var hasRules = HasRules(info) || TaskWorktree.IsIsolated(info);
+        var (agentInfo, modelRef) = await new OpenCodeCatalog(client, home, time).FindAsync(agent ?? (hasRules ? info.Agent : null), model, needsAgent: hasRules, cancellationToken).ConfigureAwait(false);
         var changesAgent = agentInfo is not null && agentInfo.Id != info.Agent;
         var changesModel = modelRef is not null && modelRef != info.Model;
         if (changesAgent && IsReadOnly(info))
@@ -112,7 +136,8 @@ internal sealed partial class TaskStart(OpenCodeClient client, SessionPolicy pol
 
         // The rules of the session overrule those of the agent, so they must hold what the user has forbidden since then, and what a new agent forbids.
         // OpenCode reads them at each request, also in the middle of a turn.
-        var rules = hasRules ? CreateRules(agentInfo!, IsReadOnly(info), info.Location.Directory) : null;
+        var old = TaskWorktree.IsIsolated(info) ? await CheckWorktreeAsync(agentInfo!.Id, model: null, info.Location.Directory, home, cancellationToken).ConfigureAwait(false) : [];
+        var rules = hasRules ? CreateRules(agentInfo!, IsReadOnly(info), HasRules(info), old, home) : null;
         var changesRules = rules is not null && !rules.SequenceEqual(info.Permissions!);
         if ((changesAgent || changesModel || changesRules) && await IsBusyAsync(session, sessionId, restarts, cancellationToken).ConfigureAwait(false))
         {
@@ -143,19 +168,57 @@ internal sealed partial class TaskStart(OpenCodeClient client, SessionPolicy pol
         return sessionId;
     }
 
+    /// <summary>Refuses a worktree in which the agent, the model or a denial of the user's directory is missing, and returns the denials for the old place.</summary>
+    private async Task<PermissionRule[]> CheckWorktreeAsync(string agent, string? model, string directory, string home, CancellationToken cancellationToken)
+    {
+        await new OpenCodeCatalog(client, directory, time).FindAsync(agent, model, needsAgent: true, cancellationToken).ConfigureAwait(false);
+        return await TaskWorktree.CheckAsync(client, time, directory, home, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>Refuses what only a new session can have, and a session without the policy of the user.</summary>
+    private void CheckFollowUp(SessionInfo info, string? directory, bool readOnly, string? isolation)
+    {
+        if (isolation is not null && !TaskWorktree.IsIsolated(info))
+        {
+            throw new McpException("[invalid_arguments] A session cannot move into a worktree. For a new session leave `session_id` out, and pass `directory` and `isolation`.");
+        }
+
+        // Models often repeat what is true already.
+        if (directory is not null && !IsSamePath(directory, info.Location.Directory) && !IsSamePath(directory, TaskWorktree.GetHome(info)))
+        {
+            throw new McpException($"[invalid_arguments] The session works in '{info.Location.Directory}'. Leave `directory` out, or leave `session_id` out for a new session.");
+        }
+
+        if (readOnly && !IsReadOnly(info))
+        {
+            throw new McpException("[invalid_arguments] This session can change files, and `read_only` works only for a new one. Leave `session_id` out.");
+        }
+
+        if (!HasPolicy(info, policy))
+        {
+            throw new McpException("[policy_not_applicable] This session does not have the policy that the user has set for this server. For a new session leave `session_id` out and pass `directory`, or tell the user to go on in OpenCode.");
+        }
+    }
+
     /// <summary>
     /// OpenCode applies the rules of a session after those of the agent, and the last match wins. So what the agent's rules say about the same actions is said again: they
     /// contain what the user has forbidden. In a cautious session what they allow is asked.
     /// </summary>
-    private static PermissionRule[] CreateRules(AgentInfo agent, bool isReadOnly, string directory) => isReadOnly
-        ? [DenyAll, .. ForAll(PermissionEffect.Allow, Looking), .. Repeat(agent, Looking, directory)]
-        : [.. Cautious, .. Repeat(agent, Changing, directory).Select(static rule => rule.Effect == PermissionEffect.Allow ? rule with { Effect = PermissionEffect.Ask } : rule)];
+    private static PermissionRule[] CreateRules(AgentInfo agent, bool isReadOnly, bool isCautious, PermissionRule[] old, string directory) =>
+        (isReadOnly, isCautious) switch
+        {
+            (true, _) => [DenyAll, .. ForAll(PermissionEffect.Allow, Looking), .. Repeat(agent.Permissions, Looking, directory)],
+            (_, true) => [.. Cautious, .. Repeat(agent.Permissions, Changing, directory).Select(static rule => rule.Effect == PermissionEffect.Allow ? rule with { Effect = PermissionEffect.Ask } : rule), .. old],
+            _ => old,
+        };
 
-    private static IEnumerable<PermissionRule> ForAll(PermissionEffect effect, params string[] actions) =>
+    /// <summary>Makes one rule for each action, whatever it is about.</summary>
+    public static IEnumerable<PermissionRule> ForAll(PermissionEffect effect, params string[] actions) =>
         actions.Select(action => new PermissionRule { Action = action, Resource = "*", Effect = effect });
 
-    private static IEnumerable<PermissionRule> Repeat(AgentInfo agent, string[] actions, string directory) =>
-        agent.Permissions.SelectMany(rule => actions.Where(action => IsAbout(rule, action, directory)).Select(action => rule with { Action = action }));
+    /// <summary>Says again what the rules say about some actions, each action by its own name.</summary>
+    public static IEnumerable<PermissionRule> Repeat(IReadOnlyList<PermissionRule> rules, string[] actions, string directory) =>
+        rules.SelectMany(rule => actions.Where(action => IsAbout(rule, action, directory)).Select(action => rule with { Action = action }));
 
     /// <summary>Says whether `delegate` has started a session with rules of its own, for a cautious one or for one that only looks.</summary>
     private static bool HasRules(SessionInfo session) => IsOurs(session) && (IsReadOnly(session) || session.Permissions?.Take(Cautious.Length).SequenceEqual(Cautious) is true);

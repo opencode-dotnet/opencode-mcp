@@ -38,12 +38,13 @@ internal sealed class DelegationTools(OpenCodeConnection connection, ProductIden
         [Description("Only when the user names an OpenCode agent. `catalog` lists them.")] string? agent = null,
         [Description("Only when the user names a model. Copy it from `catalog`: `provider/model` or `provider/model#variant`.")] string? model = null,
         [AIParameterName("read_only"), Description("OpenCode changes nothing. It can still read secrets in the project. New session only.")] bool readOnly = false,
+        [Description("Work in a separate Git worktree that starts at the last commit, without uncommitted changes. For several tasks in one repository at the same time. New session only. One of: `worktree`.")] string? isolation = null,
         [AIParameterName("when_busy"), Description("When the session is still working: `queue` runs the prompt after the current turn, `steer` adds it to the current turn, `restart` stops the current turn first. "
             + "One of: `queue`, `steer`, `restart`. Default: `queue`.")] string whenBusy = "queue",
         [AIParameterName("wait_seconds"), Description("How long to wait for the answer, at most 3600.")] int waitSeconds = 60,
         CancellationToken cancellationToken = default) =>
         whenBusy is not ("queue" or "steer" or "restart") ? throw new McpException($"[invalid_arguments] `when_busy` is `queue`, `steer` or `restart`, not '{whenBusy}'.")
-            : RunAsync(new DelegateCall(prompt, directory, sessionId, agent, model, readOnly, whenBusy), server, waitSeconds, cancellationToken);
+            : RunAsync(new DelegateCall(prompt, directory, sessionId, agent, model, readOnly, isolation, whenBusy), server, waitSeconds, cancellationToken);
 
     /// <summary>Waits for a session that a call has left running.</summary>
     [McpServerTool(Name = "wait", Title = "OpenCode: wait for a session", ReadOnly = false, Destructive = false, Idempotent = true, OpenWorld = false)]
@@ -110,7 +111,7 @@ internal sealed class DelegationTools(OpenCodeConnection connection, ProductIden
     [Description("List OpenCode sessions, newest first; without `all`, only those started from here. `query` searches the titles.")]
     public async Task<SessionList> FindAsync(
         [Description("Words from the title.")] string? query = null,
-        [Description("Absolute path. Only sessions in this directory or below it.")] string? directory = null,
+        [Description("Absolute path. Only sessions in this directory or below it, also when they work in a worktree of it.")] string? directory = null,
         [Description("Also the user's own sessions.")] bool all = false,
         [Description("The `next_cursor` of the page before. Pass nothing else with it.")] string? cursor = null,
         CancellationToken cancellationToken = default)
@@ -152,8 +153,8 @@ internal sealed class DelegationTools(OpenCodeConnection connection, ProductIden
         };
         var start = new TaskStart(client, policy, mark, time, notes);
         var id = await UseAsync(client, call.SessionId, () => call.SessionId is null
-            ? start.CreateAsync(call.Directory, call.Agent, call.Model, call.ReadOnly, cancellationToken)
-            : start.ContinueAsync(call.SessionId, call.Directory, call.Agent, call.Model, call.ReadOnly, call.WhenBusy == "restart", cancellationToken)).ConfigureAwait(false);
+            ? start.CreateAsync(call.Directory, call.Agent, call.Model, call.ReadOnly, call.Isolation, cancellationToken)
+            : start.ContinueAsync(call.SessionId, call.Directory, call.Agent, call.Model, call.ReadOnly, call.Isolation, call.WhenBusy == "restart", cancellationToken)).ConfigureAwait(false);
         var session = client.Sessions.GetSessionClient(id);
         try
         {

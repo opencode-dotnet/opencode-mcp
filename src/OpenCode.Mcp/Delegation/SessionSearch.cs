@@ -33,7 +33,7 @@ internal sealed class SessionSearch(OpenCodeClient client)
         for (var page = 0; page < MostPages && found.Count < Enough && (page == 0 || request.Cursor is not null); page++)
         {
             var listed = await client.Sessions.ListSessionsAsync(request, cancellationToken: cancellationToken).ConfigureAwait(false);
-            var matches = listed.Sessions.Where(session => string.IsNullOrEmpty(directory) || TaskStart.IsInside(session.Location.Directory, directory)).ToArray();
+            var matches = listed.Sessions.Where(session => string.IsNullOrEmpty(directory) || TaskStart.IsInside(TaskWorktree.GetHome(session), directory)).ToArray();
             found.AddRange(matches.Where(session => all || TaskStart.IsOurs(session)));
             others += matches.Count(session => !all && !TaskStart.IsOurs(session));
             request = new SessionListRequest { Limit = request.Limit, Cursor = listed.Cursor.Next };

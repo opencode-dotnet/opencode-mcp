@@ -72,6 +72,13 @@ internal sealed record SessionReport(string SessionId, string Directory, string 
             report = report with { Status = "input_required", Requests = shown, Next = "OpenCode waits for you. Answer one of `requests` with `reply`, then do what `next` says in the new result." };
         }
 
+        if (TaskWorktree.IsIsolated(info))
+        {
+            var next = $"{report.Next} The work is in `{info.Location.Directory}`, not in `{TaskWorktree.GetHome(info)}`.";
+            // While something works, nobody should merge.
+            report = report with { Next = ended ? next + " It began at the last commit, without uncommitted changes. Show the user what has changed. Only when the user wants to keep it: commit in the first directory, and run `git merge <new commit>` in the second." : next };
+        }
+
         report = report with { Changes = await ReadChangesAsync(session, promptId, all, cancellationToken).ConfigureAwait(false) };
 
         // The same request can come again and again, and its sentence helps only once.

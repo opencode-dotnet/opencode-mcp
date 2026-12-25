@@ -6,7 +6,7 @@ The MCP tools that make this product complete (`../VISION.md`). This file owns t
 
 | Tool | What it does | State | Proof |
 |---|---|---|---|
-| `delegate` | Sends work to a new or an existing OpenCode session and waits up to a limit; returns the result, or `running` with the session ID | Partly: everything except commands and worktrees, over stdio | |
+| `delegate` | Sends work to a new or an existing OpenCode session and waits up to a limit; returns the result, or `running` with the session ID | Partly: everything except commands, over stdio | |
 | `wait` | Keeps waiting for a session, and asks the user the requests that are routed to them | Partly: everything, over stdio only | |
 | `result` | Reads a snapshot of the latest turn, without waiting or answering requests | Partly: everything except goals, over stdio | |
 | `cancel` | Interrupts the work of a session | Partly: the turn, the subagents, the background jobs and our queued prompts, over stdio | |
@@ -23,7 +23,7 @@ The approved design is the list, and only the maintainer takes a row out. The ma
 
 | Step | Tool | What is missing |
 |---|---|---|
-| **1. Several tasks, and long goals** | `delegate` | `isolation`, with a note about a second task in the same directory; `command` |
+| **1. Several tasks, and long goals** | `delegate` | `command` |
 | | `result`, `catalog` | The state of a goal; the commands |
 | **2. Around it** | All | The URL and password of another OpenCode, the tools over HTTP, progress messages |
 | | `delegate`, `wait` | The dialogs over HTTP. That server keeps nothing between two calls, so they need a protected state |

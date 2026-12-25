@@ -156,7 +156,7 @@ internal sealed class OpenRequests(OpenCodeClient client, bool isOurs, Interacti
         }
 
         var isAnswered = answer is not null;
-        var isApproved = IsAuto && !isRequired;
+        var isApproved = IsAuto && !isRequired && !await AgentReply.IsForbiddenAsync(client, session, request, cancellationToken).ConfigureAwait(false);
         answer ??= isApproved ? new SessionPermissionReplyRequest { Decision = PermissionReply.Once } : new SessionPermissionReplyRequest { Decision = PermissionReply.Reject, Message = Refusal };
         await session.ReplyToPermissionAsync(request.Id, answer, cancellationToken: cancellationToken).ConfigureAwait(false);
         return (isApproved, answer.Decision == PermissionReply.Reject) switch

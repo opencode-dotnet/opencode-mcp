@@ -18,7 +18,7 @@ public sealed class AllocationTests
     /// <summary>Counts the bytes of one call. More than five percent beside the recorded number is red, in both directions.</summary>
     [Test]
     [Arguments("wait", 46_512)]
-    [Arguments("delegate", 57_312)]
+    [Arguments("delegate", 64_000)]
     [Arguments("result", 51_456)]
     [Arguments("reply", 231_416)]
     public async Task Each_Tool_Should_Allocate_What_Is_Recorded(string tool, long recorded)
