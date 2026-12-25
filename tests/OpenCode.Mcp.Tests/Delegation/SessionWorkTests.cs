@@ -24,6 +24,19 @@ public sealed class SessionWorkTests
         await Assert.That(ended).IsFalse();
     }
 
+    /// <summary>A report can get lost, and after a crash a job never ends. No event tells that. So a job may be silent for fifteen seconds, counted from the look that finds it silent, and the next look comes when they are over.</summary>
+    [Test]
+    public async Task WaitAsync_Should_Give_A_Silent_Job_Fifteen_Seconds()
+    {
+        using var handler = new QuietOpenCode { LateJob = "running", LastJobList = 6, OpensLate = true };
+        using var client = new OpenCodeClient(new OpenCodeClientOptions { Endpoint = new Uri("http://127.0.0.1:1"), HttpHandler = handler });
+        var time = new JumpingTime();
+
+        await Assert.That(await Create(client, time).WaitAsync(TimeSpan.FromHours(1), CancellationToken.None)).IsTrue();
+        // It looks after 0, 0.5, 1.5, 4, 12.5 and 43 seconds, and the last of them finds the job silent. After 15 more it is given up, and a second look confirms it.
+        await Assert.That(time.GetElapsedTime(0)).IsEqualTo(TimeSpan.FromSeconds(43 + 15 + 0.5));
+    }
+
     /// <summary>Another client can leave a message that starts no turn, and the task must not wait for it.</summary>
     [Test]
     public async Task WaitAsync_Should_End_When_A_Message_Waits_And_Starts_Nothing()
@@ -70,7 +83,7 @@ public sealed class SessionWorkTests
         using var handler = new QuietOpenCode { Busy = ["ses_task"], OpensLate = opensLate };
         using var client = new OpenCodeClient(new OpenCodeClientOptions { Endpoint = new Uri("http://127.0.0.1:1"), HttpHandler = handler });
         var time = new ShortTime(speed: opensLate ? 1 : 100);
-        var waiting = Create(client, time).WaitAsync(TimeSpan.FromMinutes(1), CancellationToken.None);
+        var waiting = Create(client, time).WaitAsync(TimeSpan.FromHours(1), CancellationToken.None);
         await time.WaitForOnlyEventsAsync();
         handler.Busy = [];
         await handler.SendAsync(opensLate ? QuietOpenCode.Connected : Ended("ses_other"));
@@ -89,6 +102,8 @@ public sealed class SessionWorkTests
 
         public Task WaitForOnlyEventsAsync() => _onlyEvents.Task.WaitAsync(TimeSpan.FromMinutes(1));
 
+        public override long GetTimestamp() => base.GetTimestamp() * speed;
+
         public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
         {
             if (dueTime == TimeSpan.FromSeconds(2))
@@ -97,6 +112,23 @@ public sealed class SessionWorkTests
             }
 
             return System.CreateTimer(callback, state, speed == 1 && dueTime > TimeSpan.FromSeconds(1) ? Timeout.InfiniteTimeSpan : dueTime / speed, period);
+        }
+    }
+
+    /// <summary>Every pause is over at once, and the clock has moved on by just as much.</summary>
+    private sealed class JumpingTime : TimeProvider
+    {
+        private long _now;
+
+        public override long TimestampFrequency => TimeSpan.TicksPerSecond;
+
+        public override long GetTimestamp() => _now;
+
+        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
+        {
+            _now += dueTime.Ticks;
+            callback(state);
+            return System.CreateTimer(static _ => { }, null, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
         }
     }
 
@@ -113,6 +145,9 @@ public sealed class SessionWorkTests
         private int _looks;
 
         public string? LateJob { get; init; }
+
+        /// <summary>Gets from which look on the job has ended.</summary>
+        public int LastJobList { get; init; } = int.MaxValue;
 
         public bool HasMessage { get; init; }
 
@@ -147,7 +182,7 @@ public sealed class SessionWorkTests
             Interlocked.Add(ref _looks, path == "/api/session/active" ? 1 : 0);
             var body = path switch
             {
-                "/api/experimental/job" when LateJob is not null && _jobLists++ > 0 => """{"data":[{"kind":"codemode","id":"job","sessionID":"ses_task","status":"STATUS","time":{"started":1}}]}""".Replace("STATUS", LateJob, StringComparison.Ordinal),
+                "/api/experimental/job" when LateJob is not null && _jobLists++ > 0 => """{"data":[{"kind":"codemode","id":"job","sessionID":"ses_task","status":"STATUS","time":{"started":1}}]}""".Replace("STATUS", _jobLists < LastJobList ? LateJob : "completed", StringComparison.Ordinal),
                 "/api/session/active" when Busy.Count > 0 => "{\"data\":{" + string.Join(',', Busy.Select(static id => $"\"{id}\":{{\"type\":\"running\"}}")) + "}}",
                 "/api/session/active" => """{"data":{"ses_gone":{"type":"running"}}}""",
                 "/api/session/ses_gone" => """{"_tag":"SessionNotFoundError","sessionID":"ses_gone","message":"gone"}""",

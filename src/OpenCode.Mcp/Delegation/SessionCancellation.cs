@@ -32,7 +32,7 @@ internal sealed class SessionCancellation(OpenCodeClient client, SessionWork wor
 
     private async Task StopRestAsync(CancellationToken cancellationToken)
     {
-        foreach (var job in work.Jobs.Where(static job => job.Id is not null && !SessionWork.IsPersistent(job)))
+        foreach (var job in work.Jobs.Where(static job => job.Id is not null && job.Status == JobStatus.Running && !SessionWork.IsPersistent(job)))
         {
             notes.Add($"Stopped in the background: {job.Kind} \"{job.Title}\"");
 #pragma warning disable OPENCODE001 // The SDK marks the cancellation of a background job as experimental, and nothing else stops one.

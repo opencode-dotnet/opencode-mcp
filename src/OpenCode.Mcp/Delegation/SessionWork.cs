@@ -26,8 +26,8 @@ internal sealed class SessionWork(OpenCodeClient client, string sessionId, OpenR
     /// <summary>The events are compared with it while a look fills it.</summary>
     private readonly ConcurrentDictionary<string, SessionInfo> _sessions = new(StringComparer.Ordinal);
 
-    /// <summary>When each running job gave its last sign of life.</summary>
-    private readonly Dictionary<string, long> _signs = [with(StringComparer.Ordinal)];
+    /// <summary>Since when each job gives no sign of life.</summary>
+    private readonly Dictionary<string, long> _silent = [with(StringComparer.Ordinal)];
     private long? _onlyInboxSince;
 
     /// <summary>Gets the background jobs that the last look found alive.</summary>
@@ -117,8 +117,9 @@ internal sealed class SessionWork(OpenCodeClient client, string sessionId, OpenR
             await Task.Delay(quietLooks > 0 || left > ShortestPause ? ShortestPause : left, time, cancellationToken).ConfigureAwait(false);
             if (events is not null && quietLooks == 0)
             {
-                var next = TimeSpan.FromTicks(Math.Clamp((left - ShortestPause).Ticks, 0, pause.Ticks));
-                pause = await events.WaitAsync(next, cancellationToken).ConfigureAwait(false) ? ShortestPause : TimeSpan.FromTicks(Math.Min(pause.Ticks * 4, LongestPause.Ticks));
+                // No event says that the time of a silent job is over.
+                var next = _silent.Values.Select(since => SilenceLimit - time.GetElapsedTime(since)).Where(static rest => rest > TimeSpan.Zero).Append(pause).Append(left - ShortestPause).Min();
+                pause = await events.WaitAsync(TimeSpan.FromTicks(Math.Max(next.Ticks, 0)), cancellationToken).ConfigureAwait(false) ? ShortestPause : TimeSpan.FromTicks(Math.Min(pause.Ticks * 4, LongestPause.Ticks));
             }
         }
     }
@@ -223,11 +224,11 @@ internal sealed class SessionWork(OpenCodeClient client, string sessionId, OpenR
                 _ => true,
             };
             var id = job.Id ?? job.Kind;
-            if (isAlive || !_signs.TryGetValue(id, out var sign))
+            if (isAlive)
             {
-                _signs[id] = time.GetTimestamp();
+                _silent.Remove(id);
             }
-            else if (time.GetElapsedTime(sign) >= SilenceLimit)
+            else if (!_silent.TryAdd(id, time.GetTimestamp()) && time.GetElapsedTime(_silent[id]) >= SilenceLimit)
             {
                 dead.Add(job);
             }
