@@ -192,6 +192,7 @@ internal sealed class DelegationTools(OpenCodeConnection connection, ProductIden
 
         var start = time.GetTimestamp();
         OpenCodeClient? first = null;
+        UserDialog? dialog = null;
         while (true)
         {
             var client = await connection.GetAsync(cancellationToken).ConfigureAwait(false);
@@ -216,17 +217,18 @@ internal sealed class DelegationTools(OpenCodeConnection connection, ProductIden
                         notes.Add("The session is the user's own, not one that `delegate` has started.");
                     }
 
-                    OpenRequests Create() => new(client, isOurs, interaction, new UserDialog(server, root.Session.Location.Directory), isLooking, notes);
+                    dialog ??= new UserDialog(server, root.Session.Location.Directory);
+                    OpenRequests Create() => new(client, isOurs, interaction, dialog, isLooking, notes);
                     var requests = Create();
                     var work = new SessionWork(client, sessionId, requests, time);
                     List<AgentRequest> before = [];
-                    if (reply is not null)
+                    if (reply is { } answer)
                     {
                         await work.WaitAsync(TimeSpan.Zero, cancellationToken).ConfigureAwait(false);
-                        notes.Add(await reply.SendAsync(client, requests, root.Session, TaskStart.HasPolicy(root.Session, policy), cancellationToken).ConfigureAwait(false));
-                        before = requests.ForAgent.FindAll(item => item.RequestId != reply.RequestId);
-                        // From here on the call is a `wait`. When OpenCode restarts during it, the answer must not be sent again.
+                        // From here on the call is a `wait`. When the connection breaks, nobody knows whether the answer has arrived. It is not sent again, and the result shows a request that is still open.
                         (reply, isLooking) = (null, false);
+                        notes.Add(await answer.SendAsync(client, requests, root.Session, TaskStart.HasPolicy(root.Session, policy), cancellationToken).ConfigureAwait(false));
+                        before = requests.ForAgent.FindAll(item => item.RequestId != answer.RequestId);
                         work = new SessionWork(client, sessionId, Create(), time);
                     }
 

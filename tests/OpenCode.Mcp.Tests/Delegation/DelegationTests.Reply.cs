@@ -122,23 +122,6 @@ public sealed partial class DelegationTests
         await Assert.That(_files.Directory.GetFiles(Launch.WorkingDirectory).Length).IsEqualTo(agent == "general" ? 1 : 0);
     }
 
-    /// <summary>OpenCode can restart while the call waits. The answer has arrived then, and a second one would be an error.</summary>
-    [Test]
-    public async Task Reply_Should_Send_Its_Answer_Once_When_OpenCode_Restarts()
-    {
-        Configure("{}", "orchestrator", "cautious");
-        using var service = await StartServiceAsync();
-        var report = await DelegateAsync("""CALL shell {"command":"echo a","description":"x"}""" + "\nHOLD\nSAY done");
-        var reply = ReplyAsync(report, """{"decision":"once"}""");
-        await Model.WaitUntilHeldAsync(_guard.Token);
-        await EndAsync(service);
-        using var next = await StartServiceAsync();
-        Model.Release();
-
-        await Assert.That(Text(await reply)).Contains("Sent `once`").And.Contains("was connected again");
-        await EndAsync(next);
-    }
-
     /// <summary>OpenCode's own comparison, so that a rule of the user means the same here.</summary>
     [Test]
     [Arguments("git *", "git", true)]

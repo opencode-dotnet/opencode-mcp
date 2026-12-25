@@ -188,7 +188,7 @@ SDK's source or internals. The code is in `src/OpenCode.Mcp/Delegation/`. These 
   - **`auto`:** as OpenCode's own `run --auto`, in sessions that `delegate` has started: `once` for each request, a refusal for one that is marked as `required`. `notes` names each.
     One difference: OpenCode ends its run at a question that is not from its question tool. Here the question is cancelled with a message and the task goes on, because the calling
     agent can do something with a finished task and the note.
-  - **`orchestrator`:** `delegate` and `wait` return `input_required` with `requests`, and `reply` (`AgentReply`) looks at the session again, sends one answer, and then waits as `wait` does. When OpenCode restarts during that, the answer is not sent again. The tool is in the list only in this mode. The fields of a question are the
+  - **`orchestrator`:** `delegate` and `wait` return `input_required` with `requests`, and `reply` (`AgentReply`) looks at the session again, sends one answer, and then waits as `wait` does. When the connection breaks, the answer is not sent again, and the result shows a request that is still open. The tool is in the list only in this mode. The fields of a question are the
     schema that a dialog would show. A permission request shows OpenCode's names, and below them the change of a file or the inputs of the
     tool call that asks (`AgentRequest`), at most 12,000 characters. **`once` is refused when the agent has not seen the whole request.** What a command or a page does afterwards is not part of it, as for a person at a dialog. A script is such a case, because OpenCode shortens
     the inputs of its calls.
