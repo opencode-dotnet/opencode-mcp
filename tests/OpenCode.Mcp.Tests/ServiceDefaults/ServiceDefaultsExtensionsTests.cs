@@ -168,6 +168,7 @@ public sealed class ServiceDefaultsExtensionsTests
             var context = await Assert.That(TestContext.Current).IsNotNull();
             await receiver.StartAsync(context.Execution.CancellationToken);
             var builder = CreateOtlpBuilder(receiver, endpoint);
+            await Assert.That(builder.Configuration["OTEL_EXPORTER_OTLP_ENDPOINT"]).IsEqualTo(endpoint).Because("a blank endpoint is another case than a missing one");
 
             var flushed = FlushLog(builder);
 
