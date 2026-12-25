@@ -32,17 +32,18 @@ public sealed class ProductExecutableTests
     }
 
     [Test]
-    [Arguments("yes")]
-    [Arguments("")]
-    [Arguments(null)]
-    public async Task Resolve_Should_Refuse_An_Invalid_Native_Selector(string? value)
+    [Arguments("yes", "OPENCODE_MCP_TEST_EXPECT_NATIVE must be true or false.")]
+    [Arguments("", "OPENCODE_MCP_TEST_EXPECT_NATIVE must be true or false.")]
+    [Arguments(null, "OPENCODE_MCP_TEST_EXPECT_NATIVE must be true or false.")]
+    [Arguments("true", "Native execution requires OPENCODE_MCP_TEST_EXECUTABLE; managed fallback is forbidden.")]
+    public async Task Resolve_Should_Refuse_A_Native_Selector_That_Cannot_Hold(string? value, string refusal)
     {
         ArrangeManaged();
         await Assert.That(() => new ProductExecutable(_files).Resolve(new Dictionary<string, string?>(StringComparer.Ordinal)
         {
             ["OPENCODE_MCP_TEST_EXPECT_NATIVE"] = value,
         })).ThrowsExactly<InvalidOperationException>()
-            .WithMessage("OPENCODE_MCP_TEST_EXPECT_NATIVE must be true or false.", StringComparison.Ordinal);
+            .WithMessage(refusal, StringComparison.Ordinal);
     }
 
     [Test]
@@ -70,32 +71,13 @@ public sealed class ProductExecutableTests
     }
 
     [Test]
-    public async Task Resolve_Should_Refuse_An_Incompatible_Architecture_When_Native_Is_Required()
+    [Arguments("osx", Architecture.Arm64, "osx-arm64", "osx")]
+    [Arguments("win", Architecture.X64, "win-x64", "linux")]
+    public async Task Resolve_Should_Refuse_An_Incompatible_Image_When_Native_Is_Required(string os, Architecture architecture, string needed, string image)
     {
-        var executable = await ArrangeNativeAsync("osx", "x64");
-        await Assert.That(() => new ProductExecutable(_files, "osx", Architecture.Arm64).Resolve(Native(executable)))
-            .ThrowsExactly<InvalidOperationException>()
-            .WithMessage("Native execution needs a compatible osx-arm64 image; observed osx-x64.", StringComparison.Ordinal);
-    }
-
-    [Test]
-    public async Task Resolve_Should_Refuse_An_Incompatible_Os_When_Native_Is_Required()
-    {
-        var executable = await ArrangeNativeAsync("linux", "x64");
-        await Assert.That(() => new ProductExecutable(_files, "win", Architecture.X64).Resolve(Native(executable)))
-            .ThrowsExactly<InvalidOperationException>()
-            .WithMessage("Native execution needs a compatible win-x64 image; observed linux-x64.", StringComparison.Ordinal);
-    }
-
-    [Test]
-    public async Task Resolve_Should_Refuse_Managed_Fallback_When_Native_Is_Required_Without_An_Executable()
-    {
-        ArrangeManaged();
-        await Assert.That(() => new ProductExecutable(_files).Resolve(new Dictionary<string, string?>(StringComparer.Ordinal)
-        {
-            ["OPENCODE_MCP_TEST_EXPECT_NATIVE"] = "true",
-        })).ThrowsExactly<InvalidOperationException>()
-            .WithMessage("Native execution requires OPENCODE_MCP_TEST_EXECUTABLE; managed fallback is forbidden.", StringComparison.Ordinal);
+        var executable = await ArrangeNativeAsync(image, "x64");
+        await Assert.That(() => new ProductExecutable(_files, os, architecture).Resolve(Native(executable))).ThrowsExactly<InvalidOperationException>()
+            .WithMessage($"Native execution needs a compatible {needed} image; observed {image}-x64.", StringComparison.Ordinal);
     }
 
     [Test]

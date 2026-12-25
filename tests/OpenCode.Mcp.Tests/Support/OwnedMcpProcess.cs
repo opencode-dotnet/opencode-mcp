@@ -74,6 +74,9 @@ internal sealed partial class OwnedMcpProcess : IAsyncDisposable
         }
     }
 
+    /// <summary>Takes over the folder of a launch, also when the test never starts the server.</summary>
+    internal void Own(ProcessLaunch launch) => _root = launch.OwnedRoot;
+
     /// <summary>Starts the supplied child and begins owned diagnostic draining.</summary>
     public async Task StartAsync(ProcessLaunch launch, CancellationToken cancellationToken)
     {
@@ -201,15 +204,10 @@ internal sealed partial class OwnedMcpProcess : IAsyncDisposable
 
     private async Task CleanupAsync()
     {
-        Task CaptureAsync(CancellationToken _)
-        {
-            CaptureOwnedProcesses();
-            return Task.CompletedTask;
-        }
         var failures = new List<Exception>();
-        await AttemptCleanupAsync(CaptureAsync, failures);
+        await AttemptCleanupAsync(_ => Task.Run(CaptureOwnedProcesses, CancellationToken.None), failures);
         await AttemptCleanupAsync(EndRootAsync, failures);
-        await AttemptCleanupAsync(CaptureAsync, failures); // The launcher can exit before its native entry does.
+        await AttemptCleanupAsync(_ => Task.Run(CaptureOwnedProcesses, CancellationToken.None), failures); // The launcher can exit before its native entry does.
         foreach (var (process, identity) in _ownedProcesses)
         {
             await AttemptCleanupAsync(_ =>
@@ -222,13 +220,31 @@ internal sealed partial class OwnedMcpProcess : IAsyncDisposable
         await AttemptCleanupAsync(token => Task.WhenAll(_drain, DrainOutput()).WaitAsync(token), failures);
         await AttemptCleanupAsync(token => _client is null ? Task.CompletedTask : _client.DisposeAsync().AsTask().WaitAsync(token), failures);
         await AttemptCleanupAsync(ReleaseHandlesAsync, failures);
-        if (failures.Count == 0 && _root is not null && _files.Directory.Exists(_root))
+        if (failures.Count == 0 && _root is not null)
         {
-            _files.Directory.Delete(_root, recursive: true);
+            await AttemptCleanupAsync(DeleteRootAsync, failures);
         }
         if (failures.Count != 0)
         {
             throw new AggregateException("Process cleanup failed; retained root: " + _root, failures);
+        }
+    }
+
+    /// <summary>On Windows an OpenCode that is still ending holds its files for a moment.</summary>
+    private async Task DeleteRootAsync(CancellationToken token)
+    {
+        while (_files.Directory.Exists(_root))
+        {
+            try
+            {
+                // Git makes its files read-only, and Windows then refuses to delete them.
+                _files.Directory.GetFiles(_root, "*", SearchOption.AllDirectories).ToList().ForEach(file => _files.File.SetAttributes(file, FileAttributes.Normal));
+                _files.Directory.Delete(_root, recursive: true);
+            }
+            catch (Exception held) when (held is IOException or UnauthorizedAccessException && !token.IsCancellationRequested)
+            {
+                await Task.Yield();
+            }
         }
     }
 

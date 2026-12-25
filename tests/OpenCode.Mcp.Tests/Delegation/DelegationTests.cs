@@ -51,6 +51,7 @@ public sealed partial class DelegationTests : IAsyncDisposable
             ["OPENCODE_DISABLE_MODELS_FETCH"] = "1",
             ["OPENCODE_MCP_HTTP_TOKEN"] = BootstrapAssertions.HttpToken,
         });
+        _server.Own(_launch);
     }
 
     /// <summary>A client gives a task and gets the answer.</summary>

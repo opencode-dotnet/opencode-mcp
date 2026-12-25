@@ -24,10 +24,7 @@ internal sealed class ProductExecutable
         _osArchitecture = osArchitecture ?? RuntimeInformation.OSArchitecture;
     }
 
-    /// <summary>
-    /// Finds the folder for the owned roots. OpenCode reads the configuration of a project from its folder upwards to the root of the disk. On Windows the temporary directory lies in the home of the user, so their own agents,
-    /// skills and plugins would come into the tests.
-    /// </summary>
+    /// <summary>Finds a folder outside the home of the user. OpenCode reads agents, skills and plugins in every folder above a project, and on Windows the temporary directory lies in the home.</summary>
     internal static string FindParent(IFileSystem files) => OperatingSystem.IsWindows() ? Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData) : files.Path.GetTempPath();
 
     /// <summary>Resolves managed output or an explicit executable without fallback on invalid input.</summary>
