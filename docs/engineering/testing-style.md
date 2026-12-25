@@ -264,9 +264,10 @@ cannot own its server fails.
 `OwnedAppHost` accepts the actual testing builder and an `IFileSystem`. It owns one product run,
 not a substitute MCP server. Its separate test module has no reference to the product-test
 executable. The graph test inspects the unmodified entry-point model: project names are exactly
-`["mcp"]`, with generated metadata and the declared HTTP wiring. Bootstrap tests disable the
+`["mcp"]`, with the path of the product and the declared HTTP wiring. Bootstrap tests disable the
 dashboard and observe actual resource readiness before using the discovered authority. The hidden
-`mcp-rebuilder` stays in the upstream graph and must never start.
+`mcp-rebuilder` stays in the upstream graph and must never start. The hidden `__dotnet-project-build` would build the
+product at each start, while other tests run the same files; the tests replace its command by one that builds nothing.
 
 `OwnedAppHost` alone owns and disposes the testing builder. Its product environment overrides only
 the home, config, cache and temp isolation groups, `NO_PROXY`, and the supplied `ASPIRE_HOME`;

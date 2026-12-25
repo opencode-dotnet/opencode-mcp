@@ -6,6 +6,8 @@
 
   <ItemGroup>
     <ProjectReference Include="../../src/OpenCode.Mcp.AppHost/OpenCode.Mcp.AppHost.csproj" />
+    <!-- The AppHost names the product by its path only, so nothing else builds it before these tests. -->
+    <ProjectReference Include="../../src/OpenCode.Mcp/OpenCode.Mcp.csproj" ReferenceOutputAssembly="false" />
   </ItemGroup>
 
   <ItemGroup>

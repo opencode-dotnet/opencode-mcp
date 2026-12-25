@@ -1,9 +1,9 @@
 using System.Diagnostics;
 using System.Globalization;
 using System.IO.Abstractions;
-using System.Runtime.Versioning;
 using Aspire.Hosting;
 using Aspire.Hosting.ApplicationModel;
+using Aspire.Hosting.Dotnet;
 using Aspire.Hosting.Testing;
 
 namespace OpenCode.Mcp.AppHost.Tests.Support;
@@ -40,13 +40,20 @@ internal sealed class OwnedAppHost : IAsyncDisposable
         _builder = builder;
         try
         {
-            var product = builder.CreateResourceBuilder(builder.Resources.OfType<ProjectResource>().Single());
-            var executable = ResolveProductExecutable(product.Resource);
+            var product = builder.CreateResourceBuilder(builder.Resources.OfType<DotnetProjectResource>().Single());
             OwnedRoot = _files.Path.Combine(_files.Path.GetTempPath(), "opencode-mcp-" + Guid.NewGuid().ToString("N"));
             var work = _files.Path.Combine(OwnedRoot, "work");
             _files.Directory.CreateDirectory(work);
-            product.WithAnnotation(new ExecutableAnnotation { Command = executable, WorkingDirectory = work })
-                .WithEnvironment(PrepareChildEnvironment);
+            product.WithEnvironment(PrepareChildEnvironment).Resource.Annotations.OfType<ExecutableAnnotation>().Last().WorkingDirectory = work;
+            // Aspire builds the project at each start, and then runs what it finds. Other tests run the same files at that moment, so here nothing is built.
+            var build = builder.Resources.OfType<ExecutableResource>().Single(static resource => resource.Name.StartsWith("__dotnet-project-build", StringComparison.Ordinal));
+            builder.CreateResourceBuilder(build).WithArgs(static context =>
+            {
+                context.Args.Clear();
+                // On Windows, Aspire adds a property for MSBuild, which `dotnet --version` refuses.
+                context.Args.Add("msbuild");
+                context.Args.Add("--version");
+            });
         }
         catch (Exception original)
         {
@@ -158,7 +165,7 @@ internal sealed class OwnedAppHost : IAsyncDisposable
                         throw new InvalidOperationException("The hidden mcp-rebuilder must never start.");
                     }
                 }
-                else if (ReferenceEquals(update.Resource, _builder.Resources.OfType<ProjectResource>().Single()))
+                else if (ReferenceEquals(update.Resource, _builder.Resources.OfType<DotnetProjectResource>().Single()))
                 {
                     var pid = update.Snapshot.Properties.SingleOrDefault(static property => property.Name == "executable.pid")?.Value;
                     if (pid is not null && Convert.ToInt32(pid, CultureInfo.InvariantCulture) > 0)
@@ -334,21 +341,4 @@ internal sealed class OwnedAppHost : IAsyncDisposable
         context.EnvironmentVariables["ASPIRE_HOME"] = !string.IsNullOrEmpty(aspireHome) ? aspireHome
             : throw new InvalidOperationException("AppHost tests require an owned ASPIRE_HOME before building or testing.");
     }
-
-    private string ResolveProductExecutable(ProjectResource product)
-    {
-        var project = product.GetProjectMetadata().ProjectPath;
-        var directory = _files.Path.GetDirectoryName(project) ?? throw new InvalidOperationException("The product project has no directory.");
-        // Both projects inherit the same target framework from the root build properties.
-        var framework = "net" + new FrameworkName(AppContext.TargetFrameworkName
-            ?? throw new InvalidOperationException("The test executable has no target framework.")).Version.ToString(2);
-        var executable = _files.Path.Combine(directory, "bin", "Release", framework,
-            _files.Path.GetFileNameWithoutExtension(project) + (OperatingSystem.IsWindows() ? ".exe" : string.Empty));
-        if (!_files.File.Exists(executable))
-        {
-            throw new InvalidOperationException("Build the Release product before AppHost tests; missing artifact: " + executable);
-        }
-        return executable;
-    }
-
 }

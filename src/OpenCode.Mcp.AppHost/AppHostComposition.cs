@@ -11,7 +11,7 @@ public static class AppHostComposition
         ArgumentNullException.ThrowIfNull(builder);
         var token = builder.AddParameter("mcp-http-token",
             new GenerateParameterDefault { MinLength = 32, Special = false }, secret: true);
-        var server = builder.AddProject<Projects.OpenCode_Mcp>("mcp", launchProfileName: null)
+        var server = builder.AddDotnetProject("mcp", "../OpenCode.Mcp/OpenCode.Mcp.csproj", static options => options.ExcludeLaunchProfile = true)
             .WithArgs("--transport", "http")
             .WithHttpEndpoint(name: "http", isProxied: false)
             .WithEndpoint("http", static endpoint => endpoint.TargetHost = "127.0.0.1")

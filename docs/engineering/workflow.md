@@ -59,9 +59,9 @@ evidence, not records.
 ## Dependency refresh
 
 Package versions live in `Directory.Packages.props`, the .NET SDK in `global.json`, the Aspire
-AppHost SDK in the AppHost project's SDK reference, jscpd in `tools/jscpd/package.json`, and .NET
+CLI in `dotnet-tools.json`, jscpd in `tools/jscpd/package.json`, and .NET
 tools in `dotnet-tools.json`.
-The Aspire CLI pin in `dotnet-tools.json` and the AppHost SDK version in `src/OpenCode.Mcp.AppHost/OpenCode.Mcp.AppHost.csproj` move together in the product-dependencies commit.
+The Aspire CLI pin in `dotnet-tools.json` and the Aspire packages in `Directory.Packages.props` move together in the product-dependencies commit.
 A refresh takes the latest stable versions; a prerelease arrives only with the work that needs it.
 It lands as one pull request with one commit per class, in this order, so a class can be reverted
 alone, and the pull request passes the full gate:
@@ -72,10 +72,10 @@ alone, and the pull request passes the full gate:
    `../architecture/hosting-and-packaging.md`, not a refresh. A Native AOT payload embeds the
    runtime patch of the SDK that built it, so the CHANGELOG names the security fixes a raised patch
    carries into the shipped product.
-2. **Product dependencies** - the MCP C# SDK; the Aspire AppHost SDK, `Aspire.Hosting.Testing` and
+2. **Product dependencies** - the MCP C# SDK; the `Aspire.Hosting` packages and
    the Aspire CLI, which move together; and the OpenTelemetry, resilience, and service-discovery
-   packages of the standard ServiceDefaults, at the versions of the Aspire release's own
-   ServiceDefaults template. The CHANGELOG names every raised product dependency and the security
+   packages of the standard ServiceDefaults, at the newest stable versions and never older than those of the Aspire
+   release's own ServiceDefaults template. The CHANGELOG names every raised product dependency and the security
    fixes it carries. A pin bump does not move the MCP protocol revision; that is a change of
    `../architecture/server-and-transports.md`.
 3. **Analyzers** - the analyzer packages and Slopwatch. Every new diagnostic or Slopwatch finding

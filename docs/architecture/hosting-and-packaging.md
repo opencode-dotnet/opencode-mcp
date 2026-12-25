@@ -77,13 +77,11 @@ runtime, so jobs that run .NET 10 code install the .NET 10 SDK beside it; `globa
 - The OpenCode .NET SDK (`OpenCodeDotNet.Sdk`) is the only way to OpenCode. The product takes its newest published
   version. `tools/opencode/` pins the OpenCode program for the tests, in the version for which that SDK is made; both
   move together. `Microsoft.Extensions.AI.Abstractions` comes with the MCP C# SDK and gives the inputs of a tool their names.
-- The Aspire AppHost SDK, `Aspire.Hosting.Testing`, and the Aspire CLI move together on one Aspire
-  release. The AppHost MSBuild SDK is pinned in the AppHost project's SDK reference, not through a
-  central version; the `Aspire.Hosting.AppHost` package that SDK adds implicitly gets neither an
-  explicit reference nor a central version (NU1009).
+- `Aspire.Hosting.AppHost`, `Aspire.Hosting.Dotnet`, `Aspire.Hosting.Testing`, and the Aspire CLI move together on one
+  Aspire release.
 - The ServiceDefaults packages (OpenTelemetry, `Microsoft.Extensions.Http.Resilience`,
-  `Microsoft.Extensions.ServiceDiscovery`) take the versions of the pinned Aspire release's
-  ServiceDefaults template. They are a separate family from the common `Microsoft.Extensions` 10.0
+  `Microsoft.Extensions.ServiceDiscovery`) take the newest stable versions, never older than those of the pinned Aspire
+  release's ServiceDefaults template. They are a separate family from the common `Microsoft.Extensions` 10.0
   packages, which are not forced to match them. Hosting APIs the framework reference supplies need
   no central version.
 - OpenCode-backed MCP tools consume the published OpenCode .NET SDK package, never a project
@@ -101,7 +99,7 @@ independent release identities. A preview version authorizes no publication.
 ## Aspire AppHost and ServiceDefaults
 
 The AppHost is a C# project-based Aspire AppHost that declares one HTTP product project resource, `mcp`,
-through `AddProject<T>` with generated project metadata. It starts the product with
+through `AddDotnetProject` with the path of the project. Aspire builds it at each start. It starts the product with
 `--transport http` on a dynamically allocated loopback endpoint named `http`, in the Development
 environment, with a health check on `/health`. Its `http` endpoint is explicitly proxy-less, with
 numeric target host `127.0.0.1` and `ASPNETCORE_URLS` bound to the allocated target port. The discovered
@@ -114,9 +112,9 @@ for each run, unless `Parameters:mcp-http-token` is configured.
 The AppHost starts no OpenCode server process, model provider, database, cache, container, or cloud
 service. Endpoints are discovered, not hardcoded.
 
-The AppHost uses the Aspire CLI bundle (`AspireUseCliBundle=true`) with
+The AppHost uses the Aspire CLI bundle, which Aspire does not let anyone switch off, with
 `AspireCliInvocationMode=DnxPinned`, so an SDK-mediated launch runs the CLI version paired with the
-pinned AppHost SDK, never an unversioned or newer global `aspire` command. A direct lifecycle
+pinned Aspire release, never an unversioned or newer global `aspire` command. A direct lifecycle
 command also goes through `dotnet tool run aspire`, pinned by the `Aspire.Cli` entry in the root
 `dotnet-tools.json`, so `global.json` selects the .NET SDK. Repository tooling lives in that
 manifest; no
