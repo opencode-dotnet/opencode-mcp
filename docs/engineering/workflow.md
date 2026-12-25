@@ -52,8 +52,8 @@ claiming completion, and state honestly what was not run.
 
 A finding that the change at hand does not fix gets a record before the work moves on. A product,
 test, or documentation finding becomes an issue in this repository. A finding about process alone
-is recorded outside this repository. A declined finding is recorded too, with its reason, in its
-issue or as an issue closed as not planned. Scratch notes, session messages, and review reports are
+is recorded outside this repository. A declined finding gets one line in the pull request, and only
+when a later reader would find the same thing again. Scratch notes, session messages, and review reports are
 evidence, not records.
 
 ## Dependency refresh
