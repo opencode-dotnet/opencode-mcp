@@ -32,7 +32,7 @@ internal sealed class OpenRequests(OpenCodeClient client, bool isOurs, Interacti
     public bool IsForAgent => isOurs && Resolve(interaction.Questions) == InteractionMode.Orchestrator;
 
     /// <summary>Gets whether the next dialog must come in another call. MCP clients end a call that needs something for the eleventh time, and the last question can be asked three times.</summary>
-    public bool NeedsNewCall => dialog?.Shown >= 7;
+    public bool NeedsNewCall => dialog is { Shown: >= 7 } or { Rounds: >= 8 };
 
     /// <summary>Returns a request that waits for the calling agent.</summary>
     public AgentRequest Find(string id) => ForAgent.Find(item => item.RequestId == id) ?? throw new McpException(_handled.GetValueOrDefault(id) is { } open ? "[request_not_for_you] " + open

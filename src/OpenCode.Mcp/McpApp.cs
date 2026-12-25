@@ -94,12 +94,16 @@ public static class McpApp
             builder.Services.Add(new ServiceDescriptor(typeof(SessionPolicy), sessionPolicy));
             builder.Services.AddSingleton<OpenCodeConnection>();
             builder.Services.AddSingleton<LostCalls>();
-            builder.Services.TryAddSingleton(TimeProvider.System);
         }
         else
         {
-            mcp.WithHttpTransport(static options => options.SessionMode = HttpServerSessionMode.Stateless);
+            mcp.WithHttpTransport(static options => options.SessionMode = HttpServerSessionMode.Stateless)
+                .WithRequestFilters(static filters => filters.AddCallToolFilter(static tool => (request, cancellationToken) =>
+                    request.Services!.GetRequiredService<KeptCalls>().RunAsync(tool, request, cancellationToken)));
+            builder.Services.AddSingleton<KeptCalls>();
         }
+
+        builder.Services.TryAddSingleton(TimeProvider.System);
 
         overrideServices?.Invoke(builder.Services);
     }

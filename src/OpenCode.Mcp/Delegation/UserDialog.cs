@@ -1,14 +1,15 @@
 using ModelContextProtocol;
 using ModelContextProtocol.Protocol;
+using ModelContextProtocol.Server;
+using OpenCode.Mcp.Hosting;
 using OpenCode.Sdk.Models;
-using McpServer = ModelContextProtocol.Server.McpServer;
 
 namespace OpenCode.Mcp.Delegation;
 
 /// <summary>Asks the user in a dialog of the MCP client. The MCP SDK holds the call meanwhile, and when the client gives up it is cancelled.</summary>
-/// <param name="server">The server in the call that is running.</param>
+/// <param name="call">The call that is running.</param>
 /// <param name="directory">Where the session works, for the user.</param>
-internal sealed class UserDialog(McpServer server, string directory)
+internal sealed class UserDialog(RequestContext<CallToolRequestParams> call, string directory)
 {
     private const int LongestRule = 200;
     private const string Decision = "decision";
@@ -17,8 +18,11 @@ internal sealed class UserDialog(McpServer server, string directory)
     /// <summary>Gets how many dialogs this call has shown.</summary>
     public int Shown { get; private set; }
 
+    /// <summary>Gets how often the client had to come back for this call, over HTTP.</summary>
+    public int Rounds => KeptCall.Of(call)?.Rounds ?? 0;
+
     /// <summary>Gets whether the client has said that it can show dialogs.</summary>
-    public bool CanAsk => server.ClientCapabilities?.Elicitation?.Form is not null;
+    public bool CanAsk => (KeptCall.Of(call) is { } kept ? kept.Capabilities : call.Server.ClientCapabilities)?.Elicitation?.Form is not null;
 
     /// <summary>Says what a permission is for. The name of a file is little to decide on, so its change follows. A dialog is small, and a cut says how much is missing.</summary>
     public static string Describe(PermissionRequest request) => DialogText.Show(request.Action, request.Resources)
@@ -79,7 +83,8 @@ internal sealed class UserDialog(McpServer server, string directory)
         Shown++;
         try
         {
-            return await server.ElicitAsync(new ElicitRequestParams { Message = message, RequestedSchema = schema }, cancellationToken).ConfigureAwait(false);
+            var dialog = new ElicitRequestParams { Message = message, RequestedSchema = schema };
+            return KeptCall.Of(call) is { } kept ? await kept.AskAsync(dialog, cancellationToken).ConfigureAwait(false) : await call.Server.ElicitAsync(dialog, cancellationToken).ConfigureAwait(false);
         }
         catch (McpException)
         {
