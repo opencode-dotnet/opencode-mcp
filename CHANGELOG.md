@@ -7,6 +7,10 @@
 - The install script works on Alpine Linux; before, it refused. The release has an archive for it too, for x64 and Arm64: `linux-musl-x64` and `linux-musl-arm64`.
 - The install script for Linux and macOS downloads with `wget` when there is no `curl`, as on a plain Alpine.
 
+### Fixed
+
+- In the container, OpenCode no longer sees all text files of a project from Windows as changed. Before, a commit there could take the line endings of files along that nobody had touched.
+
 ## [0.1.0-preview.4] - 2026-12-27
 
 The first preview that gives work to OpenCode. Until now the server could only check the connection.
