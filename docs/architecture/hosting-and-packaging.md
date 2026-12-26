@@ -395,7 +395,7 @@ The record is written before the entry, and an entry that is gone needs no remov
 A script that runs through a pipe cannot check itself. All definitions come before one call on the last line, so half
 a script does nothing. The scripts configure no MCP client, start no daemon and install no prerequisite.
 
-**Requirements.** Unix: the ordinary tools, `tar`, `curl` for downloads, and `sha256sum` on Linux or `shasum` on
+**Requirements.** Unix: the ordinary tools, `tar`, `curl` or `wget` for downloads, and `sha256sum` on Linux or `shasum` on
 macOS. Windows: Windows PowerShell 5.1 or PowerShell 7; 5.1 enables TLS 1.2 for downloads when needed. A removal needs
 neither network nor archive tools. The scripts choose among the eight native platforms, also for a shell under Rosetta or
 a process of another architecture on Windows. They refuse other systems, 32-bit shells, and a Linux with neither glibc nor musl.

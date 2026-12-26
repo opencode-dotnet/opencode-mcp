@@ -126,8 +126,10 @@ finish() {
     exit "$result"
 }
 fetch() {
+    url=https://github.com/opencode-dotnet/opencode-mcp/releases/download/v$version/$1
     if [ -n "$source" ]; then cat "$source/$1"
-    else curl -fsSL "https://github.com/opencode-dotnet/opencode-mcp/releases/download/v$version/$1"
+    elif command -v curl >/dev/null; then curl -fsSL "$url"
+    else wget -qO- "$url"
     fi 2>/dev/null
 }
 installer() {
@@ -179,7 +181,7 @@ OPENCODE_MCP_RELEASE_VERSION='0.1.0-preview.4'
         *) refuse "Unsupported platform: $os/$arch." ;;
     esac
     case $arch in x86_64) rid=$prefix-x64 ;; arm64|aarch64) rid=$prefix-arm64 ;; *) refuse "Unsupported platform: $os/$arch." ;; esac
-    if [ "$uninstall" = 1 ]; then tools=; else tools="$tools tar"; [ -n "$source" ] || tools="$tools curl"; fi
+    if [ "$uninstall" = 1 ]; then tools=; else tools="$tools tar"; [ -n "$source" ] || command -v wget >/dev/null 2>&1 || tools="$tools curl"; fi
     for tool in $tools grep sed cut tail head cat ls dirname basename readlink mktemp mkdir rm rmdir mv cp ln; do
         command -v "$tool" >/dev/null 2>&1 || refuse "Required command is unavailable: $tool."
     done

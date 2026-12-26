@@ -238,7 +238,7 @@ for a publication, so a pull request proves what a release proves:
 - **After the GitHub release:** `image.yml` publishes the Docker image with the same server, for x64 and Arm64. The test of the image
   runs before the push and again on the published image, and only then `latest` moves.
 - **After the GitHub release, on Linux and Windows:** the commands of the README install and start the server: the
-  script, the global tool and `dotnet dnx` from NuGet.org.
+  script, the global tool and `dotnet dnx` from NuGet.org. The script also runs in a plain Alpine container.
 
 A dry run of `release.yml` stops before the first push. The [publication procedure](workflow.md#publication-procedure)
 owns the order and the approvals.
