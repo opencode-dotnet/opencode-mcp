@@ -12,8 +12,11 @@ using Testably.Abstractions;
 
 namespace OpenCode.Mcp.Tests.Delegation;
 
-/// <summary>The real server gives tasks to a real OpenCode, whose model does what the prompt says.</summary>
-[NotInParallel("processes")]
+/// <summary>
+/// The real server gives tasks to a real OpenCode, whose model does what the prompt says. Each test has an OpenCode, a server and a folder of its own. The class also runs beside
+/// <c>ExecutableTests</c> and <c>OwnedMcpProcessTests</c>, which still wait for each other.
+/// </summary>
+[ParallelLimiter<ThreeAtOnce>]
 public sealed partial class DelegationTests : IAsyncDisposable
 {
     private readonly RealFileSystem _files = new();
