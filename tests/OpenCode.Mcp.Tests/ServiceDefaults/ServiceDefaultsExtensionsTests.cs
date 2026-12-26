@@ -208,6 +208,28 @@ public sealed class ServiceDefaultsExtensionsTests
         }
     }
 
+    /// <summary>A server that has sent logs before also sends those that it holds when it stops.</summary>
+    [Test]
+    public async Task AddServiceDefaults_Should_Export_The_Last_Log_When_The_Host_Stops()
+    {
+        var first = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var last = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var context = await Assert.That(TestContext.Current).IsNotNull();
+        await using var receiver = CreateOtlpReceiver(first, last);
+        await receiver.StartAsync(context.Execution.CancellationToken);
+        // No batch goes out by itself, so only the end of the host can send the last log.
+        var builder = ConfigureOtlp(receiver, GetReceiverAddress(receiver)).WithConfiguration("OTEL_BLRP_SCHEDULE_DELAY", "3600000").Build();
+        builder.AddServiceDefaults();
+        using var host = builder.Build();
+        await host.StartAsync(context.Execution.CancellationToken);
+        await Assert.That(FlushLog(host)).IsTrue();
+        await first.Task.WaitAsync(TimeSpan.FromSeconds(30), context.Execution.CancellationToken);
+
+        host.Services.GetRequiredService<ILoggerFactory>().CreateLogger("OtlpActivationProbe").LogInformation("the last log");
+        await host.StopAsync(context.Execution.CancellationToken);
+        await last.Task.WaitAsync(TimeSpan.FromSeconds(30), context.Execution.CancellationToken);
+    }
+
     /// <summary>Trace exclusions respect complete health path segments, including descendants.</summary>
     [Test]
     [Arguments(HealthPath, false)]
@@ -387,7 +409,7 @@ public sealed class ServiceDefaultsExtensionsTests
             observe(services);
         });
 
-    private static WebApplication CreateOtlpReceiver(TaskCompletionSource received)
+    private static WebApplication CreateOtlpReceiver(params TaskCompletionSource[] received)
     {
         var builder = WebApplication.CreateSlimBuilder();
         builder.Configuration.Sources.Clear();
@@ -397,7 +419,7 @@ public sealed class ServiceDefaultsExtensionsTests
         var receiver = builder.Build();
         receiver.MapPost(OtlpLogsPath, () =>
         {
-            received.TrySetResult();
+            received.FirstOrDefault(static next => !next.Task.IsCompleted)?.TrySetResult();
             return Results.Ok();
         });
         return receiver;
@@ -409,14 +431,15 @@ public sealed class ServiceDefaultsExtensionsTests
 
     private static HostApplicationBuilder CreateOtlpBuilder(WebApplication receiver, string? endpoint)
     {
-        var builder = new McpHostBuilder().WithOtlpEndpoint(endpoint)
-            .WithConfiguration("OTEL_EXPORTER_OTLP_PROTOCOL", "http/protobuf")
-            .WithConfiguration("OTEL_EXPORTER_OTLP_TIMEOUT", "30000")
-            .WithConfiguration("OTEL_EXPORTER_OTLP_LOGS_ENDPOINT", GetReceiverAddress(receiver) + OtlpLogsPath)
-            .Build();
+        var builder = ConfigureOtlp(receiver, endpoint).Build();
         McpApp.Configure(builder, McpTransport.Stdio);
         return builder;
     }
+
+    private static McpHostBuilder ConfigureOtlp(WebApplication receiver, string? endpoint) => new McpHostBuilder().WithOtlpEndpoint(endpoint)
+        .WithConfiguration("OTEL_EXPORTER_OTLP_PROTOCOL", "http/protobuf")
+        .WithConfiguration("OTEL_EXPORTER_OTLP_TIMEOUT", "30000")
+        .WithConfiguration("OTEL_EXPORTER_OTLP_LOGS_ENDPOINT", GetReceiverAddress(receiver) + OtlpLogsPath);
 
     private static bool FlushLog(IHost host)
     {

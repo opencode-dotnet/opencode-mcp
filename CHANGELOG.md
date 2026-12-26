@@ -45,6 +45,10 @@
 - Native packages for Alpine Linux, `OpenCodeDotNet.Mcp.linux-musl-x64` and `OpenCodeDotNet.Mcp.linux-musl-arm64`. The SDK selects them there. Before, it installed the package for other Linux systems, and the command did not start.
 - The server also answers clients that start with the older MCP handshake, `initialize`, such as Zed. Before, it refused them. Over local HTTP they get no dialogs.
 
+### Fixed
+
+- With telemetry over `http/protobuf`, the last logs before the server stops arrive too. Before, they were lost.
+
 ### Security
 
 - The Aspire AppHost now takes `YamlDotNet` 18.1.2 instead of the 18.1.0 that Aspire brings, which fixes [GHSA-r5w3-c3gf-w53h](https://github.com/advisories/GHSA-r5w3-c3gf-w53h) (high). It is a development and test dependency of the AppHost; the server and its packages do not contain it.

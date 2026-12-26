@@ -5,6 +5,7 @@ using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using OpenTelemetry;
+using OpenTelemetry.Logs;
 using OpenTelemetry.Metrics;
 using OpenTelemetry.Trace;
 
@@ -113,8 +114,22 @@ public static class ServiceDefaultsExtensions
                                 && !context.Request.Path.StartsWithSegments(AlivenessEndpointPath, StringComparison.OrdinalIgnoreCase))
                         .AddHttpClientInstrumentation();
                 }).UseOtlpExporter();
+            builder.Services.AddHostedService<LastLogs>();
         }
 
         return builder;
+    }
+
+    /// <summary>Sends the last logs when the host stops, because the container disposes the retry pipeline of the HTTP clients before the log provider. Traces and metrics go out before it.</summary>
+    private sealed class LastLogs(LoggerProvider logs) : IHostedService
+    {
+        public Task StartAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+
+        public Task StopAsync(CancellationToken cancellationToken)
+        {
+            // A receiver that works answers in milliseconds, and without one the server must still end soon.
+            logs.Shutdown(2_000);
+            return Task.CompletedTask;
+        }
     }
 }
