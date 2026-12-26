@@ -35,6 +35,14 @@ Launch the server directly with `--transport stdio`, or with
 to the absolute path of the server and the arguments to `--transport`, `stdio`. The server needs no .NET runtime. The
 transports, protocol, token and HTTP restrictions are the same. A local build is not an official release.
 
+### The Docker image
+
+This takes some minutes. The commands of the [container guide](../docs/container.md) then use your own image:
+
+```sh
+docker build -t ghcr.io/opencode-dotnet/opencode-mcp -f packaging/container/Dockerfile .
+```
+
 ## Develop
 
 One start brings an OpenCode of its own, this server and the [MCP Inspector](https://github.com/modelcontextprotocol/inspector). A scripted model answers, so you need no account:
