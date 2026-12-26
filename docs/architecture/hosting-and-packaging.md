@@ -81,7 +81,7 @@ runtime, so jobs that run .NET 10 code install the .NET 10 SDK beside it; `globa
   Aspire release.
 - The ServiceDefaults packages (OpenTelemetry, `Microsoft.Extensions.Http.Resilience`,
   `Microsoft.Extensions.ServiceDiscovery`) take the newest stable versions, never older than those of the pinned Aspire
-  release's ServiceDefaults template. They are a separate family from the common `Microsoft.Extensions` 10.0
+  release's ServiceDefaults template. They are a separate family from the common `Microsoft.Extensions`
   packages, which are not forced to match them. Hosting APIs the framework reference supplies need
   no central version.
 - OpenCode-backed MCP tools consume the published OpenCode .NET SDK package, never a project
