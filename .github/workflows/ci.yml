@@ -155,6 +155,15 @@ jobs:
           dotnet format style OpenCode.Mcp.slnx --verify-no-changes --no-restore --severity warn
           exit $LASTEXITCODE
 
+      # Users save this file in a folder of their own, where the settings of this repository do not hold.
+      - name: Build the Aspire file of the image
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $folder = New-Item -ItemType Directory (Join-Path $env:RUNNER_TEMP 'container')
+          Copy-Item packaging/container/apphost.cs $folder
+          dotnet build "$folder/apphost.cs" -p:TreatWarningsAsErrors=true
+          exit $LASTEXITCODE
+
       - name: Verify and run pinned ShellCheck
         shell: bash
         run: |

@@ -61,7 +61,7 @@ evidence, not records.
 Package versions live in `Directory.Packages.props`, the .NET SDK in `global.json`, the Aspire
 CLI in `dotnet-tools.json`, jscpd in `tools/jscpd/package.json`, and .NET
 tools in `dotnet-tools.json`. The base images of the Docker image are in `packaging/container/Dockerfile`: the .NET SDK
-moves with `global.json`, and Debian is pinned by its digest and moves with the product dependencies. A serious hole in Debian means a patch release.
+moves with `global.json`, and Debian is pinned by its digest and moves with the product dependencies, and so do the two packages at the top of `packaging/container/apphost.cs`. A serious hole in Debian means a patch release.
 The Aspire CLI pin in `dotnet-tools.json` and the Aspire packages in `Directory.Packages.props` move together in the product-dependencies commit.
 A refresh takes the latest stable versions; a prerelease arrives only with the work that needs it.
 It lands as one pull request with one commit per class, in this order, so a class can be reverted

@@ -4,7 +4,9 @@ Date: 2026-12-25
 
 One image has `opencode-mcp`, OpenCode and Git. Your agent works with it over HTTP, and OpenCode can change only the folders that you give it.
 
-**The image is not published yet.** Build it from this repository, which takes some minutes: `docker build -t opencode-mcp -f packaging/container/Dockerfile .`
+[The quickest way](#start-it) needs no account. When OpenCode on your machine has logins already, [the way with Aspire](#with-the-logins-of-your-machine) takes them along.
+
+**The image is not published yet.** Build it from this repository, which takes some minutes: `docker build -t opencode-mcp -t ghcr.io/opencode-dotnet/opencode-mcp -f packaging/container/Dockerfile .`
 
 ## Start it
 
@@ -45,7 +47,37 @@ claude mcp add --scope user --transport http opencode http://localhost:5099/mcp 
 
 - **Sign in,** with an account or a key: `docker exec -it opencode-mcp opencode auth login`. It works at once and stays in the volume `opencode-mcp`, like your sessions.
 - **Or start with a key.** Set the variable, for example `ANTHROPIC_API_KEY`, and add `-e ANTHROPIC_API_KEY` to `docker run`. The same works for other providers, such as `-e OPENAI_API_KEY`. From a file, for example a Docker secret: `-e OPENAI_API_KEY_FILE=/run/secrets/openai`. `OPENCODE_MCP_HTTP_TOKEN_FILE` takes the token in the same way, but then [a task can often read it](#what-to-know).
+- **Or take the logins of your machine along,** see the next section.
 - **Which model?** OpenCode takes the default of your provider. **But when a task has named a model, later tasks without one keep it, in all projects, also after you have signed in.** So a free model that was named once goes on reading your code. To be sure, name your model in `opencode.json`, see [below](#give-opencode-what-it-needs). `-e OPENCODE_DISABLE_FREE_MODELS=1` makes sure that no free model is used.
+
+## With the logins of your machine
+
+You need Docker, the .NET 10 SDK, and OpenCode with your logins. Save [`apphost.cs`](../packaging/container/apphost.cs) in an empty folder and start it there. It uses Aspire, which the SDK downloads. The first start takes some minutes and can ask you to trust a certificate for the dashboard:
+
+```sh
+dotnet run apphost.cs
+```
+
+1. **Open the dashboard** with the link that it prints. The first time it says that a parameter is missing: choose **Enter values**, write the folder with your projects, and let it save the answer.
+2. **Connect Claude Code.** The token is in the dashboard under Parameters. It stays the same at each start:
+
+   ```sh
+   claude mcp add --scope user --transport http opencode http://localhost:5099/mcp --header "Authorization: Bearer <token>"
+   ```
+
+What it does for you at each start:
+
+- **It copies your logins into the container,** also new and changed ones. OpenCode itself exports and imports them. To copy only some, name the providers: `dotnet run apphost.cs -- --logins anthropic,openai`.
+- **A new login becomes the active one there,** when it is the active one on your machine. A changed one does so only when its older copy was active there. Otherwise the choice in the container stays, also when you switch on your machine. To switch in the container: `docker exec -it opencode-mcp opencode auth switch`.
+- **It never removes a login in the container.** The older copy of a changed one stays there too, but inactive.
+- **It takes your name for commits** from Git.
+
+Four things to know:
+
+- **Your OpenCode rules do not come along,** only the logins. To be asked before a change, add `.WithArgs("--session-policy", "cautious")` to the container in `apphost.cs`.
+- **A login that lives in another program does not come along.** OpenCode calls such a login "external", and its secret is not in OpenCode.
+- **A login that renews itself,** such as ChatGPT, then lives in two places. After some time one of them can ask for a new sign-in. To avoid that, leave it out and sign in once inside the container.
+- **Ctrl+C stops the container.** Sessions and logins stay in the same volume that the command above uses. Use one way at a time, because both have the same name and port.
 
 ## Give OpenCode what it needs
 
