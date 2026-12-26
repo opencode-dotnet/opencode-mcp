@@ -169,7 +169,9 @@ public sealed class ServiceDefaultsExtensionsTests
             var builder = CreateOtlpBuilder(receiver, endpoint);
             await Assert.That(builder.Configuration["OTEL_EXPORTER_OTLP_ENDPOINT"]).IsEqualTo(endpoint).Because("a blank endpoint is another case than a missing one");
 
-            var flushed = FlushLog(builder);
+            using var host = builder.Build();
+
+            var flushed = FlushLog(host);
 
             await Assert.That(flushed).IsTrue();
             await Assert.That(received.Task.IsCompleted).IsFalse();
@@ -192,11 +194,13 @@ public sealed class ServiceDefaultsExtensionsTests
             await receiver.StartAsync(context.Execution.CancellationToken);
             var builder = CreateOtlpBuilder(receiver, GetReceiverAddress(receiver));
 
-            var flushed = FlushLog(builder);
+            using var host = builder.Build();
+
+            var flushed = FlushLog(host);
 
             await Assert.That(flushed).IsTrue();
-            await Assert.That(received.Task.IsCompletedSuccessfully).IsTrue()
-                .Because("ForceFlush finished, so the receiver must have accepted the OTLP log request");
+            // ForceFlush already returns when the log has left the queue; the request can still be on its way.
+            await received.Task.WaitAsync(TimeSpan.FromSeconds(30), context.Execution.CancellationToken);
         }
         finally
         {
@@ -407,15 +411,15 @@ public sealed class ServiceDefaultsExtensionsTests
     {
         var builder = new McpHostBuilder().WithOtlpEndpoint(endpoint)
             .WithConfiguration("OTEL_EXPORTER_OTLP_PROTOCOL", "http/protobuf")
+            .WithConfiguration("OTEL_EXPORTER_OTLP_TIMEOUT", "30000")
             .WithConfiguration("OTEL_EXPORTER_OTLP_LOGS_ENDPOINT", GetReceiverAddress(receiver) + OtlpLogsPath)
             .Build();
         McpApp.Configure(builder, McpTransport.Stdio);
         return builder;
     }
 
-    private static bool FlushLog(HostApplicationBuilder builder)
+    private static bool FlushLog(IHost host)
     {
-        using var host = builder.Build();
         var logger = host.Services.GetRequiredService<ILoggerFactory>().CreateLogger("OtlpActivationProbe");
         logger.LogInformation("OTLP activation probe");
         var provider = host.Services.GetRequiredService<LoggerProvider>();
