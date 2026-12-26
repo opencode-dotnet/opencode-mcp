@@ -158,6 +158,8 @@ scopes; ASP.NET Core, HTTP client, and runtime metrics; when `OTEL_EXPORTER_OTLP
 application, ASP.NET Core, and HTTP client traces that exclude the health endpoints (Aspire sets it for its resources, and OpenCode makes traces only with it too); a `self`
 liveness check; service discovery; and factory-created `HttpClient` instances with the standard
 resilience handler and service discovery. `/health` and `/alive` are mapped in Development only.
+One thing is added: when the host stops, it shuts the log provider down first. The container disposes the resilience
+handler's pipeline before that provider, so the last logs over `http/protobuf` would be lost otherwise.
 The adaptation changes names, namespaces, central package management, and real Native AOT
 necessities, never the behaviour for brevity. Registration stays wiring; behaviour and external I/O
 keep named, testable owners.
