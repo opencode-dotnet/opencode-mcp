@@ -1,4 +1,9 @@
+using System.Collections.Concurrent;
 using System.Net;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.Logging;
+using ModelContextProtocol;
 using OpenCode.Mcp.Delegation;
 using OpenCode.Mcp.Hosting;
 using OpenCode.Mcp.Hosting.Models;
@@ -56,6 +61,49 @@ public sealed class OpenCodeConnectionTests
 
         await Assert.That((await tools.ReplyAsync(null!, AllocationTests.FinishedAtOnce.Session, "per_1", "once", waitSeconds: 0)).Status).IsEqualTo(status);
         await Assert.That(requests.Answers).IsEqualTo(1);
+    }
+
+    /// <summary>After a crash OpenCode starts again in our container. First nobody answers, then it answers 503 until it is ready. Its address and its password were right all the time.</summary>
+    [Test]
+    public async Task GetAsync_Should_Wait_While_The_Named_OpenCode_Starts_Again()
+    {
+        const int nobody = 0;
+        var answers = new ConcurrentQueue<int>([503, 200, nobody, 503, 200]);
+        var builder = WebApplication.CreateSlimBuilder(["--urls", "http://127.0.0.1:0"]);
+        builder.Logging.ClearProviders();
+        await using var openCode = builder.Build();
+        openCode.Run(context =>
+        {
+            answers.TryDequeue(out var status);
+            if (status == nobody)
+            {
+                context.Abort();
+                return Task.CompletedTask;
+            }
+
+            context.Response.StatusCode = status;
+            return context.Response.WriteAsJsonAsync(new { version = "2.6.7", pid = 1, urls = Array.Empty<string>(), paths = new { tmp = "/tmp" } });
+        });
+        await openCode.StartAsync();
+        await using var connection = new OpenCodeConnection(TimeProvider.System, new OpenCodeAddress(new Uri(openCode.Urls.Single()), "right"));
+
+        var client = await connection.GetAsync(CancellationToken.None);
+        await Assert.That(answers.Count).IsEqualTo(3);
+        connection.Doubt(client);
+        await Assert.That(await connection.GetAsync(CancellationToken.None)).IsSameReferenceAs(client);
+        await Assert.That(answers).IsEmpty();
+
+        answers.Enqueue(503);
+        await using var late = new OpenCodeConnection(new HurriedTime(), new OpenCodeAddress(new Uri(openCode.Urls.Single()), "right"));
+        await Assert.That(() => late.GetAsync(CancellationToken.None)).Throws<McpException>().WithMessage("[opencode_unavailable] OpenCode is starting or stopping and is not ready yet. Call again in a moment.", StringComparison.Ordinal);
+    }
+
+    /// <summary>Ten seconds pass between two looks at the clock.</summary>
+    private sealed class HurriedTime : TimeProvider
+    {
+        private int _looks;
+
+        public override long GetTimestamp() => 10 * TimestampFrequency * _looks++;
     }
 
     internal sealed class Connection(params OpenCodeServer[] servers) : OpenCodeConnection(TimeProvider.System)
