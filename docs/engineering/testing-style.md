@@ -162,7 +162,7 @@ inputs exercise observation and fragmentation; they are not a protocol conforman
 - TUnit runs tests in parallel by default. Parallel keys and `[NotInParallel]` order tests inside
   one test application only, while the two test applications of a solution run can run at the same
   time. A test class that starts real processes carries `[NotInParallel("processes")]`.
-  `DelegationTests` alone runs three of its tests at once (`ThreeAtOnce`), also beside the others, because it holds most of our process tests and
+  `DelegationTests` alone runs three of its tests at once, and two on macOS (`FewAtOnce`), also beside the others, because it holds most of our process tests and
   one after another they took most of the CI time. Every
   process test uses dynamic loopback ports and its own owned roots, so the two applications may
   overlap. When contention appears, run the applications one after another rather than widening a
