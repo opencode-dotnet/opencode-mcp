@@ -70,6 +70,12 @@ jobs:
           foreach ($script in 'install.sh', 'install.ps1') {
             if (-not (Select-String "packaging/install/$script" -Pattern "RELEASE_VERSION='$env:VERSION'", "ReleaseVersion = '$env:VERSION'" -SimpleMatch)) { throw "$script installs another version." }
           }
+          # Readers copy the commands of these pages.
+          foreach ($page in 'README.md', 'packaging/README.md', 'docs/install.md', 'docs/container.md') {
+            $text = Get-Content $page -Raw
+            $older = [regex]::Matches($text, '\d+\.\d+\.\d+-preview\.\d+').Value | Where-Object { $_ -cne $env:VERSION }
+            if (-not $text.Contains($env:VERSION) -or $older) { throw "$page does not name $env:VERSION everywhere." }
+          }
           if ($env:PUBLISH -eq 'true' -and $env:GITHUB_REF -cne 'refs/heads/master') { throw 'Publish from master only.' }
           if ($env:PUBLISH -eq 'true' -and -not $env:NOTES) { throw 'Publishing needs release notes.' }
           # This job runs again only when all jobs do, and then the files are built anew.
@@ -260,5 +266,8 @@ jobs:
             dotnet tool install -g OpenCodeDotNet.Mcp --version "$VERSION" --no-http-cache && break
             sleep 60
           done
-          ask "$HOME/.dotnet/tools/opencode-mcp"
+          tool="$HOME/.dotnet/tools/opencode-mcp"
+          # There .NET creates a .cmd for a native tool, and this shell does not add the ending.
+          if [ "$RUNNER_OS" = Windows ]; then tool+=.cmd; fi
+          ask "$tool"
           ask dotnet dnx -v minimal "OpenCodeDotNet.Mcp@$VERSION" --yes -- --transport stdio
