@@ -12,7 +12,6 @@ One image has `opencode-mcp`, OpenCode and Git. Your agent works with it over HT
 |---|---|
 | `latest` | The newest release, for now a preview |
 | `0.2.0`, `0.2.0-opencode2.6.7` | Exactly this release, with the OpenCode that it was tested with. They never change |
-| `edge` | The newest state of `master`. It can break |
 
 ## Start it
 
