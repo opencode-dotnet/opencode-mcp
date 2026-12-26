@@ -3,7 +3,7 @@
     <!-- analyzers -->
     <PackageVersion Include="Meziantou.Analyzer" Version="3.0.340" />
     <PackageVersion Include="Microsoft.CodeAnalysis.BannedApiAnalyzers" Version="5.6.0" />
-    <PackageVersion Include="Microsoft.CodeAnalysis.NetAnalyzers" Version="11.0.100" />
+    <PackageVersion Include="Microsoft.CodeAnalysis.NetAnalyzers" Version="11.0.101" />
     <PackageVersion Include="Microsoft.Testing.Extensions.HangDump" Version="2.5.3" />
     <PackageVersion Include="Microsoft.VisualStudio.Threading.Analyzers" Version="18.12.1" />
     <PackageVersion Include="Roslynator.Analyzers" Version="5.0.1" />
@@ -29,7 +29,7 @@
     <PackageVersion Include="Aspire.Hosting.Dotnet" Version="17.0.2" />
     <PackageVersion Include="YamlDotNet" Version="18.1.2" />
     <!-- microsoft packages -->
-    <PackageVersion Include="Microsoft.SourceLink.GitHub" Version="11.0.100" />
+    <PackageVersion Include="Microsoft.SourceLink.GitHub" Version="11.0.101" />
     <!-- test packages -->
     <PackageVersion Include="Aspire.Hosting.Testing" Version="17.0.2" />
     <PackageVersion Include="NSubstitute" Version="6.2.0" />
