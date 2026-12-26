@@ -1,17 +1,22 @@
+using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Net.Http.Headers;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
 using OpenCode.Mcp.Delegation;
 using OpenCode.Mcp.Hosting;
 using OpenCode.Mcp.Hosting.Models;
+using OpenCode.Mcp.Tests.ServiceDefaults;
 using OpenCode.Mcp.Tests.Support;
 using OpenCode.Sdk;
 using OpenCode.Sdk.Models;
+using OpenTelemetry.Trace;
 
 namespace OpenCode.Mcp.Tests.Delegation;
 
@@ -257,6 +262,29 @@ public sealed partial class DelegationTests
         await EndAsync(service);
     }
 
+    /// <summary>For MCP a task that failed is a call that worked. Whoever watches the server must still see the failure and its reason, in the log and in the trace, and neither the task nor the answer.</summary>
+    [Test]
+    [Arguments("FAIL\nSAY secret-words", "failed", LogLevel.Warning, ActivityStatusCode.Error)]
+    [Arguments("SAY secret-words", "succeeded", LogLevel.Information, ActivityStatusCode.Unset)]
+    public async Task Delegate_Should_Tell_The_Log_And_The_Trace_How_The_Task_Ended(string prompt, string outcome, LogLevel level, ActivityStatusCode status)
+    {
+        using var log = new ToolLog();
+        var traces = new ConcurrentQueue<Activity>();
+        using var service = await StartServiceAsync("right");
+        var server = await StartServerAsync(TimeSpan.FromSeconds(50), more: services => services.AddSingleton<ILoggerProvider>(log)
+            .AddOpenTelemetry().WithTracing(tracing => tracing.AddAspNetCoreInstrumentation().AddProcessor(new ServiceDefaultsExtensionsTests.RecordingActivityProcessor(traces))));
+        var report = JsonNode.Parse((await SendAsync(server, "delegate", new JsonObject { ["prompt"] = prompt, ["directory"] = Launch.WorkingDirectory })).Text)!;
+        var port = new Uri(server.Urls.Single()).Port;
+        await server.StopAsync(_guard.Token);
+        await EndAsync(service);
+
+        var error = (string?)report["error"];
+        await Assert.That((string?)report["outcome"]).IsEqualTo(outcome);
+        await Assert.That(log.Entries).IsEquivalentTo([(level, $"delegate in the session {report["session_id"]}: {outcome}.{(error is null ? "" : " " + error)}")]);
+        await Assert.That(traces.Where(trace => trace.GetTagItem("server.port") is int own && own == port).Select(static trace => (trace.Status, trace.StatusDescription))).IsEquivalentTo([(status, error)]);
+        await Assert.That($"{error}").DoesNotContain("secret-words");
+    }
+
     private async Task PrepareRepositoryAsync()
     {
         await WriteSecretAsync();
@@ -301,10 +329,14 @@ public sealed partial class DelegationTests
         new(HttpAuthorizationPolicy.ResolveToken(BootstrapAssertions.HttpToken).CreateStateKey("right"), TimeProvider.System) { LongestRequest = longestRequest };
 
     /// <summary>Starts another copy of the server in this process. All of them use the OpenCode of the test.</summary>
-    private async Task<WebApplication> StartServerAsync(TimeSpan longestRequest, Interaction? interaction = null)
+    private async Task<WebApplication> StartServerAsync(TimeSpan longestRequest, Interaction? interaction = null, Action<IServiceCollection>? more = null)
     {
         var token = HttpAuthorizationPolicy.ResolveToken(BootstrapAssertions.HttpToken);
-        var server = (WebApplication)new McpHostFactory(services => services.AddSingleton(CreateStates(longestRequest)))
+        var server = (WebApplication)new McpHostFactory(services =>
+            {
+                services.AddSingleton(CreateStates(longestRequest));
+                more?.Invoke(services);
+            })
             .Create(TransportSelector.Parse(["--transport", "http", "--urls", "http://127.0.0.1:0", "--OTEL_EXPORTER_OTLP_ENDPOINT="]) with { HttpToken = token, OpenCode = new OpenCodeAddress(new Uri(_address), "right"), Interaction = interaction ?? new Interaction(InteractionMode.AskUser, InteractionMode.AskUser) });
         _servers.Add(server);
         await server.StartAsync(_guard.Token);
@@ -357,5 +389,23 @@ public sealed partial class DelegationTests
             ProtocolVersion = protocol,
             Handlers = new McpClientHandlers { ElicitationHandler = LatestUser },
         }, cancellationToken: _guard.Token);
+    }
+
+    /// <summary>Keeps the lines of the tools. A substitute is too late for them, because .NET uses the object of a line again.</summary>
+    private sealed class ToolLog : ILoggerProvider, ILogger
+    {
+        public ConcurrentQueue<(LogLevel Level, string Text)> Entries { get; } = [];
+
+        public ILogger CreateLogger(string categoryName) => categoryName == typeof(DelegationTools).FullName ? this : NullLogger.Instance;
+
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+
+        public bool IsEnabled(LogLevel logLevel) => true;
+
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter) => Entries.Enqueue((logLevel, formatter(state, exception)));
+
+        public void Dispose()
+        {
+        }
     }
 }

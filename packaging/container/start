@@ -39,22 +39,26 @@ opencode service set password "$password" >&2
 # A task can print its own environment, so the token of our server is not in it.
 (
   unset OPENCODE_MCP_HTTP_TOKEN
-  while :; do opencode serve --service >&2 || true; sleep 1; done
+  while :; do opencode serve --service || true; sleep 1; done
 ) &
 
 # Whoever reaches our server must find OpenCode there. A command such as `opencode auth` would start a second one otherwise.
 until bash -c 'exec 3<>/dev/tcp/127.0.0.1/4096' 2>/dev/null; do sleep 0.2; done
 
 # Without a key and a login OpenCode takes a free model of its own provider. A login can still come later, so this only goes into the log.
-( { [ -z "$OPENCODE_API_KEY" ] && models=$(opencode models) && [ -n "$models" ] && ! echo "$models" | grep -qv '^opencode/' && [ "$(opencode auth export)" = "[]" ] \
+# With apphost.cs the logins always come later, so it says when it has brought them.
+( { [ -z "$OPENCODE_MCP_ASPIRE" ] || for _ in $(seq 60); do [ -e /run/logins ] && break; sleep 1; done
+  [ -z "$OPENCODE_API_KEY" ] && models=$(opencode models) && [ -n "$models" ] && ! echo "$models" | grep -qv '^opencode/' && [ "$(opencode auth export)" = "[]" ] \
   && echo "There is no key and no login, so OpenCode takes a free model on the internet. What it reads in your projects goes there. To take your own model, sign in inside the container or start it with a key." >&2; } & )
 
 # Only what our server needs, and no key of a provider. The token never stands in a command, because a task can see every command.
 for name in $(env | sed -n 's/^\([A-Za-z_][A-Za-z0-9_]*\)=.*/\1/p'); do
   case $name in PATH | OPENCODE_MCP_* | OTEL_* | SSL_CERT_*) ;; *) unset "$name" ;; esac
 done
+# The dashboard finds the logs and traces of a container with a fixed name only without the number that Aspire gives it.
+[ -z "$OPENCODE_MCP_ASPIRE" ] || unset OTEL_RESOURCE_ATTRIBUTES
 export DOTNET_RUNNING_IN_CONTAINER=true OPENCODE_MCP_URL=http://127.0.0.1:4096 OPENCODE_MCP_PASSWORD="$password"
 
-# Its log leaves out the single requests.
-exec env Logging__LogLevel__Microsoft.AspNetCore=Warning \
-  setpriv --reuid 65532 --regid 65532 --clear-groups /opt/opencode-mcp/opencode-mcp --transport http --urls http://0.0.0.0:8080 "$@"
+# Its log leaves out the single requests, also those of the telemetry, and is no error output here. .NET looks for certificates in a home, and no task can write into this one.
+exec env HOME=/opt/opencode-mcp Logging__LogLevel__Microsoft.AspNetCore=Warning Logging__LogLevel__Polly=Warning \
+  setpriv --reuid 65532 --regid 65532 --clear-groups /opt/opencode-mcp/opencode-mcp --transport http --urls http://0.0.0.0:8080 "$@" 2>&1

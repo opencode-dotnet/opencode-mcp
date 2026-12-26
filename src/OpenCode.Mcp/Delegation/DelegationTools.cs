@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using System.Diagnostics;
 using System.Text.Json;
 using Microsoft.Extensions.AI;
 using ModelContextProtocol;
@@ -20,7 +21,8 @@ namespace OpenCode.Mcp.Delegation;
 /// <param name="time">Measures the waiting.</param>
 /// <param name="lifetime">Says when the server stops.</param>
 /// <param name="states">Signs what the client carries between two requests, or null over stdio.</param>
-internal sealed class DelegationTools(OpenCodeConnection connection, ProductIdentity identity, Interaction interaction, SessionPolicy policy, LostCalls lost, TimeProvider time, IHostApplicationLifetime? lifetime = null, CallStates? states = null)
+/// <param name="log">Tells whoever watches the server how the tasks end.</param>
+internal sealed partial class DelegationTools(OpenCodeConnection connection, ProductIdentity identity, Interaction interaction, SessionPolicy policy, LostCalls lost, TimeProvider time, IHostApplicationLifetime? lifetime = null, CallStates? states = null, ILogger<DelegationTools>? log = null)
 {
     private const int LongestWait = 3600;
     private const int LongestStop = 10;
@@ -371,6 +373,7 @@ internal sealed class DelegationTools(OpenCodeConnection connection, ProductIden
                     }
 
                     var report = await SessionReport.ReadAsync(client, sessionId, work, ended, notes, time.GetUtcNow(), page, cancellationToken).ConfigureAwait(false);
+                    Tell(report, turn, isReading: stops || page is not null);
                     return stops && !ended ? report with { Status = "running", Requests = null, Next = "Something still works. Call `cancel` again, or tell the user to stop it in OpenCode." } : report;
                 }).ConfigureAwait(false);
             }
@@ -380,6 +383,24 @@ internal sealed class DelegationTools(OpenCodeConnection connection, ProductIden
             }
         }
     }
+
+    /// <summary>For MCP a task that failed is a call that worked, so the log and the trace would show a success. `result` and `cancel` also find what failed long ago.</summary>
+    private void Tell(SessionReport report, CallTurn turn, bool isReading)
+    {
+        var hasFailed = !isReading && report.Outcome == SessionInfoOutcome.Values.Failed;
+        for (var step = hasFailed ? Activity.Current : null; step is not null; step = step.Parent)
+        {
+            step.SetStatus(ActivityStatusCode.Error, report.Error);
+        }
+
+        if (log is not null)
+        {
+            LogOutcome(log, hasFailed ? LogLevel.Warning : LogLevel.Information, turn.Tool, report.SessionId, report.Outcome ?? report.Status, report.Error is null ? "" : " " + report.Error);
+        }
+    }
+
+    [LoggerMessage("{Tool} in the session {SessionId}: {Outcome}.{Reason}")]
+    private static partial void LogOutcome(ILogger log, LogLevel level, string tool, string sessionId, string outcome, string reason);
 
     /// <summary>Waits as long as this request can. When the server stops, another one goes on.</summary>
     private static async Task<bool> WaitAsync(SessionWork work, CallTurn turn, CancellationToken cancellationToken)

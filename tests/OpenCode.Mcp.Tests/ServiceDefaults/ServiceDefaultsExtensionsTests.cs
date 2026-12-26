@@ -481,7 +481,7 @@ public sealed class ServiceDefaultsExtensionsTests
         }
     }
 
-    private sealed class RecordingActivityProcessor(ConcurrentQueue<Activity> activities) : BaseProcessor<Activity>
+    internal sealed class RecordingActivityProcessor(ConcurrentQueue<Activity> activities) : BaseProcessor<Activity>
     {
         public override void OnEnd(Activity data) => activities.Enqueue(data);
     }
