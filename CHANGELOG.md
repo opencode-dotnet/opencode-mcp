@@ -2,7 +2,7 @@
 
 ## [Unreleased]
 
-## [0.1.0-preview.4] - DATE
+## [0.1.0-preview.4] - 2026-12-27
 
 The first preview that gives work to OpenCode. Until now the server could only check the connection.
 
