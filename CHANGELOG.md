@@ -15,10 +15,13 @@
 - Each native package has the license files of .NET and of every library that brings one, and `OpenCodeDotNet.Mcp.any` those of the libraries, in `licenses/`, one folder for each package. `THIRD-PARTY-NOTICES.md` still names all of them.
 - The packages no longer name `System.IO.Hashing` or carry its license file. The server does not contain it.
 - The MCP C# SDK is updated from 2.3.1 to 2.5.0. The server now brings the .NET 11 versions of the `Microsoft.Extensions` abstractions; it still runs on .NET 10.
-- OpenTelemetry is updated from 1.17.0 to 1.21.0. If you configure telemetry, you can notice this:
+- OpenTelemetry is updated from 1.17.0 to 1.22.0. If you configure telemetry, you can notice this:
   - `OTEL_EVENT_ATTRIBUTE_COUNT_LIMIT` and `OTEL_LINK_ATTRIBUTE_COUNT_LIMIT` fall back to `OTEL_ATTRIBUTE_COUNT_LIMIT` when they are not set, no longer to `OTEL_SPAN_ATTRIBUTE_COUNT_LIMIT`. `OTEL_ATTRIBUTE_VALUE_LENGTH_LIMIT` now also cuts byte arrays.
   - The exporter no longer logs its own HTTP requests at the information level.
   - A 5xx answer without an exception has `error.type` in traces and metrics.
+  - `url.query` in a trace no longer starts with `?`.
+  - The exporter no longer keeps cookies that your collector sets.
+- `Microsoft.Extensions.Http.Resilience` and `Microsoft.Extensions.ServiceDiscovery` are updated from 10.10.0 to 11.1.0, and Polly from 8.4.2 to 8.7.0. With them comes one new library, `Microsoft.Extensions.Compliance.Redaction`.
 - Aspire is updated from 13.6.5 to 17.0.2. It is a development and test dependency; the server and its packages do not contain it.
 - Requests of the server to this machine no longer go through a proxy that you have configured, for example to a local telemetry collector.
 

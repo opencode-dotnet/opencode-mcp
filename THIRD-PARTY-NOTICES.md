@@ -52,21 +52,21 @@ SOFTWARE.
 ### Microsoft.Extensions packages
 
 <!-- native-package: Microsoft.Extensions.AI.Abstractions/11.1.0 -->
-<!-- native-package: Microsoft.Extensions.AmbientMetadata.Application/10.10.0 -->
-<!-- native-package: Microsoft.Extensions.Compliance.Abstractions/10.10.0 -->
-<!-- native-package: Microsoft.Extensions.DependencyInjection.AutoActivation/10.10.0 -->
-<!-- native-package: Microsoft.Extensions.Diagnostics.ExceptionSummarization/10.10.0 -->
-<!-- native-package: Microsoft.Extensions.Http.Diagnostics/10.10.0 -->
-<!-- native-package: Microsoft.Extensions.Http.Resilience/10.10.0 -->
-<!-- native-package: Microsoft.Extensions.Resilience/10.10.0 -->
-<!-- native-package: Microsoft.Extensions.ServiceDiscovery/10.10.0 -->
-<!-- native-package: Microsoft.Extensions.ServiceDiscovery.Abstractions/10.10.0 -->
-<!-- native-package: Microsoft.Extensions.Telemetry/10.10.0 -->
-<!-- native-package: Microsoft.Extensions.Telemetry.Abstractions/10.10.0 -->
+<!-- native-package: Microsoft.Extensions.AmbientMetadata.Application/11.1.0 -->
+<!-- native-package: Microsoft.Extensions.Compliance.Abstractions/11.1.0 -->
+<!-- native-package: Microsoft.Extensions.Compliance.Redaction/11.1.0 -->
+<!-- native-package: Microsoft.Extensions.DependencyInjection.AutoActivation/11.1.0 -->
+<!-- native-package: Microsoft.Extensions.Diagnostics.ExceptionSummarization/11.1.0 -->
+<!-- native-package: Microsoft.Extensions.Http.Diagnostics/11.1.0 -->
+<!-- native-package: Microsoft.Extensions.Http.Resilience/11.1.0 -->
+<!-- native-package: Microsoft.Extensions.Resilience/11.1.0 -->
+<!-- native-package: Microsoft.Extensions.ServiceDiscovery/11.1.0 -->
+<!-- native-package: Microsoft.Extensions.ServiceDiscovery.Abstractions/11.1.0 -->
+<!-- native-package: Microsoft.Extensions.Telemetry/11.1.0 -->
+<!-- native-package: Microsoft.Extensions.Telemetry.Abstractions/11.1.0 -->
 
-Source: `dotnet/extensions`, commits `ec513f282588f3913b27da41b51bca01c333b3a7`
-(AI.Abstractions) and `02107c65bab30aad9e35b5133ed643eaa77bccd8` (the other packages),
-as identified by their NuGet repository metadata. Both commits carry this `LICENSE`:
+Source: `dotnet/extensions`, commit `ec513f282588f3913b27da41b51bca01c333b3a7`,
+as identified by their NuGet repository metadata. The commit carries this `LICENSE`:
 
 ```text
 The MIT License (MIT)
@@ -98,18 +98,18 @@ The package metadata additionally states: © Microsoft Corporation. All rights r
 
 ### Polly
 
-<!-- native-package: Polly.Core/8.4.2 -->
-<!-- native-package: Polly.Extensions/8.4.2 -->
-<!-- native-package: Polly.RateLimiting/8.4.2 -->
+<!-- native-package: Polly.Core/8.7.0 -->
+<!-- native-package: Polly.Extensions/8.7.0 -->
+<!-- native-package: Polly.RateLimiting/8.7.0 -->
 
-Source: `App-vNext/Polly`, commit `077cf388fc5a85a7f6cd0fdcb2b68d17a898019e`,
-as identified by the resolved packages. Package copyright: Copyright (c) 2024, App vNext.
+Source: `App-vNext/Polly`, commit `a824c6b9258daa2879b8fa2ea768bf06bd5e6cf0`,
+as identified by the resolved packages. Package copyright: Copyright (c) 2015-2026, App vNext.
 The commit's `LICENSE` follows without changing its copyright years:
 
 ```text
 BSD 3-Clause License
 
-Copyright (c) 2015-2023, App vNext
+Copyright (c) 2015-2025, App vNext
 
 Redistribution and use in source and binary forms, with or without
 modification, are permitted provided that the following conditions are met:
@@ -195,22 +195,22 @@ redistributed product code. No SDK source was modified or vendored here.
 
 ### OpenTelemetry
 
-<!-- native-package: OpenTelemetry/1.21.0 -->
-<!-- native-package: OpenTelemetry.Api/1.21.0 -->
-<!-- native-package: OpenTelemetry.Api.ProviderBuilderExtensions/1.21.0 -->
-<!-- native-package: OpenTelemetry.Exporter.OpenTelemetryProtocol/1.21.0 -->
-<!-- native-package: OpenTelemetry.Extensions.Hosting/1.21.0 -->
-<!-- native-package: OpenTelemetry.Instrumentation.AspNetCore/1.21.0 -->
-<!-- native-package: OpenTelemetry.Instrumentation.Http/1.21.0 -->
-<!-- native-package: OpenTelemetry.Instrumentation.Runtime/1.21.0 -->
+<!-- native-package: OpenTelemetry/1.22.0 -->
+<!-- native-package: OpenTelemetry.Api/1.22.0 -->
+<!-- native-package: OpenTelemetry.Api.ProviderBuilderExtensions/1.22.0 -->
+<!-- native-package: OpenTelemetry.Exporter.OpenTelemetryProtocol/1.22.0 -->
+<!-- native-package: OpenTelemetry.Extensions.Hosting/1.22.0 -->
+<!-- native-package: OpenTelemetry.Instrumentation.AspNetCore/1.22.0 -->
+<!-- native-package: OpenTelemetry.Instrumentation.Http/1.22.0 -->
+<!-- native-package: OpenTelemetry.Instrumentation.Runtime/1.22.0 -->
 
 Copyright The OpenTelemetry Authors. Licensed under Apache-2.0, reproduced below.
 Source commits from package metadata:
 
-- `open-telemetry/opentelemetry-dotnet`: `51c6db11dadde6ed5019af4f42332860f1a5d8da`.
-- `open-telemetry/opentelemetry-dotnet-contrib`: `2b12c9bf9d97572dc8e351ded2d4fe2ded5d2bd3`
-  (ASP.NET Core), `f89e2f845da1ebaedc26a28f74e7ca573247c6e7` (HTTP),
-  `0ef1fd9f0a1bc00a6b418e4ad5c61f88481da16a` (Runtime).
+- `open-telemetry/opentelemetry-dotnet`: `2563321301c8ddaed308a00add77ecfaaa341bf5`.
+- `open-telemetry/opentelemetry-dotnet-contrib`: `fb795f8b9d72fd96570dcd0e643ebfa61b90669a`
+  (ASP.NET Core), `d75615ec2a6319ddb78acefe364aa0e959a39e40` (HTTP),
+  `d19bb40cdda154a8c26a46c337ee468832d250ca` (Runtime).
 
 The core repository's `THIRD-PARTY-NOTICES.TXT` additionally attributes .NET to
 Copyright (c) .NET Foundation and Contributors under the MIT notice reproduced in the
