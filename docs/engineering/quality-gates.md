@@ -220,7 +220,8 @@ for a publication, so a pull request proves what a release proves:
   they support, and also start in a plain Ubuntu 22.04 container without .NET. On all six, no library lies beside the
   server, so it is really native.
 - **On Alpine Linux, x64 and Arm64:** the same for the two musl packages, installed with `dotnet tool install -g` in
-  Microsoft's image with SDK 10.
+  Microsoft's image with SDK 10. From the final files, the install script installs the archive in a plain Alpine container
+  without .NET and without a network, the server answers, and the removal leaves nothing. The installer pass runs there on x64.
 - **Once:** the package for the .NET runtime installs by its own name, and `ExecutableTests` pass on it. It also starts
   when the SDK chooses it. The packages are exactly those that the project file lists, have the version, carry
   `server.json`, and name the commit of the run. Every package and archive with libraries in it has their

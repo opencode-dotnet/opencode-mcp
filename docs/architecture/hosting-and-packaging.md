@@ -187,9 +187,8 @@ discovery-scheme, gRPC and cloud-exporter hooks. Its derivation notice is in
 `ToolPackageRuntimeIdentifiers` in the product project is the one list of platforms. `packages.yml` says on which
 machine each one is built, and refuses to start when the two differ. `release.yml` has no list of its own.
 
-- **Six platforms with a native package and an archive:** Windows, Linux with glibc, and macOS, on x64 and Arm64.
-- **Alpine Linux on x64 and Arm64,** `linux-musl-x64` and `linux-musl-arm64`: a native package, built in Microsoft's Alpine
-  image of the pinned SDK. There is no archive, so the install scripts do not support Alpine.
+- **Eight platforms with a native package and an archive:** Windows, Linux with glibc, Linux with musl, and macOS, on x64 and Arm64.
+  The two for musl, `linux-musl-x64` and `linux-musl-arm64`, are built in Microsoft's Alpine image of the pinned SDK.
 - **`any`:** `OpenCodeDotNet.Mcp.any` runs on the .NET runtime. The SDK chooses it on a machine for which the list has no
   native package, such as 32-bit ARM.
 
@@ -398,8 +397,8 @@ a script does nothing. The scripts configure no MCP client, start no daemon and 
 
 **Requirements.** Unix: the ordinary tools, `tar`, `curl` for downloads, and `sha256sum` on Linux or `shasum` on
 macOS. Windows: Windows PowerShell 5.1 or PowerShell 7; 5.1 enables TLS 1.2 for downloads when needed. A removal needs
-neither network nor archive tools. The scripts choose among the six native platforms, also for a shell under Rosetta or
-a process of another architecture on Windows. They refuse other systems, 32-bit shells, and a Linux without glibc.
+neither network nor archive tools. The scripts choose among the eight native platforms, also for a shell under Rosetta or
+a process of another architecture on Windows. They refuse other systems, 32-bit shells, and a Linux with neither glibc nor musl.
 
 #### Results and diagnostics
 
@@ -422,7 +421,7 @@ error, not an `exit` that closes the caller. `-Verbose` shows the cause of a fai
 | `Uninstall accepts only the installation directory.` | Another option with uninstall; Unix also permits its data directory |
 | `Unsupported platform: <os>/<architecture>.` | |
 | `A 64-bit operating system and shell process are required.` | |
-| `Linux requires glibc. On Alpine Linux, use the NuGet package: dotnet tool install -g OpenCodeDotNet.Mcp --version <version>` | |
+| `Linux requires glibc or musl.` | |
 | `The installed server is in use. Close the program that runs it, then try again.` | Windows, after 10 seconds |
 | `Required command is unavailable: <name>.` | |
 | `Install collision: <absolute-path>.` | A foreign folder or command |

@@ -10,7 +10,7 @@ on:
         type: boolean
     outputs:
       platforms:
-        description: The platforms with an archive, as a matrix
+        description: The platforms whose archive runs on a machine of GitHub, as a matrix
         value: ${{ jobs.platforms.outputs.archives }}
 
 permissions: {}
@@ -129,7 +129,9 @@ jobs:
           docker pull --quiet ubuntu:22.04
           answer=$({ echo "$REQUEST"; sleep 10; } | docker run --rm -i --network none -v "$(dirname "$OPENCODE_MCP_TEST_EXECUTABLE"):/server:ro" ubuntu:22.04 /server/OpenCode.Mcp)
           [[ $answer == *'"bootstrap_ping"'* ]] || { echo "Unexpected answer: $answer"; exit 1; }
-      - name: Make the archive
+      - &archive
+        name: Make the archive
+        shell: pwsh
         run: |
           $source = Split-Path $env:OPENCODE_MCP_TEST_EXECUTABLE
           New-Item -ItemType Directory payload, archives | Out-Null
@@ -151,7 +153,8 @@ jobs:
           path: src/OpenCode.Mcp/bin/Release/net10.0/${{ matrix.rid }}/native/
           if-no-files-found: error
           retention-days: 90
-      - name: Upload the package and the archive
+      - &upload
+        name: Upload the package and the archive
         uses: actions/upload-artifact@v7
         with:
           name: platform-${{ matrix.rid }}
@@ -200,17 +203,13 @@ jobs:
             managed=$(find "$(dirname "$OPENCODE_MCP_TEST_EXECUTABLE")" -name "*.dll" -o -name "*.runtimeconfig.json")
             [ -z "$managed" ] || { echo "The server is not native: $managed"; exit 1; }
             dotnet "$SOURCE/tests/OpenCode.Mcp.Tests/bin/Release/net10.0/OpenCode.Mcp.Tests.dll" --treenode-filter "/*/*/ExecutableTests/*" --minimum-expected-tests 1'
+      - name: Take the server out of the tested package
+        run: |
+          unzip -q "packages/*.${{ matrix.rid }}.*.nupkg" 'tools/*' -d tested
+          echo "OPENCODE_MCP_TEST_EXECUTABLE=$(find "$PWD/tested" -name OpenCode.Mcp)" >> "$GITHUB_ENV"
+      - *archive
       - *symbols
-      - name: Upload the package
-        uses: actions/upload-artifact@v7
-        with:
-          name: platform-${{ matrix.rid }}
-          # There is no archive. With one path alone the action would leave out the folder "packages".
-          path: |
-            packages/*.${{ matrix.rid }}.*.nupkg
-            archives/*
-          if-no-files-found: error
-          retention-days: 7
+      - *upload
 
   # The image gets the same server as the packages. Nothing is compiled a second time for it.
   image:
@@ -357,3 +356,39 @@ jobs:
         if: runner.os == 'Windows'
         shell: powershell
         run: tests/install/install-test.ps1 -Assets release/archives
+
+  alpine-script:
+    name: Install with the script (${{ matrix.rid }})
+    needs: [platforms, assemble]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.platforms.outputs.alpine) }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - *checkout
+      - name: Download the release
+        uses: actions/download-artifact@v8
+        with:
+          name: release
+          path: release
+      - name: Install, start and uninstall on an Alpine without .NET
+        run: |
+          docker run --rm --network none -v "$PWD/release/archives:/archives:ro" -e REQUEST alpine:3.24 sh -euc '
+            sh /archives/install.sh --asset-dir /archives
+            answer=$({ echo "$REQUEST"; sleep 10; } | ~/.local/bin/opencode-mcp)
+            case $answer in *"\"bootstrap_ping\""*) ;; *) echo "Unexpected answer: $answer"; exit 1 ;; esac
+            sh /archives/install.sh --uninstall
+            left=$(find ~ -name "*opencode-mcp*")
+            [ -z "$left" ] || { echo "Left behind: $left"; exit 1; }'
+      # Microsoft's Alpine image has PowerShell for x64 only. The test wants a user who is not root.
+      - name: Test the install script
+        if: matrix.rid == 'linux-musl-x64'
+        run: |
+          docker run --rm -u app -v "$PWD:/repository:ro" -e RUNNER_ENVIRONMENT -e RUNNER_TEMP=/tmp mcr.microsoft.com/dotnet/sdk:10.0-alpine \
+            pwsh /repository/tests/install/install-test.ps1 -Assets /repository/release/archives

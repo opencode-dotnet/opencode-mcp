@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Added
+
+- Alpine Linux without .NET: archives for x64 and Arm64, `linux-musl-x64` and `linux-musl-arm64`. The install script chooses them there; before, it refused.
+
 ## [0.1.0-preview.4] - 2026-12-27
 
 The first preview that gives work to OpenCode. Until now the server could only check the connection.

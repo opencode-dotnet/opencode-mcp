@@ -61,7 +61,7 @@ prepare_path() {
     [ "$add_path" = 1 ] && [ "$path_owned" = 0 ] || return 0
     path_kind=0
     case ${SHELL##*/} in
-        sh) path_file=$HOME/.profile ;;
+        sh|ash) path_file=$HOME/.profile ;;
         bash) path_file=$HOME/.profile
             for name in .bash_profile .bash_login .profile; do
                 if [ -f "$HOME/$name" ]; then path_file=$HOME/$name; break; fi
@@ -170,8 +170,10 @@ OPENCODE_MCP_RELEASE_VERSION='0.1.0-preview.4'
     os=$(uname -s); arch=$(uname -m)
     [ "$(getconf LONG_BIT 2>/dev/null)" = 64 ] || refuse 'A 64-bit operating system and shell process are required.'
     case $os in
-        Linux) case $(getconf GNU_LIBC_VERSION 2>/dev/null) in 'glibc '*) ;; *) refuse "Linux requires glibc. On Alpine Linux, use the NuGet package: dotnet tool install -g OpenCodeDotNet.Mcp --version $version" ;; esac
-            prefix=linux; tools=sha256sum ;;
+        Linux) if getconf GNU_LIBC_VERSION >/dev/null 2>&1; then prefix=linux
+            elif ldd --version 2>&1 | grep -q musl; then prefix=linux-musl
+            else refuse 'Linux requires glibc or musl.'; fi
+            tools=sha256sum ;;
         Darwin) if [ "$(sysctl -n hw.optional.arm64 2>/dev/null)" = 1 ]; then arch=arm64; fi
             prefix=osx; tools=shasum ;;
         *) refuse "Unsupported platform: $os/$arch." ;;

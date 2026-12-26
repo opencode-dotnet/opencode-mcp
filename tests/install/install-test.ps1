@@ -8,7 +8,7 @@ $shell = (Get-Process -Id $PID).Path
 $Assets = (Resolve-Path $Assets).Path
 $script = Join-Path $Assets $(if ($windows) { 'install.ps1' } else { 'install.sh' })
 $suffix = if ($windows) { '.zip' } else { '.tar.gz' }
-$system = if ($windows) { 'win' } elseif ($IsMacOS) { 'osx' } else { 'linux' }
+$system = if ($windows) { 'win' } elseif ($IsMacOS) { 'osx' } elseif ([Runtime.InteropServices.RuntimeInformation]::RuntimeIdentifier -like '*musl*') { 'linux-musl' } else { 'linux' }
 $machine = if ([Runtime.InteropServices.RuntimeInformation]::OSArchitecture -eq 'Arm64') { 'arm64' } else { 'x64' }
 $archive = @(Get-ChildItem $Assets -Filter "opencode-mcp-*-$system-$machine$suffix")[0]
 $version = $archive.Name.Substring(13, $archive.Name.Length - 13 - "-$system-$machine$suffix".Length)
@@ -185,7 +185,7 @@ try {
             $found = Invoke-Shell "`$env:PATH = '$new'; (Get-Command opencode-mcp).Source"
             Assert (@(Get-UserPath)[0].Contains($pathBefore[0].TrimEnd(';'))) 'The old entries of the PATH are gone.'
         } else {
-            $found = bash -l -c 'command -v opencode-mcp'
+            $found = sh -l -c 'command -v opencode-mcp'
             Assert ([IO.File]::ReadAllText("$env:HOME/.profile").StartsWith("export MINE=1`n")) 'The profile of the user changed.'
         }
         Assert ([IO.File]::Exists("$found") -and (Get-Item "$found").FullName -eq (Get-Item $command).FullName) "A new shell finds '$found'."
