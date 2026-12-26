@@ -84,10 +84,11 @@ What it does for you at each start:
 - **It never removes a login in the container.** The older copy of a changed one stays there too, but inactive.
 - **It takes your name for commits** from Git.
 
-Four things to know:
+Five things to know:
 
 - **Your OpenCode rules do not come along,** only the logins. To be asked before a change, add `.WithArgs("--session-policy", "cautious")` to the container in `apphost.cs`.
 - **A login that lives in another program does not come along.** OpenCode calls such a login "external", and its secret is not in OpenCode.
+- **Logins of MCP servers do not come along.** They belong to the servers in your OpenCode configuration, and that stays on your machine.
 - **A login that renews itself,** such as ChatGPT, then lives in two places. After some time one of them can ask for a new sign-in. To avoid that, leave it out and sign in once inside the container.
 - **Ctrl+C stops the container.** Sessions and logins stay in the same volume that the command above uses. Use one way at a time, because both have the same name and port.
 

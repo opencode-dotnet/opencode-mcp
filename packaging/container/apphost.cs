@@ -96,7 +96,7 @@ async Task CopyLoginsAsync(ILogger log, CancellationToken stop)
             // The user can have chosen another login in the container. A changed one takes only the place of its own older copy.
             if ((bool)login["active"]! && (!known.Any() || known.Any(other => (bool)other["active"]!)))
             {
-                await RunAsync(["docker", "exec", Name, "opencode", "auth", "switch", Text(login, "integrationID"), Text(login, "id")], "", stop);
+                await RunAsync(["docker", "exec", Name, "opencode", "auth", "switch", Text(login, "integrationID"), Text(login, "id")], "", stop, explainsOnOutput: true);
             }
 
             log.LogInformation("Copied the login {Label} of {Provider}.", Text(login, "label"), Text(login, "integrationID"));
@@ -120,7 +120,8 @@ static string Text(JsonNode login, string name) => (string)login[name]!;
 static async Task<JsonNode[]> ExportAsync(string[] openCode, CancellationToken stop) =>
     [.. JsonNode.Parse(await RunAsync([.. openCode, "auth", "export"], "", stop))!.AsArray().Select(login => login!)];
 
-static async Task<string> RunAsync(string[] command, string input, CancellationToken stop)
+// Only a command without a secret may set "explainsOnOutput": the output of `auth export` is the logins, and a message goes into the log.
+static async Task<string> RunAsync(string[] command, string input, CancellationToken stop, bool explainsOnOutput = false)
 {
     // Windows would read and write the names of the logins in the code page of the console.
     var utf8 = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false);
@@ -134,6 +135,5 @@ static async Task<string> RunAsync(string[] command, string input, CancellationT
     var errors = process.StandardError.ReadToEndAsync(stop);
     var output = await process.StandardOutput.ReadToEndAsync(stop);
     await process.WaitForExitAsync(stop);
-    // OpenCode gives some reasons on the standard output.
-    return process.ExitCode == 0 ? output : throw new InvalidOperationException($"'{string.Join(' ', command)}' failed: {((await errors).Trim() is { Length: > 0 } reason ? reason : output.Trim()).ReplaceLineEndings(" ")}");
+    return process.ExitCode == 0 ? output : throw new InvalidOperationException($"'{string.Join(' ', command)}' failed: {((explainsOnOutput ? output : "") + await errors).ReplaceLineEndings(" ").Trim()}");
 }
