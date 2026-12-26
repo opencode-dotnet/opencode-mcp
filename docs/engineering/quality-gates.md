@@ -346,29 +346,32 @@ This is the decided CI contract; `../ROADMAP.md` records whether it is in place.
   and hang dump below, with `fail-fast: false`. Each sets `TUNIT_DISABLE_ARTIFACT_UPLOAD: true` on
   every test step so TUnit does not upload with the ambient runtime token. These managed legs
   establish no native coverage for any RID.
+  Three `windows-2025` machines share the tests, because GitHub loses more of them the longer they test. Part 1 has everything
+  except `DelegationTests`, parts 2 and 3 share that class by the names of its tests, and part 3 has every name that part 2 does not
+  take. So a new test always has a part. Each part should test for about four minutes at most.
 - **`CI result`.** One fail-closed job named `CI result` runs with `if: always()`, needs every
   other job, and is the one required check. A skipped matrix leg reports under its unexpanded
   name, so the legs cannot be required one by one. The verdict table below governs job results.
 - **Merge queue.** Everything lands on the default branch through the merge queue, which requires
   the `CI result` check (`workflow.md`).
-- **Least privilege and bounds.** The workflow has `contents: read`; each build/test leg adds
-  `checks: write` for its test report.
+- **Least privilege and bounds.** The workflow has `contents: read`; the `Test results` jobs add
+  `checks: write` for the test reports.
   CI cancels a superseded pull request run. Each default-branch push has a per-commit concurrency
   group so a newer commit cannot cancel its pending or running workflow. Every job has a bounded
   timeout. Jobs that use the SDK set it up from `global.json` and log the resolved version.
   Steps run in `pwsh` and check every command's exit code. Job bounds are 5 minutes for
-  classification, 30 for lint, 55 for each build/test leg and 5 for the aggregate check.
+  classification, 30 for lint, 20 for each build/test leg, 10 for the test results of a system and 5 for the aggregate check.
 - **Artifacts.** Each build/test leg uploads `artifacts/test-results/**` with `if: always()`, an
-  OS-specific artifact name and seven-day retention. This directory holds the test platform's TRX
+  artifact name of its own and seven-day retention. This directory holds the test platform's TRX
   files, TUnit HTML and JSON reports and, on a hang, hang-dump files; all are uploaded. No redaction
   or size-processing step is needed: the uploaded files hold no secret, the workflow sets
   `TUNIT_DISABLE_ARTIFACT_UPLOAD` on every test step to prevent automatic upload without disabling
   report generation, and runs on ephemeral hosted runners. The owned `ASPIRE_HOME`, real profile
   and dashboard data are never beneath this path or uploaded. Test listings stay in the job log.
   Upload failures remain blocking and never turn a failed test green.
-- **Test report and badge.** Each build/test leg publishes its TRX files as a check run; a report
-  failure fails the leg, except on a fork pull request. On a master push only, the leg then posts its
-  passed, failed and skipped counts to BadgeSmith, signed with the `TESTDATASECRET` secret. The two
+- **Test report and badge.** One `Test results` job for each system waits for all legs, refuses when a part is missing, and publishes the TRX files of the system as a check run; a report
+  failure fails the job, except on a fork pull request. On a master push only, the job then posts the
+  passed, failed and skipped counts of the system to BadgeSmith, signed with the `TESTDATASECRET` secret. The two
   badge steps are the only steps with an unconditional `continue-on-error`; the report tolerates a
   failure only on a fork pull request. A badge never fails or passes CI.
 - **Actions.** First-party actions are referenced by major version tag (`actions/checkout@v7`,
@@ -379,10 +382,10 @@ This is the decided CI contract; `../ROADMAP.md` records whether it is in place.
   pull request with `contents: read`, using `actions/dependency-review-action@v5` without PR comments.
   `CI result` does not cover Dependency Review; the maintainer checks it before queue entry.
 
-The matrix's exact test command is:
+The matrix's exact test command is this one. A Windows part adds its `--treenode-filter`, and parts 2 and 3 name the project and not the solution:
 
 ```text
-dotnet test --solution OpenCode.Mcp.slnx --configuration Release --no-build --report-trx --results-directory artifacts/test-results --minimum-expected-tests 1 --timeout 25m --hangdump --hangdump-timeout 15m --hangdump-type Mini
+dotnet test --solution OpenCode.Mcp.slnx --configuration Release --no-build --report-trx --results-directory artifacts/test-results --minimum-expected-tests 1 --timeout 13m --hangdump --hangdump-timeout 8m --hangdump-type Mini
 ```
 
 After a failed test step, if the build succeeded and the run was not cancelled, a bounded diagnostic
@@ -406,14 +409,14 @@ skip and never a green support claim.
 
 ### Session timeout and hang dump
 
-Every CI test step runs under a 25-minute session timeout and a hang dump:
-`--timeout 25m --hangdump --hangdump-timeout 15m --hangdump-type Mini`. The session timeout makes a
+Every CI test step runs under a 13-minute session timeout and a hang dump:
+`--timeout 13m --hangdump --hangdump-timeout 8m --hangdump-type Mini`. The session timeout makes a
 hung module fail inside its step instead of at the job timeout. That timeout runs inside the test
 host, and a hang that stops the host's own timer stops it too. So each test step also carries
-`timeout-minutes: 35`, which the runner enforces from outside the host: a hung step fails within 35
+`timeout-minutes: 16`, which the runner enforces from outside the host: a hung step fails within 16
 minutes, before the merge queue's check timeout drops the pull request.
 
-A test host with no activity for 15 minutes is taken as hung. Microsoft.Testing.Platform's hang-dump
+A test host with no activity for 8 minutes is taken as hung. Microsoft.Testing.Platform's hang-dump
 extension, whose controller is a process of its own, then lists the tests still running, writes a
 mini dump of the host into the step's results directory, which the job uploads, and ends the host.
 Every test project references the extension: `--hangdump` exits with code 5 in a module without it.

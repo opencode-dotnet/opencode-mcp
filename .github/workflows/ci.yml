@@ -199,22 +199,23 @@ jobs:
     uses: ./.github/workflows/packages.yml
 
   build-and-test:
-    name: Build and test (${{ matrix.os }})
+    name: Build and test (${{ matrix.os }}${{ matrix.part && format(', part {0}', matrix.part) }})
     needs: changes
     if: needs.changes.outputs.code == 'true'
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 55
-    permissions:
-      contents: read
-      checks: write
+    # A healthy job takes 11 minutes at most. GitHub ends a lost machine 5 minutes after this limit; with 55 it did so after 47.
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-2025, ubuntu-24.04, macos-15]
+        # GitHub loses Windows machines, and more of them the longer they test (issue 13). So three share the tests. A new class goes to part 1, and a new test of
+        # DelegationTests to part 2 or 3 by its name. A "not" needs its parentheses: without them the filter finds nothing.
         include:
-          - { os: windows-2025, badge: windows }
-          - { os: ubuntu-24.04, badge: linux }
-          - { os: macos-15, badge: macos }
+          - { os: ubuntu-24.04 }
+          - { os: macos-15 }
+          - { os: windows-2025, part: 1, tests: --solution=OpenCode.Mcp.slnx, filter: "/*/*/(!DelegationTests)/*" }
+          - { os: windows-2025, part: 2, tests: --project=tests/OpenCode.Mcp.Tests, filter: "/*/*/DelegationTests/(Delegate_Should_A*)|(Delegate_Should_G*)|(Delegate_Should_K*)|(Delegate_Should_R*)" }
+          - { os: windows-2025, part: 3, tests: --project=tests/OpenCode.Mcp.Tests, filter: "/*/*/DelegationTests/(!Delegate_Should_A*)&(!Delegate_Should_G*)&(!Delegate_Should_K*)&(!Delegate_Should_R*)" }
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -260,12 +261,16 @@ jobs:
 
       - name: Test
         id: test
-        timeout-minutes: 35
+        timeout-minutes: 16
         env:
           TUNIT_DISABLE_ARTIFACT_UPLOAD: "true"
+          TESTS: ${{ matrix.tests || '--solution=OpenCode.Mcp.slnx' }}
+          FILTER: ${{ matrix.filter }}
         run: |
           $ErrorActionPreference = 'Stop'
-          dotnet test --solution OpenCode.Mcp.slnx --configuration Release --no-build --report-trx --results-directory artifacts/test-results --minimum-expected-tests 1 --timeout 25m --hangdump --hangdump-timeout 15m --hangdump-type Mini
+          # Only Windows filters. On the others PowerShell would replace each * by the files of the machine.
+          $only = $env:FILTER ? @('--treenode-filter', $env:FILTER) : @()
+          dotnet test $env:TESTS @only --configuration Release --no-build --report-trx --results-directory artifacts/test-results --minimum-expected-tests 1 --timeout 13m --hangdump --hangdump-timeout 8m --hangdump-type Mini
           Get-ChildItem artifacts/test-results/*.trx -ErrorAction Ignore | Select-String '::warning::[^<]*' | ForEach-Object { $_.Matches.Value } # A test that passes shows its output nowhere else.
           exit $LASTEXITCODE
 
@@ -279,16 +284,59 @@ jobs:
           dotnet test --solution OpenCode.Mcp.slnx --configuration Release --no-build --list-tests
           exit $LASTEXITCODE
 
+      - name: Upload test results
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: test-results-${{ matrix.os }}${{ matrix.part && format('-{0}', matrix.part) }}
+          path: artifacts/test-results/**
+          retention-days: 7
+
+  test-results:
+    name: Test results (${{ matrix.badge }})
+    needs: [changes, build-and-test]
+    if: ${{ !cancelled() && needs.changes.outputs.code == 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      checks: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: windows-2025, badge: windows, parts: 3 }
+          - { os: ubuntu-24.04, badge: linux, parts: 1 }
+          - { os: macos-15, badge: macos, parts: 1 }
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Download the results
+        uses: actions/download-artifact@v8
+        with:
+          pattern: test-results-${{ matrix.os }}*
+          path: test-results
+
+      # Without all parts the badge would show too few tests.
+      - name: Require every part
+        env:
+          PARTS: ${{ matrix.parts }}
+        run: |
+          $found = @(Get-ChildItem test-results -Recurse -Filter 'OpenCode.Mcp.Tests_*.trx').Count
+          if ($found -ne $env:PARTS) { throw "$found of $env:PARTS parts have results." }
+
       - name: Publish test results
         id: test-results
         uses: dorny/test-reporter@a43b3a5f7366b97d083190328d2c652e1a8b6aa2 # v3.0.0
-        if: success() || failure()
         # A fork pull request has no checks permission; let it fail without failing the run.
         continue-on-error: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository }}
         with:
           name: "Test Results (${{ matrix.badge }})"
-          # The files in merged/ repeat the results of each project and would double the count on the badge.
-          path: "artifacts/test-results/*.trx"
+          # The files in merged/ have other names. They repeat the results of each project and would double the count on the badge.
+          path: "test-results/**/OpenCode*.trx"
           reporter: dotnet-trx
           path-replace-backslashes: true
           fail-on-error: true
@@ -298,7 +346,7 @@ jobs:
       # counts. The composite action lives under .github/workflows/ in its repository, where a
       # remote step reference is refused, so the pinned commit is checked out and used by local path.
       - name: Checkout BadgeSmith action
-        if: always() && github.ref == 'refs/heads/master' && github.event_name == 'push'
+        if: ${{ !cancelled() && steps.test-results.outputs.passed && github.ref == 'refs/heads/master' && github.event_name == 'push' }}
         continue-on-error: true
         uses: actions/checkout@v7
         with:
@@ -310,7 +358,7 @@ jobs:
           persist-credentials: false
 
       - name: Update test badge via BadgeSmith API
-        if: always() && github.ref == 'refs/heads/master' && github.event_name == 'push'
+        if: ${{ !cancelled() && steps.test-results.outputs.passed && github.ref == 'refs/heads/master' && github.event_name == 'push' }}
         continue-on-error: true
         uses: ./.badge-smith/.github/workflows/update-test-badge
         with:
@@ -326,17 +374,9 @@ jobs:
           api_base_url: 'https://api.localstackfor.net'
           hmac_secret: '${{ secrets.TESTDATASECRET }}'
 
-      - name: Upload test results
-        if: always()
-        uses: actions/upload-artifact@v7
-        with:
-          name: test-results-${{ matrix.os }}
-          path: artifacts/test-results/**
-          retention-days: 7
-
   ci-result:
     name: CI result
-    needs: [changes, lint, build-and-test, packages]
+    needs: [changes, lint, build-and-test, test-results, packages]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -349,20 +389,23 @@ jobs:
           CODE: ${{ needs.changes.outputs.code }}
           LINT: ${{ needs.lint.result }}
           BUILD_AND_TEST: ${{ needs.build-and-test.result }}
+          TEST_RESULTS: ${{ needs.test-results.result }}
           PACKAGES: ${{ needs.packages.result }}
         run: |
           $ErrorActionPreference = 'Stop'
-          Write-Output "event=$env:EVENT changes=$env:CHANGES code=$env:CODE lint=$env:LINT build-and-test=$env:BUILD_AND_TEST packages=$env:PACKAGES"
+          Write-Output "event=$env:EVENT changes=$env:CHANGES code=$env:CODE lint=$env:LINT build-and-test=$env:BUILD_AND_TEST test-results=$env:TEST_RESULTS packages=$env:PACKAGES"
           $errors = [System.Collections.Generic.List[string]]::new()
           if ($env:CHANGES -cne 'success') { $errors.Add('Changes must succeed.') }
           switch -CaseSensitive ($env:CODE) {
             'true' {
               if ($env:LINT -cne 'success') { $errors.Add('Code changes require successful lint.') }
               if ($env:BUILD_AND_TEST -cne 'success') { $errors.Add('Code changes require successful build/test legs.') }
+              if ($env:TEST_RESULTS -cne 'success') { $errors.Add('Code changes require successful test reports.') }
             }
             'false' {
               if ($env:LINT -cne 'skipped') { $errors.Add('Documentation-only changes require skipped lint.') }
               if ($env:BUILD_AND_TEST -cne 'skipped') { $errors.Add('Documentation-only changes require skipped build/test legs.') }
+              if ($env:TEST_RESULTS -cne 'skipped') { $errors.Add('Documentation-only changes require skipped test reports.') }
             }
             default { $errors.Add('Code classification must be true or false.') }
           }
