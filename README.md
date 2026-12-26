@@ -140,6 +140,7 @@ dotnet run --project src/OpenCode.Mcp.AppHost
 |---|---|
 | [Install, upgrade and remove](docs/install.md) | .NET tool, `dnx`, GitHub Packages, archives, install scripts, checksums, other clients, what to do when it does not work |
 | [Use it](docs/usage.md) | Permissions, read-only, sessions, worktrees, goals, reports, limits, automatic answers, HTTP, an OpenCode elsewhere |
+| [Run it in a container](docs/container.md) | One image with this server, OpenCode and Git, for your own machine or for a server |
 | [Contributing](.github/CONTRIBUTING.md) | Run from source, a native program of your own, the Inspector, the protocol on standard input and output |
 | [Roadmap](docs/ROADMAP.md) and [changelog](CHANGELOG.md) | What works today, what comes next, what has changed |
 

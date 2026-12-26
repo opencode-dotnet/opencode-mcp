@@ -75,7 +75,7 @@ runtime, so jobs that run .NET 10 code install the .NET 10 SDK beside it; `globa
 - The MCP C# SDK is referenced only through the packages the source consumes
   (`ModelContextProtocol.Core`, `ModelContextProtocol`, `ModelContextProtocol.AspNetCore`).
 - The OpenCode .NET SDK (`OpenCodeDotNet.Sdk`) is the only way to OpenCode. The product takes its newest published
-  version. `tools/opencode/` pins the OpenCode program for the tests, in the version for which that SDK is made; both
+  version. `tools/opencode/` pins the OpenCode program for the tests and the Docker image, in the version for which that SDK is made; both
   move together. `Microsoft.Extensions.AI.Abstractions` comes with the MCP C# SDK and gives the inputs of a tool their names.
 - `Aspire.Hosting.AppHost`, `Aspire.Hosting.Dotnet`, `Aspire.Hosting.Testing`, and the Aspire CLI move together on one
   Aspire release.
@@ -271,6 +271,8 @@ clearing the variable. `win-arm64` needs the ARM64 tools of the same workload.
 
 - The archive holds the files of the installed native package, with the command renamed to `opencode-mcp`, and `LICENSE` and
   `THIRD-PARTY-NOTICES.md` beside it. Nothing is compiled a second time for it.
+- The Docker image takes the server from the archive, and with it Git and the OpenCode program that `tools/opencode/` pins. So it moves
+  to another OpenCode only with a release of ours. It is not published yet.
 - One run builds, tests and publishes the same files; nothing is carried from one run to another. Equal version labels
   do not prove equal sources, so every package names its commit, and the run compares it. The commit to publish needs the
   maintainer's approval (`../engineering/workflow.md`).
@@ -440,3 +442,6 @@ A success reports `Installed <version> (<rid>): <command>`, `Already installed <
 The repository uses the MIT license in `LICENSE`; `THIRD-PARTY-NOTICES.md` carries the notices of
 derived content and of the libraries that go into the packages. [Native AOT](#native-aot) says how the build adds
 the license files and compares the notices. Polly's BSD-3-Clause copyright, conditions and disclaimer remain in the notices.
+
+The Docker image also carries OpenCode's program, unchanged, with OpenCode's MIT license in `/opt/opencode/LICENSE`. That program contains Bun and
+many npm libraries. OpenCode brings no notices for them, neither in its npm packages nor in its own image, so ours has none either.

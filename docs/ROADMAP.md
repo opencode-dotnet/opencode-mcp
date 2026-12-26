@@ -29,10 +29,11 @@ OpenCode's permission requests and questions: you in a dialog, your agent with `
 
 1. **The tries in Codex,** as they were done in Claude Code, and in both over HTTP.
 2. **The first preview with the tools.**
+3. **A Docker image,** for your own machine and for a server. It has this server, OpenCode and Git in it. One `docker run` is enough, also without an account; you can sign in inside it, and with Aspire it takes the logins of your machine along. It goes out with each release.
 
 ## Open
 
-- **HTTP for other machines.** The server listens only on the machine on which it runs.
+- **HTTP for other machines.** It works from a container behind a program that ends the encryption. Nobody has used it that way yet except us.
 
 ## Later
 

@@ -41,9 +41,10 @@ internal sealed class ScriptedModel : IAsyncDisposable
     /// <summary>Gets where it listens.</summary>
     public string Address => _app.Urls.Single();
 
-    public static async Task<ScriptedModel> StartAsync(CancellationToken token)
+    /// <summary>Starts it. A container reaches it only when it listens on every address.</summary>
+    public static async Task<ScriptedModel> StartAsync(CancellationToken token, string host = "127.0.0.1")
     {
-        var builder = WebApplication.CreateSlimBuilder(["--urls", "http://127.0.0.1:0"]);
+        var builder = WebApplication.CreateSlimBuilder(["--urls", $"http://{host}:0"]);
         builder.Logging.ClearProviders();
         var model = new ScriptedModel(builder.Build());
         model._app.MapPost("/v1/chat/completions", model.AnswerAsync);

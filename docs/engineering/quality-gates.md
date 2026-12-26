@@ -225,6 +225,8 @@ for a publication, so a pull request proves what a release proves:
   when the SDK chooses it. The packages are exactly those that the project file lists, have the version, carry
   `server.json`, and name the commit of the run. Every package and archive with libraries in it has their
   license texts. `THIRD-PARTY-NOTICES.md` names exactly the libraries of each package, or the pack fails.
+- **On Linux, x64 and Arm64:** `ImageTests` uses the Docker image with the same server as its user does, with
+  a prepared model: a task, a login, a crash, a restart, and who can read the token.
 - **On each of the six platforms, from the final files:** the install script installs the archive, `ExecutableTests` pass
   on the installed command, the removal leaves nothing, and the installer pass succeeds.
 
@@ -328,7 +330,7 @@ This is the decided CI contract; `../ROADMAP.md` records whether it is in place.
   still selects code. Only an ordinal `.md` suffix is exempt, and not for `THIRD-PARTY-NOTICES.md` and
   `packaging/README.md`: they go into the packages, so a change of them can break the pack.
 - **Lint job.** One Linux job restores the local tools, runs Slopwatch, the clone check, the
-  Release build with the analyzer wall, both format passes, and the linters of the install scripts.
+  Release build with the analyzer wall, both format passes, and the linters of the shell scripts.
 - **Packages job.** A pull request with code runs [`packages.yml`](#publication-pass). The merge queue and `master` do not:
   the release builds everything again. It gets no permission but `contents: read`; that is why it is a file of its own and not
   a call of `release.yml`.

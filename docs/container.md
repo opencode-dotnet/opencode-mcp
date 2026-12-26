@@ -1,0 +1,99 @@
+# Run it in a container
+
+Date: 2026-12-25
+
+One image has `opencode-mcp`, OpenCode and Git. Your agent works with it over HTTP, and OpenCode can change only the folders that you give it.
+
+**The image is not published yet.** Build it from this repository, which takes some minutes: `docker build -t opencode-mcp -f packaging/container/Dockerfile .`
+
+## Start it
+
+You need Docker and the folder with your projects, and no account. Put your folder into the first line. The rest makes a token, starts the container and connects Claude Code.
+
+> [!WARNING]
+> **Without a key or a login OpenCode takes a free model on the internet, and what it reads in your project goes there.** These models have limits, and they change. Before you use it on real work, [take your own model](#take-your-own-model). If you want an error instead of a free model, add `-e OPENCODE_DISABLE_FREE_MODELS=1` to `docker run`.
+
+On Linux and macOS:
+
+```sh
+PROJECTS="$HOME/src"
+export OPENCODE_MCP_HTTP_TOKEN=$(openssl rand -hex 32)
+docker run -d --name opencode-mcp --restart unless-stopped -p 127.0.0.1:5099:8080 \
+  -v "$PROJECTS:/projects" -e "OPENCODE_MCP_PROJECTS=$PROJECTS" -v opencode-mcp:/data \
+  -e OPENCODE_MCP_HTTP_TOKEN opencode-mcp
+claude mcp add --scope user --transport http opencode http://localhost:5099/mcp --header "Authorization: Bearer $OPENCODE_MCP_HTTP_TOKEN"
+```
+
+In PowerShell on Windows:
+
+```powershell
+$PROJECTS = "$HOME\src"
+$env:OPENCODE_MCP_HTTP_TOKEN = [guid]::NewGuid().ToString('N')
+docker run -d --name opencode-mcp --restart unless-stopped -p 127.0.0.1:5099:8080 `
+  -v "${PROJECTS}:/projects" -e "OPENCODE_MCP_PROJECTS=$PROJECTS" -v opencode-mcp:/data `
+  -e OPENCODE_MCP_HTTP_TOKEN opencode-mcp
+claude mcp add --scope user --transport http opencode http://localhost:5099/mcp --header "Authorization: Bearer $env:OPENCODE_MCP_HTTP_TOKEN"
+```
+
+**Does it work?** After some seconds `docker ps` says `healthy`, and `claude mcp list` says that `opencode` is connected. If not, `docker logs opencode-mcp` says why.
+
+**Then ask your agent as always,** for example "Use OpenCode in read-only mode to find out how to run this project's tests." It knows a project by its path on your machine. `OPENCODE_MCP_PROJECTS` tells it that this folder is `/projects` in the container.
+
+**Before you give it real work:** your own OpenCode rules are not in the container. Without them OpenCode changes files in your folder and runs commands in the container without asking. To be asked, write `--session-policy cautious` behind the name of the image, or [bring your rules along](#give-opencode-what-it-needs).
+
+## Take your own model
+
+- **Sign in,** with an account or a key: `docker exec -it opencode-mcp opencode auth login`. It works at once and stays in the volume `opencode-mcp`, like your sessions.
+- **Or start with a key.** Set the variable, for example `ANTHROPIC_API_KEY`, and add `-e ANTHROPIC_API_KEY` to `docker run`. The same works for other providers, such as `-e OPENAI_API_KEY`. From a file, for example a Docker secret: `-e OPENAI_API_KEY_FILE=/run/secrets/openai`. `OPENCODE_MCP_HTTP_TOKEN_FILE` takes the token in the same way, but then [a task can often read it](#what-to-know).
+- **Which model?** OpenCode takes the default of your provider. **But when a task has named a model, later tasks without one keep it, in all projects, also after you have signed in.** So a free model that was named once goes on reading your code. To be sure, name your model in `opencode.json`, see [below](#give-opencode-what-it-needs). `-e OPENCODE_DISABLE_FREE_MODELS=1` makes sure that no free model is used.
+
+## Give OpenCode what it needs
+
+- **Your OpenCode configuration,** with your permissions and your model: `-v "$HOME/.config/opencode/opencode.json:/etc/opencode/opencode.json:ro"`. Mount the file and never the whole folder. OpenCode keeps the password of its background service in that folder, and the container would change it.
+- **Your name for commits:** `-e "GIT_USER_NAME=Your Name" -e GIT_USER_EMAIL=you@example.com`. Without them OpenCode cannot commit.
+- **More tools for your projects,** in an image of your own:
+
+```dockerfile
+FROM opencode-mcp
+RUN apt-get update && apt-get install -y nodejs npm
+```
+
+## What to know
+
+- **The token opens a shell in the container.** Whoever has it can read and change your projects through OpenCode, and sees the tasks of everybody else with the token. It is a server for one person, or for a team that trusts each other.
+- **A task can read the keys of your providers,** because OpenCode needs them.
+- **A task cannot read the token when you pass it in the variable,** as in the commands above. From a file it often can: on Linux when the file belongs to the owner of your projects, with Docker Desktop on Windows always, and on macOS as a rule. The log then says so. On your own machine the token gives a task nothing that it does not have already. When other machines reach the server, use the variable, or on Linux a file that belongs to `root`, with `chmod 400`.
+- **OpenCode works as the owner of your folder,** so new files belong to you. When it cannot write there, `docker logs opencode-mcp` says so. On Linux that happens when the folder did not exist, because Docker then makes it for `root`.
+- **The container must start as root,** so leave out `--user` and, in Kubernetes, `runAsNonRoot`. It gives root up by itself, before OpenCode or a client can do anything.
+- **A task with a worktree of its own** works in the volume. When OpenCode commits there, the commits are in your repository, without a branch. Your agent merges them by the number in the report.
+- **It goes on after a restart.** Sessions, logins and running tasks stay. When OpenCode crashes, it starts again by itself. Do not restart it while your agent waits for a new task: the agent can then give the same task a second time, and both work in the same folder.
+- **OpenCode does not update itself here.** A new image brings a new one, see [Update](#update).
+- **Limits** are up to you, for example `--memory 4g --pids-limit 1024`.
+- **Other options of the server** go behind the name of the image, for example [`--session-policy cautious`](usage.md#a-limit-for-every-task).
+
+## Update
+
+Take the token out of the old container first, so that your client stays connected. Your sessions and logins are in the volume and stay:
+
+```sh
+export OPENCODE_MCP_HTTP_TOKEN=$(docker exec opencode-mcp printenv OPENCODE_MCP_HTTP_TOKEN)
+docker rm -f opencode-mcp
+```
+
+```powershell
+$env:OPENCODE_MCP_HTTP_TOKEN = docker exec opencode-mcp printenv OPENCODE_MCP_HTTP_TOKEN
+docker rm -f opencode-mcp
+```
+
+Then build the new image and start it with the same `docker run` as before. Leave out the line that makes a token.
+
+## For other machines
+
+Put a program in front that ends the encryption, such as Caddy or nginx, on the same machine, and let it send everything to `127.0.0.1:5099`. Then start the container with `-e OPENCODE_MCP_PUBLIC_URL=https://mcp.example.com`:
+
+- The address must begin with `https://`, without a path. Clients use it with `/mcp` at the end.
+- Requests for this host and from this origin are accepted then. Every other foreign name is refused.
+- The log says that the server is open.
+- Pass the token in the variable, because [a task can often read a file](#what-to-know).
+
+**Never publish the port itself for other machines,** as `-p 8080:8080` or `--network host` does. Without encryption, anybody on the way can read the token.
