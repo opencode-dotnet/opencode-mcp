@@ -234,6 +234,8 @@ for a publication, so a pull request proves what a release proves:
 
 - **After the push to GitHub Packages:** the package installs from there on all six platforms, and `ExecutableTests`
   pass again. NuGet.org comes only then.
+- **After the GitHub release:** `image.yml` publishes the Docker image with the same server, for x64 and Arm64. The test of the image
+  runs before the push and again on the published image, and only then `latest` moves.
 - **After the GitHub release, on Linux and Windows:** the commands of the README install and start the server: the
   script, the global tool and `dotnet dnx` from NuGet.org.
 
