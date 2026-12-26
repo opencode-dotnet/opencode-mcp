@@ -48,7 +48,7 @@ answer. A longer task returns `running` after a minute, and the agent goes on wi
 
 ## A limit for every task
 
-Add `--session-policy cautious` or `--session-policy read-only` to the command that starts `opencode-mcp`. Your agent can make a single task stricter, but never looser.
+Add `--session-policy cautious` or `--session-policy read-only` to the command that starts `opencode-mcp`, in PowerShell [behind `'--'` with the quotes](install.md#connect-your-client). Your agent can make a single task stricter, but never looser.
 
 - **`cautious`:** OpenCode asks before it runs a shell command or changes a file, also where your OpenCode configuration allows it. You answer, or your agent with `--interaction-mode orchestrator`. What you have forbidden stays forbidden, and what you have allowed with "Always" is not asked again.
   The dialog shows what "Always" covers, for example `echo *`. It does not start together with `--interaction-mode auto`, and OpenCode's own tools for automations and worktrees are blocked, because they ask nobody.
@@ -72,7 +72,7 @@ With `--interaction-mode orchestrator` your agent answers OpenCode's permission 
 
 ## A workflow without questions
 
-Two programs ask you, so you need both halves:
+Two programs ask you, so you need both halves. In PowerShell write `'--'` with the quotes:
 
 ```sh
 claude mcp add --scope user opencode -- opencode-mcp --transport stdio --interaction-mode auto

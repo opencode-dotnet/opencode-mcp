@@ -132,6 +132,8 @@ You need [OpenCode](https://opencode.ai) on the same machine, as `opencode` on y
 | Codex | `codex mcp add opencode -- opencode-mcp --transport stdio` | Not yet |
 | Another client | Command `opencode-mcp`, arguments `--transport` and `stdio` | No |
 
+**In PowerShell, write `'--'` with the quotes** when you add options of this server, such as `--session-policy`. Without them PowerShell can swallow the two dashes, and Claude Code then says `unknown option`.
+
 ## When it does not work
 
 - **Claude Code does not list the server.** Run `/mcp`. If it cannot start `opencode-mcp`, the program is not on its `PATH`. Open a new terminal, and on Linux sign in again. After the install script without `--add-to-path` or `-AddToPath` that does not help: [name the full path](#connect-your-client).
