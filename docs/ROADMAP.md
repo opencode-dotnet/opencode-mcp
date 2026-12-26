@@ -16,7 +16,7 @@ You can install the server on eight platforms and give work to OpenCode, over st
 of your OpenCode commands. `wait` returns when the task and its background jobs have ended, `result` shows how far it is, `cancel` stops it, and `sessions` finds it again. You decide who answers
 OpenCode's permission requests and questions: you in a dialog, your agent with `reply`, or nobody. You can also limit every task, or name an OpenCode that runs in a container or on another machine.
 
-**Tried** with Claude Code 2.1.353, OpenCode 2.6.7 and a real model inside OpenCode, over stdio and over HTTP. **Codex:** WHAT THE TRIES SHOW.
+**Tried** with Claude Code 2.1.353 and Codex 0.179.0, OpenCode 2.6.7 and a real model inside OpenCode, over stdio and over HTTP.
 
 ## Goal
 

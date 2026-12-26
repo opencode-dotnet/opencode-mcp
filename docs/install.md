@@ -129,7 +129,7 @@ You need [OpenCode](https://opencode.ai) on the same machine, as `opencode` on y
 | Client | Command | Tried |
 |---|---|---|
 | Claude Code | `claude mcp add --scope user opencode -- opencode-mcp --transport stdio` | Yes |
-| Codex | `codex mcp add opencode -- opencode-mcp --transport stdio` | Not yet |
+| Codex | `codex mcp add opencode -- opencode-mcp --transport stdio` | Yes, version 0.179.0 with a real model. Its permission dialogs are not tried yet |
 | Another client | Command `opencode-mcp`, arguments `--transport` and `stdio` | No |
 
 **In PowerShell, write `'--'` with the quotes** when you add options of this server, such as `--session-policy`. Without them PowerShell can swallow the two dashes, and Claude Code then says `unknown option`.
