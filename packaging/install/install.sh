@@ -61,7 +61,7 @@ prepare_path() {
     [ "$add_path" = 1 ] && [ "$path_owned" = 0 ] || return 0
     path_kind=0
     case ${SHELL##*/} in
-        sh) path_file=$HOME/.profile ;;
+        sh|ash) path_file=$HOME/.profile ;;
         bash) path_file=$HOME/.profile
             for name in .bash_profile .bash_login .profile; do
                 if [ -f "$HOME/$name" ]; then path_file=$HOME/$name; break; fi
@@ -126,8 +126,10 @@ finish() {
     exit "$result"
 }
 fetch() {
+    url=https://github.com/opencode-dotnet/opencode-mcp/releases/download/v$version/$1
     if [ -n "$source" ]; then cat "$source/$1"
-    else curl -fsSL "https://github.com/opencode-dotnet/opencode-mcp/releases/download/v$version/$1"
+    elif command -v curl >/dev/null; then curl -fsSL "$url"
+    else wget -qO- "$url"
     fi 2>/dev/null
 }
 installer() {
@@ -170,14 +172,16 @@ OPENCODE_MCP_RELEASE_VERSION='0.1.0-preview.4'
     os=$(uname -s); arch=$(uname -m)
     [ "$(getconf LONG_BIT 2>/dev/null)" = 64 ] || refuse 'A 64-bit operating system and shell process are required.'
     case $os in
-        Linux) case $(getconf GNU_LIBC_VERSION 2>/dev/null) in 'glibc '*) ;; *) refuse "Linux requires glibc. On Alpine Linux, use the NuGet package: dotnet tool install -g OpenCodeDotNet.Mcp --version $version" ;; esac
-            prefix=linux; tools=sha256sum ;;
+        Linux) if getconf GNU_LIBC_VERSION >/dev/null 2>&1; then prefix=linux
+            elif ldd --version 2>&1 | grep -q musl; then prefix=linux-musl
+            else refuse 'Linux requires glibc or musl.'; fi
+            tools=sha256sum ;;
         Darwin) if [ "$(sysctl -n hw.optional.arm64 2>/dev/null)" = 1 ]; then arch=arm64; fi
             prefix=osx; tools=shasum ;;
         *) refuse "Unsupported platform: $os/$arch." ;;
     esac
     case $arch in x86_64) rid=$prefix-x64 ;; arm64|aarch64) rid=$prefix-arm64 ;; *) refuse "Unsupported platform: $os/$arch." ;; esac
-    if [ "$uninstall" = 1 ]; then tools=; else tools="$tools tar"; [ -n "$source" ] || tools="$tools curl"; fi
+    if [ "$uninstall" = 1 ]; then tools=; else tools="$tools tar"; [ -n "$source" ] || command -v wget >/dev/null 2>&1 || tools="$tools curl"; fi
     for tool in $tools grep sed cut tail head cat ls dirname basename readlink mktemp mkdir rm rmdir mv cp ln; do
         command -v "$tool" >/dev/null 2>&1 || refuse "Required command is unavailable: $tool."
     done

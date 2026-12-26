@@ -256,6 +256,10 @@ jobs:
           $server = $IsWindows ? "$env:LOCALAPPDATA/Programs/opencode-mcp/current/opencode-mcp.exe" : "$HOME/.local/bin/opencode-mcp"
           if (-not (Test-Path $server)) { throw 'The script did not install the server.' }
           "SERVER=$server" >> $env:GITHUB_ENV
+      - name: The same on an Alpine without .NET and without curl
+        if: runner.os == 'Linux'
+        shell: bash
+        run: docker run --rm -e RELEASE alpine:3.24 sh -euc 'wget -qO- "$RELEASE/install.sh" | sh; ~/.local/bin/opencode-mcp < /dev/null'
       - name: Start it, then the global tool from NuGet.org, then dnx
         shell: bash
         run: |
