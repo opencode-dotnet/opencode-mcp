@@ -10,6 +10,7 @@
 ### Fixed
 
 - In the container, OpenCode no longer sees all text files of a project from Windows as changed. Before, a commit there could take the line endings of files along that nobody had touched.
+- When OpenCode restarts in the container or at the address of `--opencode-url`, a call waits up to five seconds for it. Before, it failed at once and told the user to check the address and the password, although both were right.
 
 ## [0.1.0-preview.4] - 2026-12-27
 

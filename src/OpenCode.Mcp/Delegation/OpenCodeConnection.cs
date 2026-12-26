@@ -10,7 +10,7 @@ namespace OpenCode.Mcp.Delegation;
 /// <param name="address">The OpenCode that the user has named, or null.</param>
 internal class OpenCodeConnection(TimeProvider time, OpenCodeAddress? address = null) : IAsyncDisposable
 {
-    /// <summary>The user's background service is away for a moment when OpenCode restarts it, for example after an update.</summary>
+    /// <summary>OpenCode is away for a moment when it restarts: the user's background service after an update, or the one in our container after a crash.</summary>
     private static readonly TimeSpan RestartLimit = TimeSpan.FromSeconds(5);
 
     /// <summary>A request to a process that ends can fail before the end of the process is known.</summary>
@@ -50,6 +50,10 @@ internal class OpenCodeConnection(TimeProvider time, OpenCodeAddress? address = 
             _server = next;
             _client = next.CreateClient();
             return _client;
+        }
+        catch (OpenCodeServerException error) when (IsNotReady(error))
+        {
+            throw new McpException("[opencode_unavailable] OpenCode is starting or stopping and is not ready yet. Call again in a moment.", error);
         }
         catch (OpenCodeServerException error) when (address is not null)
         {
@@ -98,16 +102,30 @@ internal class OpenCodeConnection(TimeProvider time, OpenCodeAddress? address = 
     /// <summary>Connects to the OpenCode that the user has named, and to no other one.</summary>
     private async Task<OpenCodeClient> GetNamedAsync(OpenCodeAddress named, CancellationToken cancellationToken)
     {
-        if (_client is null || _isDoubtful)
+        var start = time.GetTimestamp();
+        while (_client is null || _isDoubtful)
         {
-            var found = await OpenCodeServer.ResolveAsync(new OpenCodeServerResolveOptions { Endpoint = named.Endpoint, Password = named.Password }, cancellationToken).ConfigureAwait(false);
-            await using var _ = found.ConfigureAwait(false);
-            _client ??= found.CreateClient();
-            _isDoubtful = false;
+            try
+            {
+                var found = await OpenCodeServer.ResolveAsync(new OpenCodeServerResolveOptions { Endpoint = named.Endpoint, Password = named.Password }, cancellationToken).ConfigureAwait(false);
+                await using var _ = found.ConfigureAwait(false);
+                _client ??= found.CreateClient();
+                _isDoubtful = false;
+            }
+            catch (OpenCodeServerException error) when (IsRestarting(error) && time.GetElapsedTime(start) < RestartLimit)
+            {
+                await Task.Delay(TimeSpan.FromSeconds(0.25), time, cancellationToken).ConfigureAwait(false);
+            }
         }
 
         return _client;
     }
+
+    /// <summary>Before OpenCode can say that it is not ready, nobody answers. That can also be a wrong address when it has never worked.</summary>
+    private bool IsRestarting(OpenCodeServerException error) =>
+        IsNotReady(error) || (_client is not null && error.InnerException is OpenCodeTransportException { InnerException: HttpRequestException });
+
+    private static bool IsNotReady(OpenCodeServerException error) => error.InnerException is OpenCodeApiException { Status: 503 };
 
     private static Task<OpenCodeServer> StartAsync(CancellationToken cancellationToken) => OpenCodeServer.StartAsync(new OpenCodeServerOptions
     {
