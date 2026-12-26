@@ -10,6 +10,8 @@ using OpenCode.Mcp.Delegation;
 using OpenCode.Mcp.Hosting;
 using OpenCode.Mcp.Hosting.Models;
 using OpenCode.Mcp.Tests.Support;
+using OpenCode.Sdk;
+using OpenCode.Sdk.Models;
 
 namespace OpenCode.Mcp.Tests.Delegation;
 
@@ -88,6 +90,45 @@ public sealed partial class DelegationTests
         await Assert.That(session["next_cursor"]).IsNull().Because("the prompt must not be there twice");
         await Assert.That(JsonNode.Parse((await SendAsync(second, "sessions", [])).Text)!["sessions"]!.AsArray().Count).IsEqualTo(1);
         await Assert.That(await CountWorktreesAsync()).IsEqualTo(isolation is null ? 1 : 2);
+        await EndAsync(service);
+    }
+
+    /// <summary>The server is restarted while a client waits, and the client loses what it was told. The calling model repeats its call, and the task must not run twice without a word. A call that had its answer looks the same to the new server.</summary>
+    [Test]
+    [Arguments("HOLD\nSAY done", "the model works")]
+    [Arguments("SAY done", null)]
+    public async Task Delegate_Should_Know_A_Call_From_Before_A_Restart(string prompt, string? stop)
+    {
+        using var service = await StartServiceAsync("right");
+        var first = await StartServerAsync(TimeSpan.FromSeconds(50));
+        var inputs = new JsonObject { ["prompt"] = prompt, ["directory"] = Launch.WorkingDirectory };
+        await Task.WhenAll(SendAsync(first, "delegate", inputs), StopAsync(first, stop));
+        await first.StopAsync(_guard.Token);
+
+        var second = await StartServerAsync(TimeSpan.FromSeconds(50));
+        var session = (string)JsonNode.Parse((await SendAsync(second, "sessions", [])).Text)!["sessions"]!.AsArray().Single()!["session_id"]!;
+        inputs["wait_seconds"] = 30;
+        await Assert.That((await SendAsync(second, "delegate", inputs)).Text).Contains("[repeated_call]").And.Contains(session);
+        await Assert.That((await SendAsync(second, "wait", new JsonObject { ["session_id"] = session })).Text).Contains("\"done\"");
+        await Assert.That((await SendAsync(second, "delegate", inputs)).Text).Contains("\"done\"").And.DoesNotContain(session);
+        await EndAsync(service);
+    }
+
+    /// <summary>A server was killed after it had created the session and before it sent the prompt. Nobody works in that session, so the repeated call must start the task.</summary>
+    [Test]
+    public async Task Delegate_Should_Start_A_Task_That_A_Killed_Server_Never_Sent()
+    {
+        using var service = await StartServiceAsync("right");
+        var server = await StartServerAsync(TimeSpan.FromSeconds(50));
+        var call = new DelegateCall("SAY done", Launch.WorkingDirectory, SessionId: null, Agent: null, Model: null, ReadOnly: false, Command: null, Isolation: null, "queue");
+        using var user = new OpenCodeClient(new OpenCodeClientOptions { Endpoint = new Uri(_address), Password = "right" });
+        await user.Sessions.CreateSessionAsync(new SessionCreateRequest
+        {
+            Location = new LocationPublicRef { Directory = Launch.WorkingDirectory },
+            Metadata = new(new Dictionary<string, JsonElement>(StringComparer.Ordinal) { [TaskStart.Mark] = JsonElement.Parse($$"""{"server":"killed","call":"{{call.Fingerprint}}"}""") }),
+        }, cancellationToken: _guard.Token);
+
+        await Assert.That((await SendAsync(server, "delegate", new JsonObject { ["prompt"] = "SAY done", ["directory"] = Launch.WorkingDirectory })).Text).Contains("\"done\"");
         await EndAsync(service);
     }
 

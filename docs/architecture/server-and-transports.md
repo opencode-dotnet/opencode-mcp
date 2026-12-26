@@ -177,7 +177,9 @@ SDK's source or internals. The code is in `src/OpenCode.Mcp/Delegation/`. Both t
   - OpenCode has no ID for a command and stops it when the connection breaks. So the request that starts one lasts as long as its shell parts, and nobody repeats it.
   - Clients end a call after the tenth time, so after the seventh dialog or the eighth request a tool returns `running`.
 - **A repeated task over HTTP** (`LostCalls`). Over stdio each client has its own server, so the same call after one that was given up gets its session. Over HTTP nothing says which client calls. The first such call fails with `[repeated_call]` and names the
-  session, and the next one is a new task. This memory belongs to one server. With several, the repeat can reach another one, and then the task runs twice.
+  session, and the next one is a new task. This memory belongs to one server. So each session also carries the name of its server and a fingerprint of the inputs in our mark, and after a restart or at
+  another copy the first repeat within ten minutes finds it there. Four cases are left, and there the work can be done twice: the first server is still making the session; the call was a follow-up in an existing session;
+  it was a command that works in a subagent, because OpenCode does not touch the session itself until that reports; or more than 50 other sessions have worked since.
 - **When the work has ended** (`SessionWork`). A turn can end while its subagents and background jobs still work, so the state is read, in
   this order: the jobs of the session and its descendants until their report is in an inbox, except persistent shells; the inboxes; the active
   sessions, each followed up through its parents. **Only two looks in a row that find nothing are an end,** because a turn can start a job and

@@ -93,7 +93,7 @@ Over [HTTP](#http-on-this-machine) one `opencode-mcp` serves all your windows an
 - **A `wait` returns `running` after about seven minutes at the latest,** and your agent calls it again.
 - **When your client gives up on a call and your agent repeats it,** nothing starts. The server cannot know whether another window has the same task, so it names the session of the first call. Your agent then waits for that session, or calls `delegate` once more to start a new one.
 - **You can restart the server while tasks run, or run several copies behind one address.** A waiting call goes on. All copies need the same `OPENCODE_MCP_HTTP_TOKEN` and the same OpenCode, for example with `--opencode-url`. Two things can go wrong:
-  - When your client gives up on `delegate` and the repeated call reaches another copy, the task runs twice.
+  - When a new task is still being set up, for example its worktree, a repeated call at another copy can start it a second time. A follow-up in an existing session can also be sent twice.
   - A task that starts one of your OpenCode commands is lost when its copy stops while the command still runs its shell parts. Your agent gets an error, and nothing is sent again.
 
 ## HTTP on this machine

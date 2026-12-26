@@ -127,7 +127,7 @@ internal sealed partial class TaskWorktree(OpenCodeClient client, string project
     public Task RemoveAsync() => client.Worktrees.RemoveWorktreeAsync(new WorktreeRemoveRequest { ProjectId = projectId, Directory = root, Force = true }, cancellationToken: CancellationToken.None);
 
     private static string? GetMarkedHome(SessionInfo session) =>
-        TaskStart.IsOurs(session) && session.Metadata![TaskStart.Mark] is { ValueKind: JsonValueKind.Object } mark && mark.TryGetProperty(HomeKey, out var home) ? home.GetString() : null;
+        TaskStart.ReadMark(session, HomeKey);
 
     [GeneratedRegex(@"(?:^|/)\.opencode/plugins?/", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, matchTimeoutMilliseconds: 1000)]
     private static partial Regex PluginFile();
