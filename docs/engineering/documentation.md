@@ -82,7 +82,7 @@ ships or a newer handoff supersedes them.
 
 `README.md`, `docs/install.md`, `docs/usage.md`, `docs/container.md` and `CHANGELOG.md` speak to people who run the MCP server and connect MCP clients to it.
 
-- **They have an MCP client, such as Claude Code, and may never have heard of .NET.** To them the server is one native program. The language it is written in is no part of their story. Say what they need, never what they lack, such as "without .NET".
+- **They have an MCP client, such as Claude Code, and may never have heard of .NET.** The language that the server is written in is no part of their story. Say what they need, never what they lack, such as "without .NET".
 - **Installation goes by operating system.** .NET is named only as the condition of the ways that need it: the .NET tool, `dnx`, and building from source. The page on NuGet.org can begin with the .NET tool.
 - The README is the first minute: what the server does, one way to try it, and what one then sees. It also names everything that the server can do, what to know before real use, and its limits, each with a link to its heading in a guide. The details are in the two guides.
 - A change that alters what a consumer sees updates the page that describes it, in the
