@@ -100,10 +100,16 @@ public sealed class AppHostTests
             using var http = app.CreateHttpClient("opencode", "http");
             http.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Basic", Convert.ToBase64String("opencode:b"u8));
             var agents = "";
-            // OpenCode reads its configuration after the first question. The reviewer comes from ours.
+            // OpenCode opens its port before it is ready. The health check cannot see that, because without the password it gets 401 at once, and a question gets 503 "service_starting" until then.
+            // OpenCode also reads its configuration only after the first question. The reviewer comes from ours.
             while (!agents.Contains("reviewer", StringComparison.Ordinal))
             {
-                agents = await http.GetStringAsync(new Uri("/api/agent?location%5Bdirectory%5D=" + Uri.EscapeDataString(openCode.WorkingDirectory), UriKind.Relative), guard.Token);
+                using var answer = await http.GetAsync(new Uri("/api/agent?location%5Bdirectory%5D=" + Uri.EscapeDataString(openCode.WorkingDirectory), UriKind.Relative), guard.Token);
+                agents = await answer.Content.ReadAsStringAsync(guard.Token);
+                if (answer.StatusCode != HttpStatusCode.ServiceUnavailable)
+                {
+                    answer.EnsureSuccessStatusCode();
+                }
             }
 
             await Assert.That(agents).DoesNotContain("stranger");
