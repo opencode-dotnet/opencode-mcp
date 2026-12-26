@@ -18,22 +18,39 @@ Your agent sends OpenCode the task, and OpenCode works on it with its own model,
 
 You need [OpenCode](https://opencode.ai) on the same machine, as `opencode` on your `PATH` and with a model that works there. The server is tested with OpenCode 2.6.7.
 
-**Install it and connect Claude Code,** with the .NET 10 SDK:
+**1. Install it.** With the .NET 10 SDK:
 
 ```sh
 dotnet tool install -g OpenCodeDotNet.Mcp --version 0.1.0-preview.4
+```
+
+Without .NET, on Windows in PowerShell:
+
+```powershell
+& ([scriptblock]::Create((irm 'https://github.com/opencode-dotnet/opencode-mcp/releases/download/v0.1.0-preview.4/install.ps1'))) -AddToPath
+```
+
+Without .NET, on Linux and macOS:
+
+```sh
+curl -fsSL https://github.com/opencode-dotnet/opencode-mcp/releases/download/v0.1.0-preview.4/install.sh | sh -s -- --add-to-path
+```
+
+**2. Connect Claude Code,** in a new terminal. On Linux sign in again first when `opencode-mcp` is not found:
+
+```sh
 claude mcp add --scope user opencode -- opencode-mcp --transport stdio
 ```
 
-No .NET? Take the install script or the container.
+[Update, remove, or connect Codex](docs/install.md). No OpenCode on your machine, but Docker? Take [the container](docs/container.md).
 
 ### Every way to install it
 
 | Way | You need |
 |---|---|
-| [.NET tool](docs/install.md#nuget-tool-needs-the-net-10-sdk), as above | .NET 10 SDK |
-| [On demand with `dnx`](docs/install.md#nuget-tool-needs-the-net-10-sdk), nothing installed beforehand | .NET 10 SDK |
-| [Install script](docs/install.md#install-scripts) for Windows, Linux and macOS | nothing |
+| [.NET tool](docs/install.md#net-tool), as above, also on Alpine Linux | .NET 10 SDK |
+| [On demand with `dnx`](docs/install.md#net-tool), nothing installed beforehand | .NET 10 SDK |
+| [Install script](docs/install.md#install-script) for Windows, Linux and macOS, as above | nothing |
 | [Native archive](docs/install.md#native-archives-no-net-needed) to download | nothing |
 | [Container](docs/container.md) with this server, OpenCode and Git | Docker, and no OpenCode on your machine |
 | [From source](.github/CONTRIBUTING.md#run-from-source) | Git and the .NET SDK |
