@@ -346,6 +346,8 @@ This is the decided CI contract; `../ROADMAP.md` records whether it is in place.
   and hang dump below, with `fail-fast: false`. Each sets `TUNIT_DISABLE_ARTIFACT_UPLOAD: true` on
   every test step so TUnit does not upload with the ambient runtime token. These managed legs
   establish no native coverage for any RID.
+  On Windows the test step sets `ASPIRE_CONTAINER_RUNTIME=docker`. Without it, Aspire 17 also asks WSL for containers, which starts a
+  virtual machine, and GitHub's Windows machine can vanish with it.
 - **`CI result`.** One fail-closed job named `CI result` runs with `if: always()`, needs every
   other job, and is the one required check. A skipped matrix leg reports under its unexpanded
   name, so the legs cannot be required one by one. The verdict table below governs job results.
@@ -357,7 +359,7 @@ This is the decided CI contract; `../ROADMAP.md` records whether it is in place.
   group so a newer commit cannot cancel its pending or running workflow. Every job has a bounded
   timeout. Jobs that use the SDK set it up from `global.json` and log the resolved version.
   Steps run in `pwsh` and check every command's exit code. Job bounds are 5 minutes for
-  classification, 30 for lint, 55 for each build/test leg and 5 for the aggregate check.
+  classification, 30 for lint, 20 for each build/test leg and 5 for the aggregate check.
 - **Artifacts.** Each build/test leg uploads `artifacts/test-results/**` with `if: always()`, an
   OS-specific artifact name and seven-day retention. This directory holds the test platform's TRX
   files, TUnit HTML and JSON reports and, on a hang, hang-dump files; all are uploaded. No redaction
@@ -382,7 +384,7 @@ This is the decided CI contract; `../ROADMAP.md` records whether it is in place.
 The matrix's exact test command is:
 
 ```text
-dotnet test --solution OpenCode.Mcp.slnx --configuration Release --no-build --report-trx --results-directory artifacts/test-results --minimum-expected-tests 1 --timeout 25m --hangdump --hangdump-timeout 15m --hangdump-type Mini
+dotnet test --solution OpenCode.Mcp.slnx --configuration Release --no-build --report-trx --results-directory artifacts/test-results --minimum-expected-tests 1 --timeout 13m --hangdump --hangdump-timeout 8m --hangdump-type Mini
 ```
 
 After a failed test step, if the build succeeded and the run was not cancelled, a bounded diagnostic
@@ -406,14 +408,14 @@ skip and never a green support claim.
 
 ### Session timeout and hang dump
 
-Every CI test step runs under a 25-minute session timeout and a hang dump:
-`--timeout 25m --hangdump --hangdump-timeout 15m --hangdump-type Mini`. The session timeout makes a
+Every CI test step runs under a 13-minute session timeout and a hang dump:
+`--timeout 13m --hangdump --hangdump-timeout 8m --hangdump-type Mini`. The session timeout makes a
 hung module fail inside its step instead of at the job timeout. That timeout runs inside the test
 host, and a hang that stops the host's own timer stops it too. So each test step also carries
-`timeout-minutes: 35`, which the runner enforces from outside the host: a hung step fails within 35
+`timeout-minutes: 16`, which the runner enforces from outside the host: a hung step fails within 16
 minutes, before the merge queue's check timeout drops the pull request.
 
-A test host with no activity for 15 minutes is taken as hung. Microsoft.Testing.Platform's hang-dump
+A test host with no activity for 8 minutes is taken as hung. Microsoft.Testing.Platform's hang-dump
 extension, whose controller is a process of its own, then lists the tests still running, writes a
 mini dump of the host into the step's results directory, which the job uploads, and ends the host.
 Every test project references the extension: `--hangdump` exits with code 5 in a module without it.

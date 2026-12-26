@@ -203,7 +203,8 @@ jobs:
     needs: changes
     if: needs.changes.outputs.code == 'true'
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 55
+    # A healthy job takes 11 minutes at most. When GitHub loses the machine, it ends the job 5 minutes after this limit.
+    timeout-minutes: 20
     permissions:
       contents: read
       checks: write
@@ -260,12 +261,14 @@ jobs:
 
       - name: Test
         id: test
-        timeout-minutes: 35
+        timeout-minutes: 16
         env:
           TUNIT_DISABLE_ARTIFACT_UPLOAD: "true"
         run: |
           $ErrorActionPreference = 'Stop'
-          dotnet test --solution OpenCode.Mcp.slnx --configuration Release --no-build --report-trx --results-directory artifacts/test-results --minimum-expected-tests 1 --timeout 25m --hangdump --hangdump-timeout 15m --hangdump-type Mini
+          # Otherwise Aspire 17 also asks WSL for containers. That starts a virtual machine, and GitHub's Windows machine can vanish with it (issue 13).
+          if ($IsWindows) { $env:ASPIRE_CONTAINER_RUNTIME = 'docker' }
+          dotnet test --solution OpenCode.Mcp.slnx --configuration Release --no-build --report-trx --results-directory artifacts/test-results --minimum-expected-tests 1 --timeout 13m --hangdump --hangdump-timeout 8m --hangdump-type Mini
           Get-ChildItem artifacts/test-results/*.trx -ErrorAction Ignore | Select-String '::warning::[^<]*' | ForEach-Object { $_.Matches.Value } # A test that passes shows its output nowhere else.
           exit $LASTEXITCODE
 
