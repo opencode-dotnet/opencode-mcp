@@ -17,6 +17,9 @@ internal sealed class CallTurn(RequestContext<CallToolRequestParams> request, Ca
     /// <summary>Gets or sets what the call knows.</summary>
     public CallState State { get; set; } = states?.Read(request.Params) ?? new CallState(states is null ? "" : CallStates.Name(request.Params), time.GetUtcNow() + limit);
 
+    /// <summary>Gets the name of the tool.</summary>
+    public string Tool => request.Params.Name;
+
     /// <summary>Gets the sentences for the calling model.</summary>
     public List<string> Notes { get; } = [];
 
