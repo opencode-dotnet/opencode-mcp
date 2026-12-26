@@ -54,8 +54,8 @@ You can also [set rules for every task](https://github.com/opencode-dotnet/openc
 
 ## More
 
-- [Install without .NET, for other clients, upgrade and remove](https://github.com/opencode-dotnet/opencode-mcp/blob/master/docs/install.md)
+- [Codex and other clients, update, remove, and one command each for Windows, macOS and Linux](https://github.com/opencode-dotnet/opencode-mcp/blob/master/docs/install.md)
 - [Permissions, several tasks at once, HTTP](https://github.com/opencode-dotnet/opencode-mcp/blob/master/docs/usage.md)
 - [Changes](https://github.com/opencode-dotnet/opencode-mcp/blob/master/CHANGELOG.md)
 
-The installed command is a native program and does not need the .NET runtime.
+The installed command is one native program. It needs no runtime.

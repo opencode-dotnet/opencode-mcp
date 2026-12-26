@@ -10,7 +10,7 @@ of the family. No date is promised for any item.
 
 ## Status
 
-**Preview. `0.1.0-preview.4` is published to NuGet.org, GitHub Packages and GitHub Releases, and as a Docker image.**
+**Preview. `0.1.0-preview.4` is published on GitHub Releases, as a Docker image, and on NuGet.org and GitHub Packages.**
 
 You can install the server on eight platforms and give work to OpenCode, over stdio and over HTTP. An agent gives OpenCode a task with `delegate`, in a new or an existing session, also read-only, in a Git worktree of its own, with a chosen agent and model from `catalog`, or as one
 of your OpenCode commands. `wait` returns when the task and its background jobs have ended, `result` shows how far it is, `cancel` stops it, and `sessions` finds it again. You decide who answers
@@ -32,8 +32,7 @@ OpenCode's permission requests and questions: you in a dialog, your agent with `
 
 ## Later
 
-- **npm** - a package with the native executables, for people who have Node.js and not .NET. After the first preview
-  with tools.
+- **npm** - packages with the native program, also for `npx`.
 - **Notifications** - the server tells the client that work is finished, when the MCP C# SDK supports MCP events.
 - **Installers** - WinGet, Homebrew, deb and rpm packages, a Windows MSI and a macOS pkg. Each needs its own plan.
 - **Signing** - code signing and macOS notarization.

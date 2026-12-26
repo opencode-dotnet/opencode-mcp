@@ -8,29 +8,23 @@ Give OpenCode a task from your coding agent and get the answer back in the same 
 
 Your agent sends OpenCode the task, and OpenCode works on it with its own model, tools and permissions. When OpenCode needs your approval, Claude Code shows you the request.
 
-`opencode-mcp` is an MCP server for [OpenCode](https://github.com/anomalyco/opencode). An MCP client, such as a coding assistant or an editor, connects to it over the Model Context Protocol, by standard input and output or by HTTP. It is a thin adapter over the [OpenCode SDK for .NET](https://github.com/opencode-dotnet/opencode-sdk-dotnet), built to ship as a native program that needs no installed .NET.
+`opencode-mcp` is an MCP server for [OpenCode](https://github.com/anomalyco/opencode): one native program for Windows, macOS and Linux, on x64 and Arm64. It needs no runtime. Your coding assistant or editor connects to it over the Model Context Protocol, by standard input and output or by HTTP.
 
 > **Unofficial.** This project is not affiliated with or endorsed by the [OpenCode](https://opencode.ai) team.
 
-[Install](docs/install.md) · [Use it](docs/usage.md) · [Roadmap](docs/ROADMAP.md) · [Changelog](CHANGELOG.md) · [NuGet](https://www.nuget.org/packages/OpenCodeDotNet.Mcp)
+[Install](docs/install.md) · [Use it](docs/usage.md) · [Roadmap](docs/ROADMAP.md) · [Changelog](CHANGELOG.md) · [Downloads](https://github.com/opencode-dotnet/opencode-mcp/releases) · [NuGet](https://www.nuget.org/packages/OpenCodeDotNet.Mcp)
 
 ## 📦 Installation
 
 You need [OpenCode](https://opencode.ai) on the same machine, as `opencode` on your `PATH` and with a model that works there. The server is tested with OpenCode 2.6.7.
 
-**1. Install it.** With the .NET 10 SDK:
-
-```sh
-dotnet tool install -g OpenCodeDotNet.Mcp --version 0.1.0-preview.4
-```
-
-Without .NET, on Windows in PowerShell:
+**1. Install it.** On Windows, in PowerShell:
 
 ```powershell
 & ([scriptblock]::Create((irm 'https://github.com/opencode-dotnet/opencode-mcp/releases/download/v0.1.0-preview.4/install.ps1'))) -AddToPath
 ```
 
-Without .NET, on Linux and macOS:
+On macOS and Linux:
 
 ```sh
 curl -fsSL https://github.com/opencode-dotnet/opencode-mcp/releases/download/v0.1.0-preview.4/install.sh | sh -s -- --add-to-path
@@ -42,21 +36,21 @@ curl -fsSL https://github.com/opencode-dotnet/opencode-mcp/releases/download/v0.
 claude mcp add --scope user opencode -- opencode-mcp --transport stdio
 ```
 
-[Update, remove, or connect Codex](docs/install.md). No OpenCode on your machine, but Docker? Take [the container](docs/container.md).
+[Codex and other clients, update, remove](docs/install.md).
 
-### Every way to install it
+### Other ways
 
 | Way | You need |
 |---|---|
-| [.NET tool](docs/install.md#net-tool), as above, also on Alpine Linux | .NET 10 SDK |
-| [On demand with `dnx`](docs/install.md#net-tool), nothing installed beforehand | .NET 10 SDK |
-| [Install script](docs/install.md#install-script) for Windows, Linux and macOS, as above | nothing |
-| [Native archive](docs/install.md#native-archives-no-net-needed) to download | nothing |
 | [Container](docs/container.md) with this server, OpenCode and Git | Docker, and no OpenCode on your machine |
+| [Download](docs/install.md#download) the program yourself | Nothing |
+| [.NET tool](docs/install.md#net-tool), or on demand with `dnx` | The .NET 10 SDK |
 | [From source](.github/CONTRIBUTING.md#run-from-source) | Git and the .NET SDK |
 
-- **One verified build.** NuGet.org, GitHub Packages and GitHub Releases carry the same native programs, for Windows, Linux and macOS on x64 and Arm64.
-- **Preview programs are not signed** with a publisher identity. macOS and Windows can warn about a download; the [guide](docs/install.md#native-archives-no-net-needed) says how to check it.
+Homebrew, npm and WinGet are [planned](docs/ROADMAP.md#later).
+
+- **One verified build.** The commands above, the download, the container and the .NET tool bring the same native program.
+- **Preview programs are not signed** with a publisher identity. macOS and Windows can warn about a download; the [guide](docs/install.md#download) says how to check it.
 
 ## 🚀 Your first task
 
@@ -91,17 +85,6 @@ Nothing happens? [What to do when it does not work](docs/install.md#when-it-does
 | "Continue what OpenCode did yesterday on the login test." | [It finds the session](docs/usage.md#go-on-change-or-stop) by its title or directory |
 
 **The report** names the status, the answer, the [changed files and the cost](docs/usage.md#what-the-report-says-and-what-it-cannot-see).
-
-### Try it without a model
-
-One start brings an OpenCode of its own, this server and the [MCP Inspector](https://github.com/modelcontextprotocol/inspector). A scripted model answers, so you need no account, and your own OpenCode is not touched. In a clone of this repository:
-
-```sh
-npm ci --prefix tools/opencode --ignore-scripts
-dotnet run --project src/OpenCode.Mcp.AppHost
-```
-
-[Four steps](.github/CONTRIBUTING.md#develop) lead from there to the first answer, and to a trace of what happened.
 
 ## 🔌 Clients and connections
 
@@ -150,7 +133,7 @@ dotnet run --project src/OpenCode.Mcp.AppHost
 
 | Guide | What it covers |
 |---|---|
-| [Install, upgrade and remove](docs/install.md) | .NET tool, `dnx`, GitHub Packages, archives, install scripts, checksums, other clients, what to do when it does not work |
+| [Install, upgrade and remove](docs/install.md) | Windows, macOS and Linux, other ways, checksums, your client, what to do when it does not work |
 | [Use it](docs/usage.md) | Permissions, read-only, sessions, worktrees, goals, reports, limits, automatic answers, HTTP, an OpenCode elsewhere |
 | [Run it in a container](docs/container.md) | One image with this server, OpenCode and Git, for your own machine or for a server |
 | [Contributing](.github/CONTRIBUTING.md) | Run from source, a native program of your own, the Inspector, the protocol on standard input and output |
@@ -182,11 +165,12 @@ The tests start the server and a real OpenCode, with a scripted model.
 
 - **Questions, bugs and ideas:** open an [issue](https://github.com/opencode-dotnet/opencode-mcp/issues). For a bug there is a [form](https://github.com/opencode-dotnet/opencode-mcp/issues/new?template=bug_report.yml).
 - **Vulnerabilities:** privately, with ["Report a vulnerability"](https://github.com/opencode-dotnet/opencode-mcp/security/advisories/new) in the Security tab. Never in a public issue.
+- **Try it without a model or an account:** [from a clone](.github/CONTRIBUTING.md#develop) one command starts an OpenCode of its own, this server and the [MCP Inspector](https://github.com/modelcontextprotocol/inspector), with a scripted model. Your own OpenCode is not touched.
 - **Pull requests:** the [contributing guide](.github/CONTRIBUTING.md) shows how to build, try and check a change.
 
-## Other OpenCode .NET projects
+## Related projects
 
-- [OpenCode SDK for .NET](https://github.com/opencode-dotnet/opencode-sdk-dotnet): control OpenCode directly from C#.
+- [OpenCode SDK for .NET](https://github.com/opencode-dotnet/opencode-sdk-dotnet): control OpenCode directly from C#. This server uses it.
 - [OpenCode for Microsoft Agent Framework](https://github.com/opencode-dotnet/opencode-agents-ai): use OpenCode as an agent in your .NET workflows.
 
 ## License
