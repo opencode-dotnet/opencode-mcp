@@ -91,7 +91,7 @@ dotnet run --project src/OpenCode.Mcp.AppHost
 | Client | Tried |
 |---|---|
 | Claude Code | Yes, version 2.1.353 with a real model |
-| Codex: `codex mcp add opencode -- <the same command>` | Yes, version 0.179.0 with a real model. Its permission dialogs are not tried yet |
+| Codex: `codex mcp add opencode -- <the same command>` | Yes, version 0.179.0 with a real model |
 | Another MCP client: the same command and arguments | No |
 
 - **Standard input and output** is the default. Your client starts the server and ends it.
