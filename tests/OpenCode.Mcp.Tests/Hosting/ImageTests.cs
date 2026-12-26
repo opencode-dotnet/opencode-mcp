@@ -112,6 +112,20 @@ public sealed class ImageTests : IDisposable
         await Assert.That(await RunDockerAsync(["run", "--rm", "--env", "OPENCODE_MCP_HTTP_TOKEN_FILE=/run/nothing", Image], "", mustWork: false, _guard.Token)).Contains("/run/nothing: No such file");
     }
 
+    /// <summary>Git on Windows writes the files of a project with Windows line endings and does not count them as a change. Two files have such line endings on purpose.</summary>
+    [Test]
+    public async Task Git_Should_Commit_Only_The_Change_In_A_Project_From_Windows()
+    {
+        const string script = """
+            set -e; cd /tmp; export GIT_AUTHOR_NAME=a GIT_AUTHOR_EMAIL=a@example.invalid GIT_COMMITTER_NAME=a GIT_COMMITTER_EMAIL=a@example.invalid
+            git init -q from; cd from; printf 'one\ntwo\n' | tee changed.txt > untouched.txt; printf 'one\r\ntwo\r\n' | tee stored.txt > named.bat; echo '*.bat eol=crlf' > .gitattributes
+            git -c core.autocrlf=false add .; git commit -qm first; cd ..; git -c core.autocrlf=true clone -q from shop; cd shop; touch ./*
+            git status --short; printf 'three\r\n' >> changed.txt; git commit -qam second 2>/dev/null; git show --format= --numstat
+            git show HEAD:stored.txt | grep -c "$(printf '\r')"; grep -c "$(printf '\r')" named.bat
+            """;
+        await Assert.That(await DockerAsync("run", "--rm", "--entrypoint", "sh", Image, "-c", script)).IsEqualTo("1\t0\tchanged.txt\n2\n2\n");
+    }
+
     private async Task StartAsync()
     {
         _model = await ScriptedModel.StartAsync(_guard.Token, "0.0.0.0");

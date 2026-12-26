@@ -19,8 +19,9 @@ RUN npm ci --ignore-scripts --no-audit --no-fund \
     && mv "node_modules/@opencode/cli-linux-$(node -p 'process.arch === "x64" ? "x64-baseline" : process.arch')" /opencode
 
 FROM debian:13-slim@sha256:faa19aad47c2bab02ff384beff2e98af8a452d6a089015a639b502e123d48979
+# Git on Windows writes files with Windows line endings. With "input" Git takes them out at a commit, as Git on Windows does, and never adds any.
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates git tini \
-    && rm -rf /var/lib/apt/lists/* && git config --system safe.directory '*' && mkdir /data /projects /etc/opencode
+    && rm -rf /var/lib/apt/lists/* && git config --system safe.directory '*' && git config --system core.autocrlf input && mkdir /data /projects /etc/opencode
 COPY --from=opencode /opencode /opt/opencode
 COPY --from=server / /opt/opencode-mcp
 COPY LICENSE THIRD-PARTY-NOTICES.md /opt/opencode-mcp/
