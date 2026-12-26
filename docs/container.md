@@ -20,6 +20,8 @@ You need Docker and the folder with your projects, and no account. Put your fold
 
 > [!WARNING]
 > **Without a key or a login OpenCode takes a free model on the internet, and what it reads in your project goes there.** These models have limits, and they change. Before you use it on real work, [take your own model](#take-your-own-model). If you want an error instead of a free model, add `-e OPENCODE_DISABLE_FREE_MODELS=1` to `docker run`.
+>
+> **Before you give it real work:** your own OpenCode rules are not in the container. Without them OpenCode changes files in your folder and runs commands in the container without asking. To be asked, write `--session-policy cautious` behind the name of the image, or [bring your rules along](#give-opencode-what-it-needs).
 
 On Linux and macOS:
 
@@ -46,8 +48,6 @@ claude mcp add --scope user --transport http opencode http://localhost:5099/mcp 
 **Does it work?** After some seconds `docker ps` says `healthy`, and `claude mcp list` says that `opencode` is connected. If not, `docker logs opencode-mcp` says why.
 
 **Then ask your agent as always,** for example "Use OpenCode in read-only mode to find out how to run this project's tests." It knows a project by its path on your machine. `OPENCODE_MCP_PROJECTS` tells it that this folder is `/projects` in the container.
-
-**Before you give it real work:** your own OpenCode rules are not in the container. Without them OpenCode changes files in your folder and runs commands in the container without asking. To be asked, write `--session-policy cautious` behind the name of the image, or [bring your rules along](#give-opencode-what-it-needs).
 
 ## Take your own model
 
