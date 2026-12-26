@@ -27,7 +27,9 @@ builder.AddContainer(Name, "ghcr.io/opencode-dotnet/opencode-mcp")
     .WithEnvironment("OPENCODE_MCP_HTTP_TOKEN", token)
     .WithEnvironment("GIT_USER_NAME", await GitAsync("user.name"))
     .WithEnvironment("GIT_USER_EMAIL", await GitAsync("user.email"))
+    .WithEnvironment("OPENCODE_MCP_ASPIRE", "1")
     .WithHttpHealthCheck("/mcp", 401)
+    .WithOtlpExporter()
     // The folder is known only when the user has answered.
     .OnBeforeResourceStarted(async (container, _, stop) =>
         container.Annotations.Add(new ContainerMountAnnotation(Path.GetFullPath((await projects.Resource.GetValueAsync(stop))!), "/projects", ContainerMountType.BindMount, isReadOnly: false)))
@@ -37,6 +39,7 @@ builder.AddContainer(Name, "ghcr.io/opencode-dotnet/opencode-mcp")
         try
         {
             await CopyLoginsAsync(log, stop);
+            await RunAsync(["docker", "exec", Name, "touch", "/run/logins"], "", stop);
         }
         catch (Exception error) when (error is not OperationCanceledException)
         {
