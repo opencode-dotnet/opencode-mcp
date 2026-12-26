@@ -14,9 +14,9 @@ Unofficial preview. This project is not affiliated with or endorsed by the OpenC
 You need Claude Code and [OpenCode](https://opencode.ai) on the same machine, a model that works in OpenCode, and the
 .NET 10 SDK.
 
-1. Install the server, with the version of this page:
+1. Install the server:
 
-       dotnet tool install -g OpenCodeDotNet.Mcp --version <version>
+       dotnet tool install -g OpenCodeDotNet.Mcp --version 0.1.0-preview.4
 
 2. Connect Claude Code:
 

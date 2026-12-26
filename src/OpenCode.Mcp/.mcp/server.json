@@ -1,10 +1,10 @@
 {
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
   "name": "io.github.opencode-dotnet/opencode-mcp",
-  "description": "Local OpenCode MCP bootstrap preview with a harmless connectivity tool.",
-  "version": "0.1.0-preview.3",
+  "description": "Give OpenCode a task from your coding agent and get the answer back in the same conversation.",
+  "version": "0.1.0-preview.4",
   "packages": [{
-    "registryType": "nuget", "identifier": "OpenCodeDotNet.Mcp", "version": "0.1.0-preview.3",
+    "registryType": "nuget", "identifier": "OpenCodeDotNet.Mcp", "version": "0.1.0-preview.4",
     "registryBaseUrl": "https://api.nuget.org/v3/index.json", "runtimeHint": "dnx",
     "runtimeArguments": [{ "type": "named", "name": "-v", "value": "minimal" }],
     "transport": { "type": "stdio" },

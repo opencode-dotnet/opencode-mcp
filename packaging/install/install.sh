@@ -131,7 +131,7 @@ fetch() {
     fi 2>/dev/null
 }
 installer() {
-OPENCODE_MCP_RELEASE_VERSION='0.1.0-preview.3'
+OPENCODE_MCP_RELEASE_VERSION='0.1.0-preview.4'
     LC_ALL=C; export LC_ALL
     version=$OPENCODE_MCP_RELEASE_VERSION
     install=${XDG_BIN_HOME:-$HOME/.local/bin}

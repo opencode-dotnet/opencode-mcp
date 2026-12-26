@@ -16,35 +16,30 @@ Your agent sends OpenCode the task, and OpenCode works on it with its own model,
 
 ## 📦 Installation
 
-> [!IMPORTANT]
-> The published version `0.1.0-preview.3` can only check the connection. To give work to OpenCode today, build the server from source.
-
 You need [OpenCode](https://opencode.ai) on the same machine, as `opencode` on your `PATH` and with a model that works there. The server is tested with OpenCode 2.6.7.
 
-**Build it and connect Claude Code.** This needs Git, the .NET SDK 11.0.101 or a later patch of it, and the .NET 10 runtime:
+**Install it and connect Claude Code,** with the .NET 10 SDK:
 
 ```sh
-git clone https://github.com/opencode-dotnet/opencode-mcp
-cd opencode-mcp
-dotnet build src/OpenCode.Mcp -c Release
-claude mcp add --scope user opencode -- dotnet "$PWD/src/OpenCode.Mcp/bin/Release/net10.0/OpenCode.Mcp.dll" --transport stdio
+dotnet tool install -g OpenCodeDotNet.Mcp --version 0.1.0-preview.4
+claude mcp add --scope user opencode -- opencode-mcp --transport stdio
 ```
 
-Keep the folder, because Claude Code starts the server from it. The commands are the same in PowerShell.
+No .NET? Take the install script or the container.
 
 ### Every way to install it
 
-| Way | You need | Today |
-|---|---|---|
-| **From source,** as above | .NET SDK | **All tools** |
-| [.NET tool](docs/install.md#nuget-tool-needs-the-net-10-sdk) | .NET 10 SDK | `0.1.0-preview.3`, connection check only |
-| [On demand with `dnx`](docs/install.md#nuget-tool-needs-the-net-10-sdk), nothing installed beforehand | .NET 10 SDK | `0.1.0-preview.3`, connection check only |
-| [Install script](docs/install.md#install-scripts) for Windows, Linux and macOS | nothing | `0.1.0-preview.3`, connection check only |
-| [Native archive](docs/install.md#native-archives-no-net-needed) to download | nothing | `0.1.0-preview.3`, connection check only |
+| Way | You need |
+|---|---|
+| [.NET tool](docs/install.md#nuget-tool-needs-the-net-10-sdk), as above | .NET 10 SDK |
+| [On demand with `dnx`](docs/install.md#nuget-tool-needs-the-net-10-sdk), nothing installed beforehand | .NET 10 SDK |
+| [Install script](docs/install.md#install-scripts) for Windows, Linux and macOS | nothing |
+| [Native archive](docs/install.md#native-archives-no-net-needed) to download | nothing |
+| [Container](docs/container.md) with this server, OpenCode and Git | Docker, and no OpenCode on your machine |
+| [From source](.github/CONTRIBUTING.md#run-from-source) | Git and the .NET SDK |
 
-- **One verified build for all of them.** NuGet.org, GitHub Packages and GitHub Releases carry the same native programs, for Windows, Linux and macOS on x64 and Arm64.
+- **One verified build.** NuGet.org, GitHub Packages and GitHub Releases carry the same native programs, for Windows, Linux and macOS on x64 and Arm64.
 - **Preview programs are not signed** with a publisher identity. macOS and Windows can warn about a download; the [guide](docs/install.md#native-archives-no-net-needed) says how to check it.
-- **What the published preview can prove:** that your client reaches the server. `bootstrap_ping` answers `pong opencode-mcp 0.1.0-preview.3`. It has no other tool, and answers only clients that speak MCP revision `2026-07-28`. The rest of this page is about the server from source.
 
 ## 🚀 Your first task
 
@@ -82,7 +77,7 @@ Nothing happens? [What to do when it does not work](docs/install.md#when-it-does
 
 ### Try it without a model
 
-One start brings an OpenCode of its own, this server and the [MCP Inspector](https://github.com/modelcontextprotocol/inspector). A scripted model answers, so you need no account, and your own OpenCode is not touched. In the folder that you have cloned:
+One start brings an OpenCode of its own, this server and the [MCP Inspector](https://github.com/modelcontextprotocol/inspector). A scripted model answers, so you need no account, and your own OpenCode is not touched. In a clone of this repository:
 
 ```sh
 npm ci --prefix tools/opencode --ignore-scripts

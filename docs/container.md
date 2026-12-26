@@ -6,8 +6,6 @@ One image has `opencode-mcp`, OpenCode and Git. Your agent works with it over HT
 
 [The quickest way](#start-it) needs no account. When OpenCode on your machine has logins already, [the way with Aspire](#with-the-logins-of-your-machine) takes them along.
 
-**The image is not published yet.** Until then build it from this repository, which takes some minutes, and the commands below use it: `docker build -t ghcr.io/opencode-dotnet/opencode-mcp -f packaging/container/Dockerfile .`
-
 **The name of the image** is `ghcr.io/opencode-dotnet/opencode-mcp`, for x64 and Arm64:
 
 | Tag | What you get |
