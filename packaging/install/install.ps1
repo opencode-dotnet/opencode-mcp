@@ -88,7 +88,7 @@ function Invoke-InstallerDownload($Name, $Target) {
     Invoke-WebRequest -UseBasicParsing -Uri "https://github.com/opencode-dotnet/opencode-mcp/releases/download/v$Version/$Name" -OutFile $Target
 }
 
-$OpenCodeMcpReleaseVersion = '0.1.0-preview.3'
+$OpenCodeMcpReleaseVersion = '0.1.0-preview.4'
 $phase = 'staging'; $code = 0; $failure = @(); $started = $false; $activated = $false
 try {
     if ($Uninstall -and ($Given.ContainsKey('Version') -or $Given.ContainsKey('AssetDir') -or $Given.ContainsKey('AddToPath'))) { Deny-Installation 'Uninstall accepts only the installation directory.' }

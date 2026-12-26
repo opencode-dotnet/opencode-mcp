@@ -11,7 +11,7 @@
     <ToolPackageRuntimeIdentifiers>win-x64;win-arm64;linux-x64;linux-arm64;linux-musl-x64;linux-musl-arm64;osx-x64;osx-arm64;any</ToolPackageRuntimeIdentifiers>
     <!-- The root package is packed alone. SDK 11 would also pack each platform that this machine can build. -->
     <CreateRidSpecificToolPackages Condition="'$(RuntimeIdentifier)' == ''">false</CreateRidSpecificToolPackages>
-    <PackageDescription>Local OpenCode MCP bootstrap preview with a harmless connectivity tool.</PackageDescription>
+    <PackageDescription>Give OpenCode a task from your coding agent and get the answer back in the same conversation.</PackageDescription>
     <PackageTags>opencode;mcp;mcp-server;model-context-protocol;ai;agent;dotnet-tool;native-aot</PackageTags>
     <PackageReadmeFile>README.md</PackageReadmeFile>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>

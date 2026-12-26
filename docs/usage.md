@@ -10,8 +10,8 @@ answer. A longer task returns `running` after a minute, and the agent goes on wi
 ## Who gives permission
 
 - **OpenCode works with your OpenCode permissions, not with those of your agent.** Where OpenCode would ask you, your agent's client shows a
-  dialog: allow it once, always, or not. Nothing is allowed without your answer. A client that cannot show dialogs, and
-  `claude -p`, refuse, and the report names it. In a session that you have started yourself they refuse nothing; you answer there.
+  dialog: allow it once, always, or not. Nothing is allowed without your answer. A client that cannot show dialogs, `claude -p` and
+  `codex exec` refuse, and the report names it. In a session that you have started yourself they refuse nothing; you answer there.
 - **"Only look, change nothing"** makes a session in which OpenCode can read, list and search files and ask you questions, and nothing else: no edits, no shell, no
   subagents. Two limits: it can read secrets in the project, and
   OpenCode starts the plugins and MCP servers of the project as always.
@@ -43,12 +43,12 @@ answer. A longer task returns `running` after a minute, and the agent goes on wi
 
 - **The report names the changed files and the cost.** OpenCode records changes only in a Git repository; elsewhere the report says so.
 - **A second OpenCode with the same data does not show here.** Work that you start in it can look `idle` from your agent.
-- **A single call can last long in Claude Code.** One of 20 minutes came back (`claude -p`, version 2.1.347). For Codex we have not
-  measured it.
+- **A single call can last long in Claude Code.** One of 20 minutes came back (`claude -p`, version 2.1.347).
+  Codex ends a call after 300 seconds. OpenCode works on. When we tried it, Codex found the task again and waited for it. With `tool_timeout_sec = 3600` for this server in Codex's `config.toml`, a call of six minutes came back in one piece.
 
 ## A limit for every task
 
-Add `--session-policy cautious` or `--session-policy read-only` to the command that starts `opencode-mcp`. Your agent can make a single task stricter, but never looser.
+Add `--session-policy cautious` or `--session-policy read-only` to the command that starts `opencode-mcp`, in PowerShell [behind `'--'` with the quotes](install.md#connect-your-client). Your agent can make a single task stricter, but never looser.
 
 - **`cautious`:** OpenCode asks before it runs a shell command or changes a file, also where your OpenCode configuration allows it. You answer, or your agent with `--interaction-mode orchestrator`. What you have forbidden stays forbidden, and what you have allowed with "Always" is not asked again.
   The dialog shows what "Always" covers, for example `echo *`. It does not start together with `--interaction-mode auto`, and OpenCode's own tools for automations and worktrees are blocked, because they ask nobody.
@@ -60,7 +60,7 @@ Add `--session-policy cautious` or `--session-policy read-only` to the command t
 
 ## Your agent answers for you
 
-With `--interaction-mode orchestrator` your agent answers OpenCode's permission requests and questions for you, with the tool `reply`. You see no dialog. Use it for a run without a person, such as `claude -p`, when your agent may decide.
+With `--interaction-mode orchestrator` your agent answers OpenCode's permission requests and questions for you, with the tool `reply`. You see no dialog. Use it for a run without a person, such as `claude -p` or `codex exec`, when your agent may decide.
 
 - **It can allow an action once, or refuse it.** It cannot save an "Always". What you have forbidden stays forbidden.
 - **It can allow only what it has seen in full.** It sees each command, the change of each file, and what another tool gets. When that is longer than 12,000 characters, or OpenCode does not show all of it, for example for most calls from a script, it can only refuse. What follows from an allowed action it cannot see, for example where a web page redirects to.
@@ -72,7 +72,7 @@ With `--interaction-mode orchestrator` your agent answers OpenCode's permission 
 
 ## A workflow without questions
 
-Two programs ask you, so you need both halves:
+Two programs ask you, so you need both halves. In PowerShell write `'--'` with the quotes:
 
 ```sh
 claude mcp add --scope user opencode -- opencode-mcp --transport stdio --interaction-mode auto
