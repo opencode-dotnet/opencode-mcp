@@ -38,12 +38,19 @@ builder.AddContainer(Name, "ghcr.io/opencode-dotnet/opencode-mcp")
         var log = ready.Services.GetRequiredService<ResourceLoggerService>().GetLogger(container);
         try
         {
-            await CopyLoginsAsync(log, stop);
-            await RunAsync(["docker", "exec", Name, "touch", "/run/logins"], "", stop);
+            try
+            {
+                await CopyLoginsAsync(log, stop);
+            }
+            finally
+            {
+                // The container waits for this before it looks which logins it has.
+                await RunAsync(["docker", "exec", Name, "touch", "/run/logins"], "", stop);
+            }
         }
         catch (Exception error) when (error is not OperationCanceledException)
         {
-            log.LogError("Not all logins were copied: {Reason} You can sign in there: docker exec -it opencode-mcp opencode auth login", error.Message);
+            log.LogError("The logins were not copied: {Reason} You can sign in there: docker exec -it opencode-mcp opencode auth login", error.Message);
         }
     });
 
@@ -66,8 +73,10 @@ async Task CopyLoginsAsync(ILogger log, CancellationToken stop)
     }
 
     var there = await ExportAsync(["docker", "exec", Name, "opencode"], stop);
-    // The secret of an external login is not in OpenCode, so it would not work in the container.
-    foreach (var login in here.Where(login => Text(login["value"]!, "type") != "external" && (only is null || only.Contains(Text(login, "integrationID")))))
+    // The secret of an external login is not in OpenCode, and the login of an MCP server belongs to the configuration of this machine. Neither would work in the container.
+    var useful = here.Where(login => Text(login["value"]!, "type") != "external" && !Text(login, "integrationID").StartsWith("mcp_", StringComparison.Ordinal)).ToArray();
+    var (copied, failed) = (0, 0);
+    foreach (var login in useful.Where(login => only is null || only.Contains(Text(login, "integrationID"))))
     {
         var known = there.Where(other => Text(other, "integrationID") == Text(login, "integrationID") && Text(other, "label") == Text(login, "label"));
         // A login that renews itself can be newer in the container. A 0 means that the provider has named no end, so it says nothing.
@@ -76,20 +85,32 @@ async Task CopyLoginsAsync(ILogger log, CancellationToken stop)
             continue;
         }
 
-        if (there.Any(other => Text(other, "id") == Text(login, "id")))
+        try
         {
-            login["id"] = $"cred_{Guid.NewGuid():N}";
-        }
+            if (there.Any(other => Text(other, "id") == Text(login, "id")))
+            {
+                login["id"] = $"cred_{Guid.NewGuid():N}";
+            }
 
-        await RunAsync(["docker", "exec", "-i", Name, "opencode", "auth", "import"], $"[{login.ToJsonString()}]", stop);
-        // The user can have chosen another login in the container. A changed one takes only the place of its own older copy.
-        if ((bool)login["active"]! && (!known.Any() || known.Any(other => (bool)other["active"]!)))
+            await RunAsync(["docker", "exec", "-i", Name, "opencode", "auth", "import"], $"[{login.ToJsonString()}]", stop);
+            // The user can have chosen another login in the container. A changed one takes only the place of its own older copy.
+            if ((bool)login["active"]! && (!known.Any() || known.Any(other => (bool)other["active"]!)))
+            {
+                await RunAsync(["docker", "exec", Name, "opencode", "auth", "switch", Text(login, "integrationID"), Text(login, "id")], "", stop);
+            }
+
+            log.LogInformation("Copied the login {Label} of {Provider}.", Text(login, "label"), Text(login, "integrationID"));
+            copied++;
+        }
+        // One login that fails, for example of a provider that a plugin brings, must not stop the others.
+        catch (InvalidOperationException error)
         {
-            await RunAsync(["docker", "exec", Name, "opencode", "auth", "switch", Text(login, "integrationID"), Text(login, "id")], "", stop);
+            log.LogWarning("The login {Label} of {Provider} does not work in the container: {Reason}", Text(login, "label"), Text(login, "integrationID"), error.Message);
+            failed++;
         }
-
-        log.LogInformation("Copied the login {Label} of {Provider}.", Text(login, "label"), Text(login, "integrationID"));
     }
+
+    log.LogInformation("New logins in the container: {Copied}. Failed: {Failed}. Left out, because they belong to MCP servers or other programs: {LeftOut}.", copied, failed, here.Length - useful.Length);
 }
 
 static async Task<string> GitAsync(string name) => (await RunAsync(["git", "config", "--global", "--default", "", "--get", name], "", CancellationToken.None)).Trim();
@@ -113,5 +134,6 @@ static async Task<string> RunAsync(string[] command, string input, CancellationT
     var errors = process.StandardError.ReadToEndAsync(stop);
     var output = await process.StandardOutput.ReadToEndAsync(stop);
     await process.WaitForExitAsync(stop);
-    return process.ExitCode == 0 ? output : throw new InvalidOperationException($"'{string.Join(' ', command)}' failed: {(await errors).Trim()}");
+    // OpenCode gives some reasons on the standard output.
+    return process.ExitCode == 0 ? output : throw new InvalidOperationException($"'{string.Join(' ', command)}' failed: {((await errors).Trim() is { Length: > 0 } reason ? reason : output.Trim()).ReplaceLineEndings(" ")}");
 }
