@@ -124,6 +124,8 @@ for supported hosts, prerequisites, options, layout and diagnostics.
 
 You need [OpenCode](https://opencode.ai) on the same machine, as `opencode` on your `PATH` and with a model that works there. The server is tested with OpenCode 2.6.7.
 
+**The commands need `opencode-mcp` on your `PATH`.** The install script puts it there only with `--add-to-path` or `-AddToPath`. That counts from the next terminal on, and on Linux when you have signed in again. Without the option, write the full path of the program instead of `opencode-mcp`: `"$HOME/.local/bin/opencode-mcp"` on Linux and macOS, `"$env:LOCALAPPDATA\Programs\opencode-mcp\current\opencode-mcp.exe"` in PowerShell.
+
 | Client | Command | Tried |
 |---|---|---|
 | Claude Code | `claude mcp add --scope user opencode -- opencode-mcp --transport stdio` | Yes |
@@ -132,6 +134,6 @@ You need [OpenCode](https://opencode.ai) on the same machine, as `opencode` on y
 
 ## When it does not work
 
-- **Claude Code does not list the server.** Run `/mcp`. If it cannot start `opencode-mcp`, open a new terminal, because an installation changes the `PATH` only for new ones.
+- **Claude Code does not list the server.** Run `/mcp`. If it cannot start `opencode-mcp`, the program is not on its `PATH`. Open a new terminal, and on Linux sign in again. After the install script without `--add-to-path` or `-AddToPath` that does not help: [name the full path](#connect-your-client).
 - **Your agent finds only `bootstrap_ping`.** The version is too old to give work to OpenCode. The [roadmap](ROADMAP.md) says which one can.
 - **OpenCode does not answer, or has no model.** Try `opencode run "hello"` in the same project. It asks a model, so it can cost money. When that fails, repair OpenCode first.
