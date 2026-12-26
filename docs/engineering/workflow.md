@@ -111,9 +111,8 @@ it stops after the tests.
 
 1. The version change updates `Directory.Build.props`, both places in `server.json` and the version line of
    each install script in one pull request. The run refuses a version that these do not name. The same pull request
-   writes the version into the install lines of `README.md` and `packaging/README.md`, so that a reader can copy it. For the first package with the
-   tools it also deletes the note there that the published version can only check the connection, and "not published yet" about the image in
-   `docs/container.md` and the changelog.
+   writes the version into every command and link of `README.md`, `packaging/README.md`, `docs/install.md` and `docs/container.md`, so that a
+   reader can copy them: `git grep` finds the version before.
 2. A dry run passes on the commit that will be released.
 3. The maintainer gives his word for exactly this version, this commit and these release notes. Nobody has to approve
    anything on GitHub after that.
@@ -124,7 +123,8 @@ it stops after the tests.
 On both feeds the platform packages go first and the root package last, because an installation fails while the
 root names a package that is not there yet. All packages have the same version.
 
-- A package that is new on GitHub Packages is private. The maintainer makes it public there; that cannot be undone.
+- A package that is new on GitHub Packages, the image included, was public at once when `0.1.0-preview.4` came out. Look at it without a login after the
+  run; if one is private, the maintainer makes it public, and that cannot be undone.
 - The run refuses a version whose tag or package exists.
 - **The Docker image** goes out under the version first. `latest` moves only after the published image did a task on both processors.
   To go back, run `image.yml` by hand with an earlier version: it moves the name and builds nothing. The maintainer gives his word for that too.

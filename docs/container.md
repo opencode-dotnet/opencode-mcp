@@ -1,6 +1,6 @@
 # Run it in a container
 
-Date: 2026-12-25
+Date: 2026-12-27
 
 One image has `opencode-mcp`, OpenCode and Git. Your agent works with it over HTTP, and OpenCode can change only the folders that you give it.
 
@@ -11,8 +11,7 @@ One image has `opencode-mcp`, OpenCode and Git. Your agent works with it over HT
 | Tag | What you get |
 |---|---|
 | `latest` | The newest release, for now a preview |
-| `0.2.0`, `0.2.0-opencode2.6.7` | Exactly this release, with the OpenCode that it was tested with. They never change |
-| `edge` | The newest state of `master`. It can break |
+| `0.1.0-preview.4`, `0.1.0-preview.4-opencode2.6.7` | Exactly this release, with the OpenCode that it was tested with. They never change |
 
 ## Start it
 
