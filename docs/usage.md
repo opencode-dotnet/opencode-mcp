@@ -22,6 +22,8 @@ answer. A longer task returns `running` after a minute, and the agent goes on wi
 
 - **Go on in the same session.** "Ask OpenCode to add a test for that" continues where the last task ended, also with another agent or model.
   `catalog` lists the ones that work in your project.
+- **"Let OpenCode do it with a cheaper model."** When you name a model, OpenCode works with exactly that one. Otherwise your agent can choose one, because `catalog` shows it the prices. It takes a free model only when you allow it, because some of them keep what they read. The report names the model that worked.
+  **A chosen model can stay.** Without a default of its own, OpenCode takes the model of the last session, in all projects and also for what you start yourself. To keep yours, set it in your OpenCode configuration, for example `"model": "anthropic/claude-sonnet-5-6"` in `opencode.json`.
 - **"Continue what OpenCode did yesterday on the login test."** `sessions` finds a session by its title or its directory. Your own sessions show only when your agent asks for all.
 - **"Tell OpenCode to use the other library", while a turn is running.** Your agent can add that to the turn, or stop the turn and send it then. Otherwise it waits until the turn has ended.
 - **Say "stop", and your agent calls `cancel`.** It stops the task with its subagents and background jobs. Files that OpenCode has

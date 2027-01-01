@@ -202,7 +202,7 @@ internal sealed partial class TaskStart(OpenCodeClient client, SessionPolicy pol
         var after = (await session.GetAsync(cancellationToken: cancellationToken).ConfigureAwait(false)).Session;
         if ((before.Agent is not null && after.Agent != before.Agent) || (before.Model is not null && after.Model != before.Model))
         {
-            notes.Add($"The agent or the model of the session has changed with the command. From now on it uses the agent '{after.Agent}' and the model '{after.Model?.ProviderId}/{after.Model?.Id}{(after.Model?.Variant is { } variant ? "#" + variant : "")}'.");
+            notes.Add($"The agent or the model of the session has changed with the command. From now on it uses the agent '{after.Agent}' and the model '{(after.Model is { } model ? OpenCodeCatalog.Name(model) : "")}'.");
         }
 
         return after;

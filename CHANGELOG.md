@@ -4,6 +4,7 @@
 
 ### Added
 
+- Your agent can choose OpenCode's model when you name none. `catalog` shows the price of each model, what it can read, and when it cannot use tools. The report names the model that worked.
 - The install script works on Alpine Linux; before, it refused. The release has an archive for it too, for x64 and Arm64: `linux-musl-x64` and `linux-musl-arm64`.
 - The install script for Linux and macOS downloads with `wget` when there is no `curl`, as on a plain Alpine.
 

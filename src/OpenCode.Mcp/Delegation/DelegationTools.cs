@@ -43,7 +43,8 @@ internal sealed partial class DelegationTools(OpenCodeConnection connection, Pro
         [Description("Absolute path of the project to work in. New session only.")] string? directory = null,
         [AIParameterName("session_id"), Description("The session to continue.")] string? sessionId = null,
         [Description("Only when the user names an OpenCode agent. `catalog` lists them.")] string? agent = null,
-        [Description("Only when the user names a model. Copy it from `catalog`: `provider/model` or `provider/model#variant`.")] string? model = null,
+        [Description("The model that does the work. When the user names one, use exactly that one. Otherwise choose one from `catalog`, or leave this out for the user's default. "
+            + "Choose a free model, with the price 0, only when the user allows it: it can keep what it reads. Copy it: `provider/model` or `provider/model#variant`.")] string? model = null,
         [AIParameterName("read_only"), Description("OpenCode changes nothing. It can still read secrets in the project. New session only.")] bool readOnly = false,
         [Description("One of the user's OpenCode commands, without `/`. `catalog` lists them. `prompt` becomes its arguments. `goal` only when the user asks for one: it can work for hours.")] string? command = null,
         [Description("Work in a separate Git worktree that starts at the last commit, without uncommitted changes. For several tasks in one repository at the same time. "
@@ -108,7 +109,8 @@ internal sealed partial class DelegationTools(OpenCodeConnection connection, Pro
     /// <summary>Lists what <c>delegate</c> accepts in a directory.</summary>
     [McpServerTool(Name = "catalog", Title = "OpenCode: list agents, commands and models", ReadOnly = false, Destructive = false, Idempotent = true, OpenWorld = false)]
     [Description("List the agents, commands and models that `delegate` accepts in a directory. Without `query`: the agents, the commands, the default model and the providers. "
-        + "With `query`: the models of that name or provider, each as the text that `delegate` takes. This starts the plugins and MCP servers of the directory.")]
+        + "With `query`: the models of that name or provider, each as the text that `delegate` takes, with its price in US dollars for a million tokens and what it can read besides text. "
+        + "A model without a price has none that OpenCode knows, for example in a subscription. This starts the plugins and MCP servers of the directory.")]
     public Task<CatalogReport> ListAsync(
         [Description("Absolute path of the project.")] string directory,
         [Description("Part of a model's or provider's name.")] string? query = null,

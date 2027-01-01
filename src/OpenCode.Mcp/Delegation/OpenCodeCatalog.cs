@@ -29,8 +29,7 @@ internal sealed class OpenCodeCatalog(OpenCodeClient client, string directory, T
         if (query is not null)
         {
             var found = models.Where(model => Name(model).Contains(query, StringComparison.OrdinalIgnoreCase) || model.Name.Contains(query, StringComparison.OrdinalIgnoreCase)).ToArray();
-            return new CatalogReport(null, null, null, null, [.. found.Take(MostModels).Select(static model => new CatalogModel(Name(model), model.Name,
-                model.Variants.Count == 0 ? null : [.. model.Variants.Select(static variant => variant.Id)], model.Limit.Context))], found.Length > MostModels ? found.Length - MostModels : null, notes);
+            return new CatalogReport(null, null, null, null, [.. found.Take(MostModels).Select(Describe)], found.Length > MostModels ? found.Length - MostModels : null, notes);
         }
 
         var agents = await ListAgentsAsync(cancellationToken).ConfigureAwait(false);
@@ -88,7 +87,19 @@ internal sealed class OpenCodeCatalog(OpenCodeClient client, string directory, T
     public async Task<IReadOnlyList<CommandInfo>> ListCommandsAsync(CancellationToken cancellationToken) =>
         (await client.Commands.ListCommandsAsync(new CommandListRequest { Location = _location }, cancellationToken: cancellationToken).ConfigureAwait(false)).Commands;
 
+    /// <summary>Names a model as <c>delegate</c> takes it.</summary>
+    public static string Name(ModelRef model) => $"{model.ProviderId}/{model.Id}{(model.Variant is { } variant ? "#" + variant : "")}";
+
     private static string Name(ModelInfo model) => $"{model.ProviderId}/{model.Id}";
+
+    /// <summary>The price is the one without a tier, as in OpenCode's own list. A long context can cost more.</summary>
+    private static CatalogModel Describe(ModelInfo model)
+    {
+        var price = model.Cost.FirstOrDefault(static cost => cost.Tier is null);
+        var reads = model.Capabilities.Input.Where(static kind => kind != "text").ToArray();
+        return new CatalogModel(Name(model), model.Name, model.Variants.Count == 0 ? null : [.. model.Variants.Select(static variant => variant.Id)], model.Limit.Context,
+            price?.Input, price?.Output, reads.Length == 0 ? null : reads, model.Capabilities.Tools ? null : false);
+    }
 
     /// <summary>A directory that OpenCode opens for the first time lists only some of its agents and models until its plugins are active, and no plugin before that.</summary>
     /// <param name="cancellationToken">Stops the waiting.</param>
