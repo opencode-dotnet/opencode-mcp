@@ -36,9 +36,9 @@ public sealed class McpApplicationTests
 
     /// <summary>Valid selection preserves transport and the exact remaining argument order; only HTTP uses the token.</summary>
     [Test]
-    [Arguments(new[] { "--alpha", "two", "--beta", "one" }, McpTransport.Stdio)]
-    [Arguments(new[] { "--alpha", "two", "--transport", "stdio", "--beta", "one" }, McpTransport.Stdio)]
-    [Arguments(new[] { "--alpha", "two", "--transport", "http", "--beta", "one" }, McpTransport.Http)]
+    [Arguments(new[] { "--Alpha:A", "two", "--Beta:B", "one" }, McpTransport.Stdio)]
+    [Arguments(new[] { "--Alpha:A", "two", "--transport", "stdio", "--Beta:B", "one" }, McpTransport.Stdio)]
+    [Arguments(new[] { "--Alpha:A", "two", "--transport", "http", "--Beta:B", "one" }, McpTransport.Http)]
     public async Task RunAsync_Should_Forward_Validated_Options_When_Selection_Is_Valid(string[] arguments, McpTransport expected)
     {
         using var errors = new StringWriter(CultureInfo.InvariantCulture);
@@ -60,7 +60,7 @@ public sealed class McpApplicationTests
         var options = await Assert.That(observed).IsNotNull();
         await Assert.That(options.Transport).IsEqualTo(expected);
         await Assert.That(options.HttpToken?.Matches(BootstrapAssertions.HttpToken)).IsEqualTo(expected == McpTransport.Http ? true : null);
-        await Assert.That(options.HostArguments).IsEquivalentTo(["--alpha", "two", "--beta", "one"], CollectionOrdering.Matching);
+        await Assert.That(options.HostArguments).IsEquivalentTo(["--Alpha:A", "two", "--Beta:B", "one"], CollectionOrdering.Matching);
         factory.Received(1).Create(Arg.Any<LaunchOptions>());
         await Assert.That(result).IsEqualTo(0);
         await Assert.That(events).IsEquivalentTo(["start", "stop", "dispose"], CollectionOrdering.Matching);

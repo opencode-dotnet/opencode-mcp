@@ -5,6 +5,8 @@ namespace OpenCode.Mcp.Hosting;
 /// <summary>Selects the protocol channel and who answers OpenCode, before any host is composed.</summary>
 public static class TransportSelector
 {
+    private const string Known = "The options are --transport, --session-policy, --interaction-mode, --permission-mode, --question-mode, --opencode-url, --public-url, --urls and --environment.";
+
     /// <summary>Consumes the options of this server and preserves the remaining host arguments.</summary>
     /// <param name="arguments">Command-line tokens to validate and separate.</param>
     /// <returns>The selection and a defensive read-only snapshot of the host arguments.</returns>
@@ -42,6 +44,15 @@ public static class TransportSelector
         if (publicUrl is not null && transport == McpTransport.Stdio)
         {
             throw new ArgumentException($"'{PublicAddressPolicy.UrlOption}' needs '--transport http'.", nameof(arguments));
+        }
+
+        // The rest goes to the host. Its own settings have ':' in their names, or '_' and only capitals. Any other name is a mistake and must not look as if it worked.
+        var unknown = rest.Where((argument, index) => argument.StartsWith("--", StringComparison.Ordinal)
+            ? argument.Split('=')[0] is var name && name is not ("--urls" or "--environment") && !name.Contains(':', StringComparison.Ordinal) && (!name.Contains('_', StringComparison.Ordinal) || name.Any(char.IsLower))
+            : index == 0 || !rest[index - 1].StartsWith("--", StringComparison.Ordinal) || rest[index - 1].Contains('=', StringComparison.Ordinal)).FirstOrDefault();
+        if (unknown is not null)
+        {
+            throw new ArgumentException($"Unknown option {(unknown.StartsWith('-') || unknown.Contains('=', StringComparison.Ordinal) ? $"'{unknown.Split('=')[0]}'" : "(a value without a name)")}. {Known}", nameof(arguments));
         }
 
         return new LaunchOptions(transport, rest.AsReadOnly()) { Interaction = interaction, SessionPolicy = policy, NamedOpenCode = url, NamedPublicAddress = publicUrl };
