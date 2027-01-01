@@ -85,7 +85,7 @@ for a pile of static steps.
   production registration path and replace seams through the override that runs last; they never
   reproduce the registration list in a parallel test-only root.
 - **The command line is read in one place.** The transport selector consumes the transport pair
-  and hands every other token to the generic host's own configuration unchanged; no tool or service
+  and hands the host's own settings on unchanged: `--urls`, `--environment`, and every name with `:`, or with `_` in capitals. It refuses any other name; no tool or service
   reads raw arguments. The composition root registers one refusal handler: `McpApplication` catches
   a refused selector or HTTP token before any host exists, writes the refusal to the injected error writer and maps it
   to exit code 2. No other code catches a refusal, and an unexpected startup error fails rather than

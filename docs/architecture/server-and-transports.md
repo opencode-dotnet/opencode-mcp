@@ -43,7 +43,8 @@ production registration, endpoint, and executable.
 Both hosts use `AppContext.BaseDirectory` as their content root, never the launch directory, so an
 MCP client's project `appsettings.json` cannot configure our listeners or redirect telemetry. The
 product ships no `appsettings.json`; configuration comes only from environment variables and
-command-line arguments.
+command-line arguments. As an argument the host takes `--urls`, `--environment`, every name with `:`, such as `--Logging:LogLevel:Default`,
+and every name with `_` in capitals, such as `--OTEL_EXPORTER_OTLP_ENDPOINT`. Any other name is refused, because a mistyped limit would start the server without it.
 
 The entry point hands `Console.Error` to `McpApp.CreateApplication`, which constructs the launcher
 directly from `McpHostFactory` (carrying the optional host override), the error writer and the reader of environment

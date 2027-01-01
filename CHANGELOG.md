@@ -9,6 +9,7 @@
 
 ### Fixed
 
+- The server no longer starts with an option that it does not know, and ends with exit code 2 instead. Before, `--session-polcy read-only` started it without the limit, and nobody was told. If your client no longer starts the server, the message names the option: correct it, or remove it, because it never did anything.
 - In the container, OpenCode no longer sees all text files of a project from Windows as changed. Before, a commit there could take the line endings of files along that nobody had touched.
 - When OpenCode restarts in the container or at the address of `--opencode-url`, a call waits up to five seconds for it. Before, it failed at once and told the user to check the address and the password, although both were right.
 
