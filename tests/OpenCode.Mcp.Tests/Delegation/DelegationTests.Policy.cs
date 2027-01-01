@@ -55,16 +55,17 @@ public sealed partial class DelegationTests
             }
         }
 
-        var result = await CallToolAsync("delegate", ["prompt", """
+        var result = await CallToolAsync("delegate", ["prompt", $$"""
             CALL shell {"command":"echo a > a.txt","description":"allowed"}
             CALL shell {"command":"echo b > b.txt","description":"forbidden"}
             CALL write {"path":"new.txt","content":"x"}
             CALL read {"path":"private.txt"}
+            {{LetAnotherSessionWrite(_files.Path.Combine(Launch.WorkingDirectory, "other.txt"))}}
             SAY done
             """, "agent", agent, "read_only", readOnly, .. target]);
 
         await Assert.That(Text(result)).Contains(text);
-        await Assert.That(string.Join('|', _dialogs.Select(static dialog => dialog.Message.Split('\n')[2]))).IsEqualTo(dialogs);
+        await Assert.That(string.Join('|', _dialogs.Select(static dialog => dialog.Message.Split('\n')[2]).Where(static asked => asked != "shell: opencode api post /api/session"))).IsEqualTo(dialogs);
         await Assert.That(string.Join('|', _files.Directory.GetFiles(Launch.WorkingDirectory).Select(_files.Path.GetFileName).Where(static name => name != "private.txt").Order(StringComparer.Ordinal))).IsEqualTo(files);
         await Assert.That(string.Concat(Model.Requests)).DoesNotContain("for the user only");
         Model.Release();

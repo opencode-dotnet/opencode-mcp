@@ -594,6 +594,18 @@ public sealed partial class DelegationTests : IAsyncDisposable
         await service.WaitForExitAsync(_guard.Token);
     }
 
+    /// <summary>A script of the model that lets another session write a file. OpenCode 2.6.7 asks for it as for a shell command and then refuses it in every release, so there this proves nothing about our rule.</summary>
+    private static string LetAnotherSessionWrite(string path)
+    {
+        var prompt = new JsonObject { ["text"] = $"CALL write {new JsonObject { ["path"] = path, ["content"] = "x" }.ToJsonString()}\nSAY written" }.ToJsonString();
+        return "CALL execute " + new JsonObject { ["code"] = $$"""
+            const post = (path, body) => fetch("opencode:///api/" + path, { method: "POST", body })
+            const { id } = (await (await post("session", "{}")).json()).data
+            await post(`session/${id}/prompt`, JSON.stringify({{prompt}}))
+            await post(`experimental/session/${id}/wait`)
+            """ }.ToJsonString();
+    }
+
     private string OpenCodeProgram()
     {
         var other = OperatingSystem.IsMacOS() ? "darwin" : "linux";

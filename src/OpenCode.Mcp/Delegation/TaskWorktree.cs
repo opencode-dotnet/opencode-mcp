@@ -100,7 +100,7 @@ internal sealed partial class TaskWorktree(OpenCodeClient client, string project
         string[] closed = [project.Directory, home[..^FindFolder(home, project.Directory)!.Length]];
         return [.. closed.Distinct(StringComparer.Ordinal).Select(static path => new PermissionRule { Action = "external_directory", Resource = path + "/*", Effect = PermissionEffect.Deny }),
             // Both lead there without a question: a move of this session, and a new session with the same rules, for which that directory is its own.
-            .. TaskStart.ForAll(PermissionEffect.Deny, "opencode_session_move", "opencode_session_create")];
+            .. TaskStart.ForAll(PermissionEffect.Deny, "opencode_session_move", "opencode_session_create", TaskStart.ScriptApi)];
     }
 
     /// <summary>Reads everything that can forbid something, each kind by the name that the calling model gets.</summary>
