@@ -66,6 +66,11 @@ public sealed partial class DelegationTests
             """, "agent", agent, "read_only", readOnly, .. target]);
 
         await Assert.That(Text(result)).Contains(text);
+        if (!string.IsNullOrEmpty(dialogs))
+        {
+            await Assert.That((await user.Sessions.GetSessionClient((string)(await ReadAsync(result))["session_id"]!).GetAsync(cancellationToken: _guard.Token)).Session.Permissions).Contains(new PermissionRule { Action = "opencode_api", Resource = "*", Effect = PermissionEffect.Deny });
+        }
+
         await Assert.That(string.Join('|', _dialogs.Select(static dialog => dialog.Message.Split('\n')[2]).Where(static asked => asked != "shell: opencode api post /api/session")).Replace(Model.Address, "url", StringComparison.Ordinal)).IsEqualTo(dialogs);
         await Assert.That(string.Join('|', _files.Directory.GetFiles(Launch.WorkingDirectory).Select(_files.Path.GetFileName).Where(static name => name != "private.txt").Order(StringComparer.Ordinal))).IsEqualTo(files);
         await Assert.That(string.Concat(Model.Requests)).DoesNotContain("for the user only");

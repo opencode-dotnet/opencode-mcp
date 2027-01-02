@@ -155,6 +155,7 @@ public sealed partial class DelegationTests
         using var service = await StartServiceAsync();
         using var user = await ConnectUserAsync();
         var report = await ReadAsync(await CallToolAsync("delegate", "prompt", "SAY ready", "directory", Launch.WorkingDirectory, "isolation", isIsolated ? "worktree" : null));
+        await Assert.That((await user.Sessions.GetSessionClient((string)report["session_id"]!).GetAsync(cancellationToken: _guard.Token)).Session.Permissions?.Contains(new() { Action = "opencode_api", Resource = "*", Effect = PermissionEffect.Deny }) is true).IsEqualTo(isIsolated);
         if (!isIsolated)
         {
             // The user can have started the server with the policy `cautious` before.

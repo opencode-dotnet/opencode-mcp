@@ -124,7 +124,7 @@ dotnet run --project src/OpenCode.Mcp.AppHost
 
 | Option | What it means |
 |---|---|
-| `--session-policy cautious` | OpenCode [asks before every shell command, change of a file and web page](docs/usage.md#a-limit-for-every-task), except where you have said "Always" |
+| `--session-policy cautious` | OpenCode [asks before every shell command, every change of a file and every web page](docs/usage.md#a-limit-for-every-task), except where you have said "Always" |
 | `--session-policy read-only` | Every task only looks |
 | `--interaction-mode orchestrator` | [Your agent answers](docs/usage.md#your-agent-answers-for-you) OpenCode's requests and questions, once each. For runs without a person |
 | `--interaction-mode auto` | [Nobody is asked](docs/usage.md#a-workflow-without-questions). What you have not forbidden is allowed |

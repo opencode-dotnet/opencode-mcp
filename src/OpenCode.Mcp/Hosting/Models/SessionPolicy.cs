@@ -6,7 +6,7 @@ public enum SessionPolicy
     /// <summary>What the user's OpenCode configuration allows.</summary>
     Inherit,
 
-    /// <summary>OpenCode asks before each command and each change of a file.</summary>
+    /// <summary>OpenCode asks before each command, each change of a file and each web page.</summary>
     Cautious,
 
     /// <summary>Nothing can be changed.</summary>

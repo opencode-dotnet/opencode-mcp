@@ -1,6 +1,6 @@
 # Server and Transports Architecture
 
-Date: 2026-12-22
+Date: 2027-01-02
 
 Canonical current rules for transport-mode selection, host composition, the MCP protocol
 revision, local HTTP exposure, and the MCP tool surface. Projects, Aspire, Native AOT, and
@@ -236,7 +236,7 @@ SDK's source or internals. The code is in `src/OpenCode.Mcp/Delegation/`. Both t
   files in `.opencode/plugin`. When something differs, it is refused. **We never carry over what is missing,** because nobody could say that it is complete.
   **The user's own directory is closed for the session, as far as OpenCode looks.** Closed are its file tools, a shell command whose working directory is there or that goes there with `cd`, moving the session there, and new sessions, which could begin there, also through the API that OpenCode gives to scripts (`opencode_api`).
   **Three ways stay open:** a shell command that only names the full path, for example `echo x > /home/you/shop/a.txt`, because OpenCode does not look at such arguments, a message to another session that works there (`opencode_session_prompt`, or an automation that sends it a prompt, `automation_create`),
-  for which the model needs its ID, and another session that a script of the model reaches without our rules. We do not forbid the shell, because the task needs it. OpenCode's agents may work anywhere, and a prompt that named the project's path led a real model back into it. The rules of the session only deny, because they stand behind those of each subagent. `auto`, like `reply`, does not say yes to
+  for which the model needs its ID, and a script of the model, which these rules limit only in part. We do not forbid the shell, because the task needs it. OpenCode's agents may work anywhere, and a prompt that named the project's path led a real model back into it. The rules of the session only deny, because they stand behind those of each subagent. `auto`, like `reply`, does not say yes to
   what the subagent's own agent forbids. When the project has a start script, `cautious` refuses, because OpenCode runs it without asking. We remove a worktree only when its session never started.
 - **The user's commands** (`TaskStart`). OpenCode runs the shell parts of a command at once and without asking, with the text of the caller in them. So the rules of the session and its agent must allow the shell for everything, and no policy of the configuration may deny something about it.
   A denial that only a plugin of the user makes at the moment of asking does not show from outside. OpenCode's own `goal` needs none of that: it has no shell parts, and its turns ask as always. We know it by its description. OpenCode's API does
