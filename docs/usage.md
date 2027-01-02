@@ -32,7 +32,7 @@ answer. A longer task returns `running` after a minute, and the agent goes on wi
 
 ## Several tasks at once
 
-- **"Let OpenCode do these three things at the same time."** In different projects that works without anything else. For several tasks in the **same** project, each one can get a Git worktree of its own. It starts at your last commit, without your uncommitted changes. The report says where the work is and how to merge it. A shell command that names the full path of your directory can still change files there. What you have
+- **"Let OpenCode do these three things at the same time."** In different projects that works without anything else. For several tasks in the **same** project, each one can get a Git worktree of its own. It starts at your last commit, without your uncommitted changes. The report says where the work is and how to merge it. **A worktree keeps the tasks apart, and is no wall.** A shell command that names the full path of your directory can still change files there, and so can another session that the task reaches. What you have
   forbidden holds there too: a worktree is refused when OpenCode has other agents, permissions, policies, plugins or switched-off MCP servers there. Commit them, or put them into OpenCode's own configuration.
   Three things do not show, and there the worktree can have the older ones: a changed plugin outside of `.opencode/plugin`, a changed file that a plugin loads, and an MCP server that you have defined in another way.
 
@@ -52,10 +52,11 @@ answer. A longer task returns `running` after a minute, and the agent goes on wi
 
 Add `--session-policy cautious` or `--session-policy read-only` to the command that starts `opencode-mcp`, in PowerShell [behind `'--'` with the quotes](install.md#connect-your-client). Your agent can make a single task stricter, but never looser.
 
-- **`cautious`:** OpenCode asks before it runs a shell command or changes a file, also where your OpenCode configuration allows it. You answer, or your agent with `--interaction-mode orchestrator`. What you have forbidden stays forbidden, and what you have allowed with "Always" is not asked again.
+- **`cautious`:** OpenCode asks before it runs a shell command, changes a file or opens a web page, also where your OpenCode configuration allows it. You answer, or your agent with `--interaction-mode orchestrator`. What you have forbidden stays forbidden, and what you have allowed with "Always" is not asked again.
   The dialog shows what "Always" covers, for example `echo *`. It does not start together with `--interaction-mode auto`, and OpenCode's own tools for automations and worktrees are blocked, because they ask nobody.
 - **`read-only`:** every task only looks.
 - **With either one, your agent can only continue sessions that `delegate` has started with the same or a stricter policy.** It can still wait for the others and read their results.
+- **`cautious` is a question before the usual ways, and no wall.** It helps against a mistake, not against a model that looks for a way around it. For a task that must not change anything, use `read-only`. To keep OpenCode away from the rest of your machine, [run it in a container](container.md) with a copy of the project.
 - **`cautious` adds no question for the tools of your own MCP servers in OpenCode.** Their own rules hold. One that you allow can write a file or run something without asking.
 - **Under `cautious`, a subagent whose own rules forbid changes can still ask you for one.** Say no to keep it that way.
 - **Write a rule about a file in your project with a relative path.** Inside `/home/you/shop`, OpenCode compares `private/*` with the file, and never `/home/you/shop/private/*`.
@@ -67,7 +68,7 @@ With `--interaction-mode orchestrator` your agent answers OpenCode's permission 
 - **It can allow an action once, or refuse it.** It cannot save an "Always". What you have forbidden stays forbidden.
 - **It can allow only what it has seen in full.** It sees each command, the change of each file, and what another tool gets. When that is longer than 12,000 characters, or OpenCode does not show all of it, for example for most calls from a script, it can only refuse. What follows from an allowed action it cannot see, for example where a web page redirects to.
 - **It never gets** what only a person may allow. It does not get a question that seems to ask for a secret either, but that goes by words such as "password" and can miss one. OpenCode goes on without them, and the report says so.
-- **Together with `--session-policy cautious`,** your agent is asked before a shell command or a change of a file, and not you. What you have saved with "Always" is not asked again.
+- **Together with `--session-policy cautious`,** your agent is asked before a shell command, a change of a file or a web page, and not you. What you have saved with "Always" is not asked again.
 - **In sessions that you have started yourself** it answers nothing. You answer there.
 - **"Ask me where my client can show it, otherwise my agent"** is `--interaction-mode ask-user-or-orchestrator`. A dialog that you close is a no, and your agent is not asked then. `claude -p` closes each dialog by itself, so use `orchestrator` there.
 - **Permissions and questions can have different modes.** `--permission-mode` and `--question-mode` take the same values and win over `--interaction-mode`. With `--question-mode orchestrator`, for example, you decide what OpenCode may do, and your agent answers what it wants to know.

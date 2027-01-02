@@ -271,7 +271,7 @@ internal sealed partial class TaskStart(OpenCodeClient client, SessionPolicy pol
         (isReadOnly, isCautious) switch
         {
             (true, _) => [DenyAll, .. ForAll(PermissionEffect.Allow, Looking), .. Repeat(agent.Permissions, Looking, directory)],
-            (_, true) => [.. Cautious, .. ForAll(PermissionEffect.Deny, ScriptApi), .. Repeat(agent.Permissions, Changing, directory).Select(static rule => rule.Effect == PermissionEffect.Allow ? rule with { Effect = PermissionEffect.Ask } : rule), .. old],
+            (_, true) => [.. Cautious, .. ForAll(PermissionEffect.Deny, ScriptApi), .. ForAll(PermissionEffect.Ask, "webfetch"), .. Repeat(agent.Permissions, [.. Changing, "webfetch"], directory).Select(static rule => rule.Effect == PermissionEffect.Allow ? rule with { Effect = PermissionEffect.Ask } : rule), .. old],
             _ => old,
         };
 
