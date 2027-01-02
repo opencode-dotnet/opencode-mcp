@@ -21,7 +21,7 @@ You need [OpenCode](https://opencode.ai) on the same machine, as `opencode` on y
 **Install it and connect Claude Code,** with the .NET 10 SDK:
 
 ```sh
-dotnet tool install -g OpenCodeDotNet.Mcp --version 0.1.0-preview.4
+dotnet tool install -g OpenCodeDotNet.Mcp --version 0.1.0-preview.5
 claude mcp add --scope user opencode -- opencode-mcp --transport stdio
 ```
 
@@ -33,12 +33,12 @@ No .NET? Take the install script or the container.
 |---|---|
 | [.NET tool](docs/install.md#nuget-tool-needs-the-net-10-sdk), as above | .NET 10 SDK |
 | [On demand with `dnx`](docs/install.md#nuget-tool-needs-the-net-10-sdk), nothing installed beforehand | .NET 10 SDK |
-| [Install script](docs/install.md#install-scripts) for Windows, Linux and macOS | nothing |
+| [Install script](docs/install.md#install-scripts) for Windows, Linux (Alpine too) and macOS | nothing |
 | [Native archive](docs/install.md#native-archives-no-net-needed) to download | nothing |
 | [Container](docs/container.md) with this server, OpenCode and Git | Docker, and no OpenCode on your machine |
 | [From source](.github/CONTRIBUTING.md#run-from-source) | Git and the .NET SDK |
 
-- **One verified build.** NuGet.org, GitHub Packages and GitHub Releases carry the same native programs, for Windows, Linux and macOS on x64 and Arm64.
+- **One verified build.** NuGet.org, GitHub Packages and GitHub Releases carry the same native programs, for Windows, Linux, Alpine Linux and macOS on x64 and Arm64.
 - **Preview programs are not signed** with a publisher identity. macOS and Windows can warn about a download; the [guide](docs/install.md#native-archives-no-net-needed) says how to check it.
 
 ## 🚀 Your first task
