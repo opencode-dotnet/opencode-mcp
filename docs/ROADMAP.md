@@ -1,6 +1,6 @@
 # Roadmap
 
-Date: 2026-12-25
+Date: 2027-01-02
 
 Operational state: what exists today, what is queued next, what is still open, and what is known to
 be incomplete. This file is a summary and shrinks as work lands. `../AGENTS.md` routes to the
@@ -10,7 +10,7 @@ of the family. No date is promised for any item.
 
 ## Status
 
-**Preview. `0.1.0-preview.4` is published to NuGet.org, GitHub Packages and GitHub Releases, and as a Docker image.**
+**Preview. `0.1.0-preview.5` is published to NuGet.org, GitHub Packages and GitHub Releases, and as a Docker image.**
 
 You can install the server on eight platforms and give work to OpenCode, over stdio and over HTTP. An agent gives OpenCode a task with `delegate`, in a new or an existing session, also read-only, in a Git worktree of its own, with a chosen agent and model from `catalog`, or as one
 of your OpenCode commands. `wait` returns when the task and its background jobs have ended, `result` shows how far it is, `cancel` stops it, and `sessions` finds it again. You decide who answers

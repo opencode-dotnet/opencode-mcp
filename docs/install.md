@@ -1,19 +1,18 @@
 # Install, upgrade and remove
 
-Date: 2026-12-25
+Date: 2027-01-02
 
 The server runs on Windows, Linux and macOS, on x64 and Arm64.
 
-Pick the channel that fits the machine. Replace `<version>` with the exact release version (without
-a leading `v`); every command below pins it and never resolves "latest". The commands need a
-published version: before a release exists, its packages, archives and script URLs do not.
+Pick the channel that fits the machine. Every command below names one exact version and never
+resolves "latest". For another release, replace the version in it.
 
 ## NuGet tool (needs the .NET 10 SDK)
 
 Install the command once, then start it as `opencode-mcp`:
 
 ```sh
-dotnet tool install -g OpenCodeDotNet.Mcp --version <version>
+dotnet tool install -g OpenCodeDotNet.Mcp --version 0.1.0-preview.5
 opencode-mcp --transport stdio
 ```
 
@@ -21,14 +20,14 @@ Or let an MCP client start it on demand through `dnx`, with nothing installed be
 minimal` keeps acquisition messages off the protocol stream:
 
 ```sh
-dotnet dnx -v minimal OpenCodeDotNet.Mcp@<version> --yes -- --transport stdio
+dotnet dnx -v minimal OpenCodeDotNet.Mcp@0.1.0-preview.5 --yes -- --transport stdio
 ```
 
 The package set is one root package, `OpenCodeDotNet.Mcp`, and one native package per runtime
 (`OpenCodeDotNet.Mcp.<rid>`); the SDK selects the native package for the machine. The installed
 command runs the native executable directly; it does not need the .NET runtime to run. On a machine
 without a native package the SDK selects `OpenCodeDotNet.Mcp.any`, which runs on the .NET 10 runtime.
-Alpine Linux has native packages too; the archives and the install scripts below do not support it.
+Alpine Linux has native packages, archives (`linux-musl-x64` and `linux-musl-arm64`) and the install script too.
 
 To use GitHub Packages instead of NuGet.org, copy
 [`packaging/github-packages.nuget.config`](../packaging/github-packages.nuget.config), which maps the
@@ -40,7 +39,7 @@ before `--yes` and the `--` separator.
 
 ## Native archives (no .NET needed)
 
-Each release has one archive per runtime, `opencode-mcp-<version>-<rid>.zip` for Windows and
+Each release has one archive per runtime, `opencode-mcp-0.1.0-preview.5-<rid>.zip` for Windows and
 `.tar.gz` for Linux and macOS, and a `SHA256SUMS` file. Download the archive for the machine,
 compare its SHA-256 with `SHA256SUMS`, extract it and run `opencode-mcp`. The install scripts below
 do the same and also place the command.
@@ -59,16 +58,16 @@ The scripts are assets of each release. These pinned commands install that relea
 “latest” lookup:
 
 ```sh
-curl -fsSL https://github.com/opencode-dotnet/opencode-mcp/releases/download/v<version>/install.sh | sh
-curl -fsSL https://github.com/opencode-dotnet/opencode-mcp/releases/download/v<version>/install.sh |
+curl -fsSL https://github.com/opencode-dotnet/opencode-mcp/releases/download/v0.1.0-preview.5/install.sh | sh
+curl -fsSL https://github.com/opencode-dotnet/opencode-mcp/releases/download/v0.1.0-preview.5/install.sh |
     sh -s -- --add-to-path
 ```
 
 ```powershell
-irm https://github.com/opencode-dotnet/opencode-mcp/releases/download/v<version>/install.ps1 | iex
+irm https://github.com/opencode-dotnet/opencode-mcp/releases/download/v0.1.0-preview.5/install.ps1 | iex
 
 & ([scriptblock]::Create(
-    (irm 'https://github.com/opencode-dotnet/opencode-mcp/releases/download/v<version>/install.ps1')
+    (irm 'https://github.com/opencode-dotnet/opencode-mcp/releases/download/v0.1.0-preview.5/install.ps1')
 )) -AddToPath
 ```
 
@@ -78,16 +77,16 @@ script, and compare its SHA-256 with that file before running it. Checksums veri
 publisher authenticity; a script executing through a pipe cannot authenticate itself.
 
 ```sh
-curl -fsSL 'https://github.com/opencode-dotnet/opencode-mcp/releases/download/v<version>/install.sh' -o install.sh
+curl -fsSL 'https://github.com/opencode-dotnet/opencode-mcp/releases/download/v0.1.0-preview.5/install.sh' -o install.sh
 # Read install.sh and verify its SHA-256 before this step.
-sh ./install.sh --version '<version>'
+sh ./install.sh --version '0.1.0-preview.5'
 ```
 
 ```powershell
-Invoke-WebRequest 'https://github.com/opencode-dotnet/opencode-mcp/releases/download/v<version>/install.ps1' -OutFile install.ps1
+Invoke-WebRequest 'https://github.com/opencode-dotnet/opencode-mcp/releases/download/v0.1.0-preview.5/install.ps1' -OutFile install.ps1
 # Read install.ps1 and verify its SHA-256 before this step.
 Unblock-File ./install.ps1
-& ./install.ps1 -Version '<version>'
+& ./install.ps1 -Version '0.1.0-preview.5'
 ```
 
 `irm | iex` executes script text without the execution-policy check. A downloaded unsigned
@@ -104,12 +103,12 @@ To upgrade, rerun a downloaded script with the new explicit version and the same
 To uninstall, use those same directories (omit directory options if you used the defaults):
 
 ```sh
-sh ./install.sh --version '<version>' --install-dir '<install-dir>' --data-dir '<data-dir>'
+sh ./install.sh --version '0.1.0-preview.5' --install-dir '<install-dir>' --data-dir '<data-dir>'
 sh ./install.sh --uninstall --install-dir '<install-dir>' --data-dir '<data-dir>'
 ```
 
 ```powershell
-& ./install.ps1 -Version '<version>' -InstallDir '<install-dir>'
+& ./install.ps1 -Version '0.1.0-preview.5' -InstallDir '<install-dir>'
 & ./install.ps1 -Uninstall -InstallDir '<install-dir>'
 ```
 

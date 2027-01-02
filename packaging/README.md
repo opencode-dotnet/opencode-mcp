@@ -16,7 +16,7 @@ You need Claude Code and [OpenCode](https://opencode.ai) on the same machine, a 
 
 1. Install the server:
 
-       dotnet tool install -g OpenCodeDotNet.Mcp --version 0.1.0-preview.4
+       dotnet tool install -g OpenCodeDotNet.Mcp --version 0.1.0-preview.5
 
 2. Connect Claude Code:
 

@@ -103,7 +103,7 @@ public sealed partial class DelegationTests
         var shell = new JsonObject { ["command"] = "echo x > made.txt", ["description"] = "a file", ["workdir"] = Launch.WorkingDirectory }.ToJsonString();
         var there = new JsonObject { ["directory"] = Launch.WorkingDirectory, ["prompt"] = "CALL write {\"path\":\"made.txt\",\"content\":\"x\"}\nSAY made" }.ToJsonString();
         var move = new JsonObject { ["directory"] = Launch.WorkingDirectory }.ToJsonString();
-        var report = await ReadAsync(await CallToolAsync("delegate", "prompt", $"CALL read {{\"path\":\"private/key.txt\"}}\nCALL read {old}\nCALL write {old}\nCALL shell {shell}\nCALL opencode_session_move {move}\nCALL opencode_session_create {there}\nCALL write {{\"path\":\"new.txt\",\"content\":\"x\"}}\nSAY done", "directory", Launch.WorkingDirectory + end, "isolation", "worktree"));
+        var report = await ReadAsync(await CallToolAsync("delegate", "prompt", $"CALL read {{\"path\":\"private/key.txt\"}}\nCALL read {old}\nCALL write {old}\nCALL shell {shell}\nCALL opencode_session_move {move}\nCALL opencode_session_create {there}\n{LetAnotherSessionWrite(_files.Path.Combine(Launch.WorkingDirectory, "made.txt"))}\nCALL write {{\"path\":\"new.txt\",\"content\":\"x\"}}\nSAY done", "directory", Launch.WorkingDirectory + end, "isolation", "worktree"));
         await Assert.That((string?)report["answer"]).IsEqualTo("done");
         await Assert.That(string.Concat(Model.Requests)).DoesNotContain("1: first");
         await Assert.That(await _files.File.ReadAllTextAsync(key, _guard.Token)).IsEqualTo("first");
@@ -155,6 +155,7 @@ public sealed partial class DelegationTests
         using var service = await StartServiceAsync();
         using var user = await ConnectUserAsync();
         var report = await ReadAsync(await CallToolAsync("delegate", "prompt", "SAY ready", "directory", Launch.WorkingDirectory, "isolation", isIsolated ? "worktree" : null));
+        await Assert.That((await user.Sessions.GetSessionClient((string)report["session_id"]!).GetAsync(cancellationToken: _guard.Token)).Session.Permissions?.Contains(new() { Action = "opencode_api", Resource = "*", Effect = PermissionEffect.Deny }) is true).IsEqualTo(isIsolated);
         if (!isIsolated)
         {
             // The user can have started the server with the policy `cautious` before.

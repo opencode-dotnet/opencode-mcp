@@ -1,6 +1,6 @@
 # Server and Transports Architecture
 
-Date: 2026-12-22
+Date: 2027-01-02
 
 Canonical current rules for transport-mode selection, host composition, the MCP protocol
 revision, local HTTP exposure, and the MCP tool surface. Projects, Aspire, Native AOT, and
@@ -223,8 +223,8 @@ SDK's source or internals. The code is in `src/OpenCode.Mcp/Delegation/`. Both t
   shell, no code tool and no subagent. The rules of the agent also hold what the user has forbidden. So what they say about these four actions is said again
   after the "deny", and before each follow-up when it has changed. Such a session keeps its agent. Rules hold for the agent, not for plugins and MCP servers, which start with the directory.
   A denied `read` of a file does not cover `grep`: OpenCode checks there only the text that it searches for, so its lines can still show.
-- **The user's own policy** (`--session-policy`, `TaskStart`). `read-only` gives each new session the rules above. `cautious` asks for `shell` and `edit`, says the denials of the agent again, and denies the tools
-  that let something else work or write files without a question (`opencode_session_prompt`, `opencode_worktree_create`, `automation_create`, `automation_update`, `automation_resume`). It does not start together with `auto`. A follow-up needs a session that `delegate` has started with the policy
+- **The user's own policy** (`--session-policy`, `TaskStart`). `read-only` gives each new session the rules above. `cautious` asks for `shell`, `edit` and `webfetch`, says the denials of the agent again, and denies the tools
+  that let something else work or write files without a question (`opencode_session_prompt`, `opencode_worktree_create`, `automation_create`, `automation_update`, `automation_resume`, `opencode_api`). It does not start together with `auto`. A follow-up needs a session that `delegate` has started with the policy
   or stricter; we never change the rules of the user's own. A subagent gets the rules of the session after those of its own agent, so under `cautious` a denial of its agent becomes a question.
 - **A follow-up** is queued behind a running turn, because a prompt that joins the turn would share one answer with it. `when_busy` changes that: `steer` joins the turn, and `restart`
   interrupts it and sends the prompt as OpenCode's `steer`, so that it runs before the prompts that wait. Another agent or model is refused with `steer`, and with `restart` only when a prompt waits. A name of an agent or a model is
@@ -234,9 +234,9 @@ SDK's source or internals. The code is in `src/OpenCode.Mcp/Delegation/`. Both t
 - **A worktree of its own** (`TaskWorktree`). OpenCode makes it from the last commit, and the task works in the same folder of it. Our mark keeps the directory that the caller has named: a follow-up may repeat it, and `sessions` finds it.
   A worktree has only what is committed, so we compare what can forbid something in both places, at the start and before each follow-up: the agents with their rules, the policies, the plugins, the MCP servers that are switched off, and changed
   files in `.opencode/plugin`. When something differs, it is refused. **We never carry over what is missing,** because nobody could say that it is complete.
-  **The user's own directory is closed for the session, as far as OpenCode looks.** Closed are its file tools, a shell command whose working directory is there or that goes there with `cd`, moving the session there, and new sessions, which could begin there.
-  **Two ways stay open:** a shell command that only names the full path, for example `echo x > /home/you/shop/a.txt`, because OpenCode does not look at such arguments, and a message to another session that works there (`opencode_session_prompt`),
-  for which the model needs its ID. We do not forbid the shell, because the task needs it. OpenCode's agents may work anywhere, and a prompt that named the project's path led a real model back into it. The rules of the session only deny, because they stand behind those of each subagent. `auto`, like `reply`, does not say yes to
+  **The user's own directory is closed for the session, as far as OpenCode looks.** Closed are its file tools, a shell command whose working directory is there or that goes there with `cd`, moving the session there, and new sessions, which could begin there, also through the API that OpenCode gives to scripts (`opencode_api`).
+  **Three ways stay open:** a shell command that only names the full path, for example `echo x > /home/you/shop/a.txt`, because OpenCode does not look at such arguments, a message to another session that works there (`opencode_session_prompt`, or an automation that sends it a prompt, `automation_create`),
+  for which the model needs its ID, and a script of the model, which these rules limit only in part. We do not forbid the shell, because the task needs it. OpenCode's agents may work anywhere, and a prompt that named the project's path led a real model back into it. The rules of the session only deny, because they stand behind those of each subagent. `auto`, like `reply`, does not say yes to
   what the subagent's own agent forbids. When the project has a start script, `cautious` refuses, because OpenCode runs it without asking. We remove a worktree only when its session never started.
 - **The user's commands** (`TaskStart`). OpenCode runs the shell parts of a command at once and without asking, with the text of the caller in them. So the rules of the session and its agent must allow the shell for everything, and no policy of the configuration may deny something about it.
   A denial that only a plugin of the user makes at the moment of asking does not show from outside. OpenCode's own `goal` needs none of that: it has no shell parts, and its turns ask as always. We know it by its description. OpenCode's API does

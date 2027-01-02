@@ -29,6 +29,9 @@ internal sealed partial class TaskStart(OpenCodeClient client, SessionPolicy pol
     private static readonly PermissionRule[] Cautious =
         [.. ForAll(PermissionEffect.Deny, "opencode_session_prompt", "opencode_worktree_create", "automation_create", "automation_update", "automation_resume"), .. ForAll(PermissionEffect.Ask, Changing)];
 
+    /// <summary>A script of the model gets OpenCode's API with this, and a session that it makes there has no rules. It is not in <see cref="Cautious"/>, by which older sessions are known.</summary>
+    public const string ScriptApi = "opencode_api";
+
     private static readonly PermissionRule DenyAll = new() { Action = "*", Resource = "*", Effect = PermissionEffect.Deny };
 
     /// <summary>Says whether nothing can be changed in a session.</summary>
@@ -268,7 +271,7 @@ internal sealed partial class TaskStart(OpenCodeClient client, SessionPolicy pol
         (isReadOnly, isCautious) switch
         {
             (true, _) => [DenyAll, .. ForAll(PermissionEffect.Allow, Looking), .. Repeat(agent.Permissions, Looking, directory)],
-            (_, true) => [.. Cautious, .. Repeat(agent.Permissions, Changing, directory).Select(static rule => rule.Effect == PermissionEffect.Allow ? rule with { Effect = PermissionEffect.Ask } : rule), .. old],
+            (_, true) => [.. Cautious, .. ForAll(PermissionEffect.Deny, ScriptApi), .. ForAll(PermissionEffect.Ask, "webfetch"), .. Repeat(agent.Permissions, [.. Changing, "webfetch"], directory).Select(static rule => rule.Effect == PermissionEffect.Allow ? rule with { Effect = PermissionEffect.Ask } : rule), .. old],
             _ => old,
         };
 

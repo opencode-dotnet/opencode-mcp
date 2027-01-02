@@ -10,10 +10,10 @@ public sealed partial class DelegationTests
     /// ones. Where the policy does not ask, the auto mode runs, because it would approve everything that is asked.
     /// </summary>
     [Test]
-    [Arguments("cautious", "new", "build", false, "done", "shell: echo a > a.txt|edit: new.txt", "a.txt|new.txt")]
+    [Arguments("cautious", "new", "build", false, "done", "shell: echo a > a.txt|edit: new.txt|webfetch: url", "a.txt|new.txt")]
     [Arguments("cautious", "new", "build", true, "done", "", "")]
     [Arguments("read-only", "new", "build", false, "done", "", "")]
-    [Arguments("cautious", "older cautious", "build", false, "done", "shell: echo a > a.txt|edit: new.txt", "a.txt|new.txt")]
+    [Arguments("cautious", "older cautious", "build", false, "done", "shell: echo a > a.txt|edit: new.txt|webfetch: url", "a.txt|new.txt")]
     [Arguments("cautious", "older cautious", "careful", false, "done", "shell: echo a > a.txt", "a.txt")]
     [Arguments("cautious", "older read_only", "build", false, "done", "", "")]
     [Arguments("read-only", "older read_only", "build", false, "done", "", "")]
@@ -28,8 +28,8 @@ public sealed partial class DelegationTests
         // OpenCode does not know this action, except on Windows, where the case does not matter.
         var unknown = OperatingSystem.IsWindows() ? "other" : "SHELL";
         Configure("""
-            {"permissions":[{"action":"shell","resource":"echo b*","effect":"deny"},{"action":"UNKNOWN","resource":"*","effect":"ask"},{"action":"read","resource":"*private.txt","effect":"deny"}],
-             "agents":{"careful":{"mode":"primary","permissions":[{"action":"edit","resource":"*","effect":"deny"}]}}}
+            {"permissions":[{"action":"shell","resource":"echo b*","effect":"deny"},{"action":"UNKNOWN","resource":"*","effect":"ask"},{"action":"read","resource":"*private.txt","effect":"deny"},{"action":"webfetch","resource":"*","effect":"allow"}],
+             "agents":{"careful":{"mode":"primary","permissions":[{"action":"edit","resource":"*","effect":"deny"},{"action":"webfetch","resource":"*","effect":"deny"}]}}}
             """.Replace("UNKNOWN", unknown, StringComparison.Ordinal), policy == "cautious" ? "ask-user" : "auto", policy);
         AnswerWith("accept", """{"decision":"once"}""");
         using var service = await StartServiceAsync();
@@ -55,16 +55,23 @@ public sealed partial class DelegationTests
             }
         }
 
-        var result = await CallToolAsync("delegate", ["prompt", """
+        var result = await CallToolAsync("delegate", ["prompt", $$"""
             CALL shell {"command":"echo a > a.txt","description":"allowed"}
             CALL shell {"command":"echo b > b.txt","description":"forbidden"}
             CALL write {"path":"new.txt","content":"x"}
             CALL read {"path":"private.txt"}
+            CALL webfetch {"url":"{{Model.Address}}"}
+            {{LetAnotherSessionWrite(_files.Path.Combine(Launch.WorkingDirectory, "other.txt"))}}
             SAY done
             """, "agent", agent, "read_only", readOnly, .. target]);
 
         await Assert.That(Text(result)).Contains(text);
-        await Assert.That(string.Join('|', _dialogs.Select(static dialog => dialog.Message.Split('\n')[2]))).IsEqualTo(dialogs);
+        if (!string.IsNullOrEmpty(dialogs))
+        {
+            await Assert.That((await user.Sessions.GetSessionClient((string)(await ReadAsync(result))["session_id"]!).GetAsync(cancellationToken: _guard.Token)).Session.Permissions).Contains(new PermissionRule { Action = "opencode_api", Resource = "*", Effect = PermissionEffect.Deny });
+        }
+
+        await Assert.That(string.Join('|', _dialogs.Select(static dialog => dialog.Message.Split('\n')[2]).Where(static asked => asked != "shell: opencode api post /api/session")).Replace(Model.Address, "url", StringComparison.Ordinal)).IsEqualTo(dialogs);
         await Assert.That(string.Join('|', _files.Directory.GetFiles(Launch.WorkingDirectory).Select(_files.Path.GetFileName).Where(static name => name != "private.txt").Order(StringComparer.Ordinal))).IsEqualTo(files);
         await Assert.That(string.Concat(Model.Requests)).DoesNotContain("for the user only");
         Model.Release();

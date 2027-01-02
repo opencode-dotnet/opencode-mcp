@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+## [0.1.0-preview.5] - 2027-01-02
+
+### Security
+
+- **`--session-policy cautious` and `isolation` could be passed by a script of OpenCode's model.** It could change files and run commands without asking you under `cautious`, and change files in your own directory from a worktree. This concerns `0.1.0-preview.4`: we saw it with a build of our own, and have not tried the published version. `cautious` now blocks OpenCode's API for scripts and also asks before OpenCode opens a web page. A worktree now blocks that API too; it keeps work apart, and is no wall. `read_only` and `--session-policy read-only` are not affected.
+
 ### Added
 
 - Your agent can choose OpenCode's model when you name none. `catalog` shows the price of each model, what it can read, and when it cannot use tools. The report names the model that worked.
