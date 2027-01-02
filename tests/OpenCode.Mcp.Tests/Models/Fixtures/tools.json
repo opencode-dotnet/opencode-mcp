@@ -23,7 +23,7 @@
             "type": "string"
           },
           "model": {
-            "description": "Only when the user names a model. Copy it from `catalog`: `provider/model` or `provider/model#variant`.",
+            "description": "The model that does the work. When the user names one, use exactly that one. Otherwise choose one from `catalog`, or leave this out for the user's default. Choose a free model, with the price 0, only when the user allows it: it can keep what it reads. Copy it: `provider/model` or `provider/model#variant`.",
             "type": "string"
           },
           "read_only": {
@@ -151,7 +151,7 @@
     },
     {
       "name": "catalog",
-      "description": "List the agents, commands and models that `delegate` accepts in a directory. Without `query`: the agents, the commands, the default model and the providers. With `query`: the models of that name or provider, each as the text that `delegate` takes. This starts the plugins and MCP servers of the directory.",
+      "description": "List the agents, commands and models that `delegate` accepts in a directory. Without `query`: the agents, the commands, the default model and the providers. With `query`: the models of that name or provider, each as the text that `delegate` takes, with its price in US dollars for a million tokens and what it can read besides text. A model without a price has none that OpenCode knows, for example in a subscription. This starts the plugins and MCP servers of the directory.",
       "inputSchema": {
         "type": "object",
         "properties": {

@@ -15,13 +15,14 @@ namespace OpenCode.Mcp.Delegation;
 /// <param name="Answer">The last answer. It is missing while a turn runs, so that nobody takes an old answer for the new one.</param>
 /// <param name="NextOffset">Where the answer goes on when it was cut.</param>
 /// <param name="Changes">The files that the turn has changed.</param>
+/// <param name="Model">The model that worked in the turn. A subagent can have another one.</param>
 /// <param name="Cost">What the session has cost so far in USD, its subagents included, when OpenCode knows it.</param>
 /// <param name="Background">What still works in the background.</param>
 /// <param name="NextCursor">The way to the turn before.</param>
 /// <param name="Next">Which tool to call now, or that nothing is left to do.</param>
 /// <param name="Notes">What was refused, left out or changed.</param>
 internal sealed record SessionReport(string SessionId, string Directory, string Status, IReadOnlyList<AgentRequest>? Requests, string? Outcome, SessionGoal? Goal, string? Error, string? Answer,
-    int? NextOffset, SessionChanges? Changes, double? Cost, IReadOnlyList<BackgroundJob>? Background, string? NextCursor, string Next, IReadOnlyList<string>? Notes)
+    int? NextOffset, SessionChanges? Changes, string? Model, double? Cost, IReadOnlyList<BackgroundJob>? Background, string? NextCursor, string Next, IReadOnlyList<string>? Notes)
 {
     private const int LongestAnswer = 8000;
     private const int LongestList = 10;
@@ -47,7 +48,7 @@ internal sealed record SessionReport(string SessionId, string Directory, string 
             all.Add(string.Create(CultureInfo.InvariantCulture, $"Messages that wait in OpenCode and start nothing: {work.Waiting}."));
         }
 
-        var report = new SessionReport(sessionId, info.Location.Directory, ended ? "idle" : "running", Requests: null, Outcome: null, work.Goal, Error: null, Answer: null, NextOffset: null, Changes: null,
+        var report = new SessionReport(sessionId, info.Location.Directory, ended ? "idle" : "running", Requests: null, Outcome: null, work.Goal, Error: null, Answer: null, NextOffset: null, Changes: null, Model: null,
             info.Cost + work.SubagentCost is > 0 and var cost ? Math.Round(cost, 4) : null, work.Jobs.Count == 0 ? null : [.. work.Jobs.Take(LongestList).Select(job => new BackgroundJob(job.Kind, job.Title, AgeInSeconds(job, now)))],
             NextCursor: null, "Call `wait` to get the answer, or go on with other work.", Notes: null);
         if (work.Jobs.Count > LongestList)
@@ -119,6 +120,7 @@ internal sealed record SessionReport(string SessionId, string Directory, string 
             Outcome = outcome,
             Error = outcome == SessionInfoOutcome.Values.Failed ? error?.Message : null,
             Answer = answer,
+            Model = steps.FirstOrDefault() is { } step ? OpenCodeCatalog.Name(step.Model) : null,
             NextOffset = nextOffset,
             NextCursor = page is not null && turn.HasEarlier ? turn.PromptId : null,
             Next = next,

@@ -94,6 +94,7 @@ public sealed partial class DelegationTests : IAsyncDisposable
         report = await WaitAsync(report, waitSeconds: 0);
         await Assert.That((string?)report["status"]).IsEqualTo("idle");
         await Assert.That(Model.Requests.Count).IsEqualTo(requests).Because("nothing may still work after `idle`");
+        await Assert.That((string?)report["model"]).StartsWith("p/m");
         await Assert.That((double?)report["cost"]).IsEqualTo(Model.Requests.Count).Because("each call costs one dollar, those of the subagent too");
     }
 
@@ -308,6 +309,9 @@ public sealed partial class DelegationTests : IAsyncDisposable
         await Assert.That((string?)overview["default_model"]).IsEqualTo("p/m");
         await Assert.That(overview["providers"]!.AsArray().Select(static name => (string?)name)).Contains("p");
         var found = await ReadAsync(await CallToolAsync("catalog", "directory", Launch.WorkingDirectory, "query", "P/"));
+        var priced = found["models"]!.AsArray().Single(static item => (string?)item!["model"] == "p/m")!;
+        await Assert.That(((double?)priced["input_price"], (double?)priced["output_price"], priced["reads"]!.ToJsonString())).IsEqualTo((1_000_000, 0, """["image"]"""));
+        await Assert.That(found["models"]!.AsArray().Single(static item => (string?)item!["model"] == "p/other")!.AsObject().ContainsKey("input_price")).IsFalse().Because("nobody knows its price, and that is not free");
         var inputs = overview["agents"]!.AsArray().Select(static item => ("agent", $"{item!["agent"]}"))
             .Concat(found["models"]!.AsArray().Select(static item => ("model", $"{item!["model"]}#{item["variants"]![0]}")))
             .Concat(overview["commands"]!.AsArray().Select(static item => ("command", $"{item!["command"]}")).Where(static item => item.Item2 == "same")).ToArray();
